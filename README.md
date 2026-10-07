@@ -11,6 +11,17 @@ Billets à QR code signé, vendus au guichet ou par plages, contrôlés au porti
 | **Administrateur** | Tout. Il crée aussi les comptes, règle les paramètres (taux, codes promo, portiques, commission), valide les reversements et gère les sauvegardes. |
 | **Organisateur** | Ses propres événements : création, vente de billets, plages, blocage d'un billet, demande de reversement. |
 | **Agent de contrôle** | Portique (scan), liste des billets et journal des scans. Il ne voit ni les montants ni les téléphones. |
+| **Client** | S'inscrit lui-même sur la billetterie en ligne (téléphone + mot de passe), achète et paie ses billets (Mobile Money ou carte via FlexPay), retrouve ses billets QR et ses commandes. Il ne voit que ses propres données. |
+
+La page d'accueil du site est la **billetterie publique** ; le personnel se connecte sur **`/pro`**.
+
+## Billetterie en ligne
+
+- Vitrine des événements en vente (présentation, prix en $ et en FC, places restantes), inscription du client, tunnel d'achat (billets nominatifs, code promo, paiement), « Mes billets » avec QR et partage WhatsApp, « Mes commandes ».
+- Paiement **FlexPay** (M-Pesa, Orange Money, Airtel Money, Visa/Mastercard). Les billets ne sont émis qu'après vérification du paiement **par le serveur auprès de FlexPay** (référence, montant, devise).
+- Sans clés FlexPay, le site fonctionne en **MODE TEST** (paiement simulé, bandeau jaune) : idéal pour la phase de test. Ces billets de test sont refusés au portique dès que le paiement réel est activé.
+- Côté personnel : onglet **Ventes en ligne**, ouverture/fermeture de la vente en ligne par événement, liste des clients.
+- Configuration : [docs/DEPLOIEMENT.md, section 6](docs/DEPLOIEMENT.md#6-billetterie-en-ligne-clients-et-paiement-flexpay).
 
 ## Lancer sur un PC (Windows, macOS, Linux)
 
@@ -41,7 +52,7 @@ Le dossier `android/` contient l'application native des agents de contrôle (por
 - la saisie manuelle du code et l'usage de la lampe ;
 - le **contrôle hors ligne**, avec synchronisation automatique au retour du réseau.
 
-GitHub Actions compile l'APK à chaque modification et le publie dans les [Releases](https://github.com/kams77/KolaPos/releases). Installation et configuration : [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md#6-application-android-kolapass-scan-agents).
+GitHub Actions compile l'APK à chaque modification et le publie dans les [Releases](https://github.com/kams77/KolaPos/releases). Installation et configuration : [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md#7-application-android-kolapass-scan-agents).
 
 ## Billet envoyé au client
 
@@ -77,6 +88,7 @@ SETUP_CODE=code-test npm start &
 BASE_URL=http://localhost:3000 SETUP_CODE=code-test npm run test:api       # 70 vérifications sur une base vierge
 # (sur une autre base vierge) contrat d'API de l'application Android :
 BASE_URL=http://localhost:3001 SETUP_CODE=code-test npm run test:android   # 23 vérifications
+npm run test:online    # vente en ligne : 72 vérifications (serveurs en mémoire + faux FlexPay, autonome)
 ```
 
 Le plan de la phase de test se trouve dans [docs/PHASE_TEST.md](docs/PHASE_TEST.md).

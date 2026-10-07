@@ -7,9 +7,12 @@
 //   NODE_ENV=production ou option --production : sert l'application compilée (dist/) ; sinon mode développement (Vite)
 //   COOKIE_SECURE=true  si le site est servi en HTTPS (reverse proxy du Synology)
 //   TRUST_PROXY=true    si un reverse proxy (Caddy, Synology, Nginx) est devant le serveur
+//   PAYMENT_PROVIDER    simulation (défaut) | flexpay | off — voir server/payments.mjs et docs/DEPLOIEMENT.md
+//   PUBLIC_URL          adresse publique https du site (obligatoire avec FlexPay)
 import http from 'node:http';
 import path from 'node:path';
 import { createApp, randomSetupCode } from './app.mjs';
+import { createPaymentProvider } from './payments.mjs';
 import { createFileStore } from './store.mjs';
 
 const PROD = process.env.NODE_ENV === 'production' || process.argv.includes('--production');
@@ -34,8 +37,10 @@ if (!PROD) {
   devMiddleware = vite.middlewares;
 }
 
+const payment = createPaymentProvider(process.env);
 const handler = createApp({
   store,
+  payment,
   setupCode,
   distDir: PROD ? path.resolve(process.env.DIST_DIR || 'dist') : null,
   secureCookies: process.env.COOKIE_SECURE === 'true',
@@ -46,6 +51,8 @@ const handler = createApp({
 const server = http.createServer(handler);
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`KolaPass prêt sur http://0.0.0.0:${PORT} (données : ${store.file})`);
+  if (payment.name === 'simulation') console.warn('⚠ Vente en ligne en MODE TEST (paiements simulés, aucun argent encaissé). En production : PAYMENT_PROVIDER=flexpay ou off.');
+  else console.log(`Vente en ligne : ${payment.label}${payment.configProblem ? ` — À CORRIGER : ${payment.configProblem}` : ''}`);
   if (store.read().users.length === 0) {
     console.log(process.env.SETUP_CODE ? 'Premier démarrage : créez le compte administrateur avec votre SETUP_CODE.' : `Premier démarrage : code d'installation = ${setupCode}`);
   }

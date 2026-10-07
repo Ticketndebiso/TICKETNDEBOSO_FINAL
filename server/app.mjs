@@ -8,9 +8,11 @@ import {
   burnTime, hashPassword, hashToken, newToken, passwordProblem, safeEqual, temporaryPassword, verifyPassword,
 } from './auth.mjs';
 import {
-  HttpError, ROLES, audit, createEvent, decidePayout, generateBatch, newId, publicUser, requestPayout,
-  scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEventStatus, updateSettings,
+  CLIENT, HttpError, ROLES, audit, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
+  generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
+  scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
 } from './kolapass.mjs';
+import { PaymentError, createPaymentProvider, normalizePhone } from './payments.mjs';
 
 const COOKIE = 'kp_session';
 const MAX_BODY = 2 * 1024 * 1024;
@@ -30,9 +32,55 @@ const MIME = {
   '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
 
-export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null }) {
+export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider() }) {
   // Tentatives de connexion par adresse IP (limite anti-force brute).
   const ipAttempts = new Map();
+  // Inscriptions de clients par adresse IP (anti-création de comptes en masse).
+  const ipSignups = new Map();
+  const lastCheck = new Map();
+  let checksInFlight = 0;
+
+  /**
+   * Interroge la passerelle et applique le résultat (billets émis si payé). Jamais sur la foi d'un callback.
+   * `force` : retour de FlexPay (délai réduit à 1 s) ; `manual` : vérification demandée par le personnel (sans limite d'âge).
+   */
+  async function refreshOrder(id, { force = false, manual = false } = {}) {
+    const o = store.read().orders?.find(x => x.id === id);
+    if (!o || o.provider !== payment.name || !['pending', 'expired'].includes(o.status)) return o;
+    if (!manual && o.status === 'expired' && Date.now() - Date.parse(o.expiresAt) > 24 * 3600_000) return o;
+    const last = lastCheck.get(id) || 0;
+    if (Date.now() - last < (force || manual ? 1000 : 4000)) return o;
+    if (checksInFlight >= 5) return o;
+    lastCheck.set(id, Date.now());
+    let outcome;
+    checksInFlight++;
+    try { outcome = await payment.check(o); } catch (e) { console.error(`Vérification du paiement ${o.reference} impossible :`, e.message); return o; } finally { checksInFlight--; }
+    if (outcome === 'pending') return o;
+    return store.write(d => {
+      const x = d.orders.find(y => y.id === id);
+      if (!x || !['pending', 'expired'].includes(x.status)) return x;
+      return outcome === 'paid' ? issueOrder(d, x, `Confirmé par ${payment.label}`) : failOrder(d, x, 'Paiement refusé ou annulé.');
+    });
+  }
+
+  // Tâche de fond : expiration des réservations + vérification des paiements dont le retour s'est perdu.
+  let sweeping = false;
+  const sweeper = setInterval(async () => {
+    if (sweeping) return;
+    sweeping = true;
+    try {
+      const db = store.read();
+      const now = Date.now();
+      for (const m of [lastCheck, ipSignups, ipAttempts]) for (const [k, v] of m) if (now - (typeof v === 'number' ? v : v.t) > 3600_000) m.delete(k);
+      if ((db.orders || []).some(o => o.status === 'pending' && Date.parse(o.expiresAt) <= now)) await store.write(d => { expireOrders(d, now); });
+      const toCheck = (store.read().orders || [])
+        .filter(o => o.provider === payment.name && payment.name !== 'simulation' && ['pending', 'expired'].includes(o.status)
+          && now - Date.parse(o.createdAt) > 20_000 && now - Date.parse(o.expiresAt) < 24 * 3600_000)
+        .slice(0, 20);
+      for (const o of toCheck) await refreshOrder(o.id);
+    } catch (e) { console.error('Tâche des paiements :', e); } finally { sweeping = false; }
+  }, 30_000);
+  sweeper.unref?.();
 
   function send(res, status, body, extra = {}) {
     const json = JSON.stringify(body);
@@ -53,6 +101,15 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         if (!chunks.length) return resolve({});
         try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new HttpError(400, 'JSON invalide.')); }
       });
+      req.on('error', reject);
+    });
+  }
+
+  function readRaw(req, max) {
+    return new Promise((resolve, reject) => {
+      let size = 0; const chunks = [];
+      req.on('data', c => { size += c.length; if (size > max) { reject(new Error('trop gros')); req.destroy(); return; } chunks.push(c); });
+      req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
       req.on('error', reject);
     });
   }
@@ -101,6 +158,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   function validateLogin(login) {
     const l = String(login ?? '').trim().toLowerCase();
     if (!/^[a-z0-9._@+-]{3,60}$/.test(l)) throw new HttpError(400, 'Identifiant invalide (3 à 60 caractères : lettres, chiffres, . _ @ + -).');
+    // Les numéros de téléphone sont réservés aux comptes clients (connexion par téléphone).
+    if (normalizePhone(l)) throw new HttpError(400, 'Un identifiant du personnel ne peut pas être un numéro de téléphone (ex. agent.porteA).');
     return l;
   }
 
@@ -134,6 +193,127 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         tierName: pass.tierName, holderName: pass.holderName, status: pass.status, qrPayload: pass.qrPayload,
         checkedInAt: pass.checkedInAt || null,
       });
+    }
+
+    // ----- Vente en ligne : catalogue public, inscription des clients, paiements -----
+    if (p === '/api/public/events' && m === 'GET') {
+      const db = store.read();
+      return send(res, 200, {
+        organizationName: db.settings.organizationName || '',
+        phone: db.settings.phone || '',
+        rates: { CDF: db.settings.rates?.CDF || 0 },
+        payment: { provider: payment.name, label: payment.label, testMode: payment.testMode, methods: payment.methods, available: !payment.configProblem },
+        events: publicCatalog(db),
+      });
+    }
+
+    if (p === '/api/public/register' && m === 'POST') {
+      const ip = clientIp(req);
+      const a = ipSignups.get(ip) || { n: 0, t: Date.now() };
+      if (Date.now() - a.t > 3600_000) { a.n = 0; a.t = Date.now(); }
+      if (a.n >= 5) throw new HttpError(429, 'Trop d\'inscriptions depuis cette connexion. Réessayez dans une heure.');
+      const body = await readBody(req);
+      const name = String(body.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
+      if (name.length < 2) throw new HttpError(400, 'Indiquez votre nom complet.');
+      const phone = normalizePhone(body.phone);
+      if (!phone) throw new HttpError(400, 'Numéro de téléphone invalide (ex. 0812345678).');
+      const email = String(body.email ?? '').trim().slice(0, 120);
+      if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Adresse e-mail invalide.');
+      const problem = passwordProblem(body.password, phone);
+      if (problem) throw new HttpError(400, problem);
+      a.n++; ipSignups.set(ip, a);
+      const passwordHash = await hashPassword(body.password);
+      const created = await store.write(d => {
+        if (d.users.some(x => x.login === phone || normalizePhone(x.login) === phone)) throw new HttpError(409, 'Un compte existe déjà avec ce numéro : connectez-vous.');
+        const u = { id: newId('cli'), name, login: phone, phone: `+${phone}`, email: email || undefined, role: CLIENT, passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: new Date().toISOString() };
+        d.users.push(u);
+        return u;
+      });
+      const cookie = await createSession(res, created.id);
+      return send(res, 201, { user: publicUser(created) }, { 'Set-Cookie': cookie });
+    }
+
+    // Retour de FlexPay : simple signal ; l'état réel est redemandé à FlexPay avant toute émission de billet.
+    if (p === '/api/payments/flexpay/callback' && m === 'POST') {
+      let body = {};
+      try {
+        const raw = await readRaw(req, 64 * 1024);
+        try { body = JSON.parse(raw); } catch { body = Object.fromEntries(new URLSearchParams(raw)); }
+      } catch { /* corps illisible : ignoré */ }
+      const pickAny = (...k) => { for (const key of Object.keys(body || {})) if (k.includes(key.toLowerCase())) return String(body[key]); return ''; };
+      const ref = pickAny('reference');
+      const num = pickAny('ordernumber', 'order_number');
+      let o = (store.read().orders || []).find(x => (ref && x.reference === ref) || (num && x.providerOrderNumber === num));
+      if (o && payment.name === 'flexpay' && o.provider === 'flexpay') {
+        // Numéro FlexPay inconnu (réponse initiale perdue) : on l'adopte ; check() exigera que la référence corresponde.
+        if (!o.providerOrderNumber && num && ref === o.reference) {
+          o = await store.write(d => { const x = d.orders.find(y => y.id === o.id); if (x && !x.providerOrderNumber) x.providerOrderNumber = num.slice(0, 80); return x; });
+        }
+        refreshOrder(o.id, { force: true }).catch(() => {});
+      }
+      return send(res, 200, { ok: true });
+    }
+
+    if (p === '/api/orders' && m === 'POST') {
+      const { user } = await requireUser(req);
+      if (user.role !== CLIENT) throw new HttpError(403, 'Les achats en ligne se font avec un compte client.');
+      if (payment.configProblem) throw new HttpError(503, 'Paiement en ligne momentanément indisponible.');
+      const body = await readBody(req);
+      const order = await store.write(d => createOrder(d, d.users.find(x => x.id === user.id), body, { provider: payment }));
+      if (order.status !== 'pending') return send(res, 201, { order: orderView(store.read(), store.read().orders.find(x => x.id === order.id)) });
+      let started;
+      try {
+        started = await payment.initiate(order);
+      } catch (e) {
+        if (e instanceof PaymentError) {
+          // Refus explicite de la passerelle : rien n'a été débité.
+          await store.write(d => { failOrder(d, d.orders.find(x => x.id === order.id), e.message); });
+          throw new HttpError(502, e.message);
+        }
+        // Pas de réponse lisible : la demande a peut-être été envoyée au téléphone. La commande reste en
+        // attente (places réservées) ; le retour de FlexPay ou le personnel pourra la confirmer.
+        console.error(`Paiement ${order.reference} : réponse de la passerelle non reçue :`, e.message);
+        started = { providerOrderNumber: null, action: { type: 'wait', message: 'La passerelle de paiement ne répond pas clairement. Si vous recevez une demande de paiement sur votre téléphone, validez-la : vos billets apparaîtront dès sa confirmation. Sinon, la commande expirera sans aucun débit.' } };
+        await store.write(d => { const x = d.orders.find(y => y.id === order.id); if (x) x.gatewayUncertain = true; });
+      }
+      const saved = await store.write(d => {
+        const x = d.orders.find(y => y.id === order.id);
+        Object.assign(x, { providerOrderNumber: started.providerOrderNumber, paymentAction: started.action });
+        return x;
+      });
+      return send(res, 201, { order: orderView(store.read(), saved) });
+    }
+
+    const orderMatch = /^\/api\/orders\/([\w-]+)(\/simulate|\/check)?$/.exec(p);
+    if (orderMatch) {
+      const { user } = await requireUser(req);
+      const id = orderMatch[1];
+      const found = store.read().orders?.find(x => x.id === id);
+      const ev = found && store.read().events.find(e => e.id === found.eventId);
+      if (!found || (found.userId !== user.id && !canManageEvent(user, ev))) throw new HttpError(404, 'Commande introuvable.');
+      if (orderMatch[2] === '/check' && m === 'POST') {
+        // Vérification manuelle par le personnel (paiement reçu tardivement, retour FlexPay perdu…).
+        if (!canManageEvent(user, ev)) throw new HttpError(403, 'Réservé à l\'organisateur ou à l\'administrateur.');
+        const o = await refreshOrder(id, { manual: true });
+        return send(res, 200, { order: orderView(store.read(), o) });
+      }
+      if (!orderMatch[2] && m === 'GET') {
+        const o = await refreshOrder(id);
+        return send(res, 200, { order: orderView(store.read(), o) });
+      }
+      if (orderMatch[2] === '/simulate' && m === 'POST') {
+        // Paiement fictif (MODE TEST uniquement) : le client confirme ou refuse.
+        if (payment.name !== 'simulation' || found.provider !== 'simulation') throw new HttpError(403, 'Simulation indisponible : paiement réel.');
+        if (found.userId !== user.id) throw new HttpError(403, 'Seul l\'acheteur peut confirmer son paiement.');
+        const body = await readBody(req);
+        const o = await store.write(d => {
+          expireOrders(d);
+          const x = d.orders.find(y => y.id === id);
+          if (x.status !== 'pending') throw new HttpError(409, x.status === 'expired' ? 'Délai de paiement dépassé : refaites la commande.' : 'Commande déjà traitée.');
+          return body.outcome === 'paid' ? issueOrder(d, x, 'Paiement simulé (MODE TEST)') : failOrder(d, x, 'Paiement refusé (simulation).');
+        });
+        return send(res, 200, { order: orderView(store.read(), o) });
+      }
     }
 
     if (p === '/api/public/status' && m === 'GET') {
@@ -173,7 +353,10 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
 
       const body = await readBody(req);
       const login = String(body.login ?? '').trim().toLowerCase();
-      const u = store.read().users.find(x => x.login === login);
+      const users = store.read().users;
+      const asPhone = normalizePhone(login);
+      // Saisie au format téléphone : compte client correspondant d'abord.
+      const u = (asPhone ? users.find(x => x.login === asPhone) : undefined) || users.find(x => x.login === login);
       if (!u || !u.active) { await burnTime(body.password); throw new HttpError(401, 'Identifiant ou mot de passe incorrect.'); }
       if (u.lockedUntil && Date.now() < u.lockedUntil) {
         const min = Math.ceil((u.lockedUntil - Date.now()) / 60000);
@@ -298,11 +481,12 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     // Opérations métier
     const routes = [
       ['POST', /^\/api\/events$/, (d, u, b) => createEvent(d, u, b)],
-      ['PATCH', /^\/api\/events\/([\w-]+)$/, (d, u, b, id) => updateEventStatus(d, u, id, b.status)],
+      ['PATCH', /^\/api\/events\/([\w-]+)$/, (d, u, b, id) => updateEvent(d, u, id, b)],
       ['POST', /^\/api\/passes\/sell$/, (d, u, b) => ({ passes: sellPasses(d, u, b) })],
       ['POST', /^\/api\/batches$/, (d, u, b) => generateBatch(d, u, b)],
-      ['POST', /^\/api\/scan$/, (d, u, b) => scan(d, u, b)],
-      ['POST', /^\/api\/scan\/sync$/, (d, u, b) => ({ results: syncOfflineScans(d, u, b.scans) })],
+      // En exploitation (paiement réel), les billets « achetés » en mode test sont refusés au portique.
+      ['POST', /^\/api\/scan$/, (d, u, b) => scan(d, u, b, { rejectTestPasses: !payment.testMode })],
+      ['POST', /^\/api\/scan\/sync$/, (d, u, b) => ({ results: syncOfflineScans(d, u, b.scans, { rejectTestPasses: !payment.testMode }) })],
       ['POST', /^\/api\/passes\/([\w-]+)\/blacklist$/, (d, u, b, id) => setPassBlacklist(d, u, id, true, b.reason)],
       ['POST', /^\/api\/passes\/([\w-]+)\/reactivate$/, (d, u, b, id) => setPassBlacklist(d, u, id, false)],
       ['POST', /^\/api\/payouts$/, (d, u, b) => requestPayout(d, u, b)],

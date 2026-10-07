@@ -66,7 +66,7 @@ Cochez chaque ligne et notez tout écart dans le tableau de la section 3.
 - [ ] Rétablir le réseau → **Synchroniser maintenant**. Le serveur rejoue les scans, et un billet déjà entré à une autre porte apparaît comme doublon dans le journal.
 
 ### E bis. Application Android « KolaPass Scan » (agents)
-Installation : voir [DEPLOIEMENT.md, section 6](DEPLOIEMENT.md#6-application-android-kolapass-scan-agents).
+Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-android-kolapass-scan-agents).
 - [ ] Première connexion avec le mot de passe provisoire → l'appli demande d'en choisir un nouveau.
 - [ ] Le nom de l'organisation, les événements et les portes s'affichent.
 - [ ] Scanner un billet vendu → écran **vert « ENTRÉE OK »**, avec un bip.
@@ -76,6 +76,19 @@ Installation : voir [DEPLOIEMENT.md, section 6](DEPLOIEMENT.md#6-application-and
 - [ ] Mode avion après une synchronisation : scanner un billet valide → vert « hors ligne », et la ligne d'état affiche « 1 en attente d'envoi ».
 - [ ] Remettre le réseau → la file se vide toute seule, et le journal des scans sur le site montre l'entrée.
 - [ ] L'organisateur **clôture** l'événement → ses billets sont refusés et l'événement disparaît de la liste de l'appli.
+
+### E ter. Billetterie en ligne (clients, mode TEST)
+- [ ] La page d'accueil affiche les événements en vente, avec le bandeau jaune « MODE TEST ».
+- [ ] Un visiteur crée son compte avec son téléphone, puis se connecte avec le même numéro, écrit autrement (`+243 81…` ou `081…`).
+- [ ] Achat de 2 billets avec des noms différents, paiement en francs : le montant correspond au taux du jour.
+- [ ] « Simuler : paiement réussi » → 2 billets avec QR, visibles dans « Mes billets ». Le scan au portique donne **vert**.
+- [ ] « Simuler : refus » → commande « Échouée », aucun billet, places libérées.
+- [ ] Commande abandonnée 15 minutes → « Expirée », places libérées.
+- [ ] Code promo coché « en ligne » accepté ; code non coché refusé en ligne.
+- [ ] L'organisateur ferme la vente en ligne d'un événement → il disparaît de la vitrine.
+- [ ] Onglet **Ventes en ligne** : la commande, le client, le montant et le statut apparaissent.
+- [ ] Administration → Clients : désactiver un client l'empêche de se connecter.
+- [ ] (Avec FlexPay sandbox, si disponible) un paiement Mobile Money réel de test, puis un par carte.
 
 ### F. Reversement et sauvegarde
 - [ ] L'organisateur demande un reversement **supérieur** à son solde → refusé.

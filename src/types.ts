@@ -199,6 +199,7 @@ export type FintechRail =
   | 'Wave'
   | 'MTN MoMo'
   | 'Visa / Mastercard'
+  | 'Mobile Money'
   | 'Espèces';
 
 export interface PaymentLinkItem {
@@ -288,6 +289,10 @@ export interface TicketingEvent {
   tiers: TicketTier[];
   commissionRatePercent: number;
   status: 'upcoming' | 'completed';
+  /** Présentation affichée aux clients sur la billetterie en ligne. */
+  description?: string;
+  /** Vente en ligne ouverte (défaut : oui). */
+  onlineSale?: boolean;
   createdAt: string;
 }
 
@@ -339,6 +344,11 @@ export interface EventTicketPass {
   batchName?: string;
   rangeIndex?: number;
   rangeTotal?: number;
+  // Vente en ligne
+  orderId?: string;
+  buyerUserId?: string;
+  onlineSale?: boolean;
+  testPayment?: boolean;
   isBatchTicket?: boolean;
   distributorName?: string;
   discountLabel?: string;

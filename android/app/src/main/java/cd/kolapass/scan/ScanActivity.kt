@@ -221,6 +221,7 @@ class ScanActivity : AppCompatActivity() {
                     (pass?.optString("checkedInGate")?.ifBlank { null }?.let { " — $it" } ?: "") + "\n$tier")
             "blacklisted" -> showResult(Tone.KO, "BILLET BLOQUÉ", name, "Annulé ou bloqué par l'organisateur.\n$tier")
             else -> when {
+                r.optBoolean("testPass") -> showResult(Tone.KO, "BILLET DE TEST", name, "Acheté en mode test (paiement simulé) : non valable.")
                 r.optBoolean("eventClosed") -> showResult(Tone.KO, "REFUSÉ", name, "Événement clôturé (${pass?.optString("eventTitle")})")
                 r.optBoolean("wrongEvent") -> showResult(Tone.KO, "AUTRE ÉVÉNEMENT", name, "Ce billet est pour : ${pass?.optString("eventTitle")}")
                 else -> showResult(Tone.KO, "BILLET INVALIDE", "", "Code inconnu ou QR falsifié.")

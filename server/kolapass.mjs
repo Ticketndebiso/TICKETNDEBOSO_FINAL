@@ -5,12 +5,20 @@
 // plusieurs portiques scannent en même temps.
 import crypto from 'node:crypto';
 import { randomPassCode, signPass, verifyPassSignature } from './auth.mjs';
+import { amountIn, normalizePhone } from './payments.mjs';
 
 export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
+/** Rôles du personnel (créés par l'administrateur). Le rôle « client » s'inscrit lui-même en ligne. */
 export const ROLES = ['admin', 'organizer', 'agent'];
+export const CLIENT = 'client';
+/** Durée de réservation des places pendant le paiement en ligne. */
+export const ORDER_TTL_MS = { mobile: 15 * 60_000, card: 20 * 60_000 };
+/** Limites anti-accaparement des places en ligne. */
+export const MAX_PENDING_SEATS = 10;
+export const MAX_TICKETS_PER_EVENT = 20;
 export const TIERS = ['Standard', 'VIP', 'VVIP'];
 export const RAILS = ['M-Pesa', 'Orange Money', 'Airtel Money', 'Wave', 'MTN MoMo', 'Visa / Mastercard', 'Espèces'];
 export const CATEGORIES = ['Concert & Festival', 'Conférence & Business', 'Formation & Masterclass', 'Sport & Match', 'Soirée & Gala'];
@@ -62,11 +70,14 @@ function findEvent(db, id) {
 export function stateFor(db, u) {
   const settings = { ...db.settings };
   if (!isAdmin(u)) settings.promoCodes = (settings.promoCodes || []).filter(p => p.active).map(({ code, percent }) => ({ code, percent }));
+  const orders = db.orders || [];
   if (isAdmin(u)) {
     return {
       version: db.version, settings,
       events: db.events, batches: db.batches, passes: db.passes, logs: db.logs, payouts: db.payouts,
-      users: db.users.map(publicUser), audit: db.audit.slice(0, 500),
+      orders: orders.slice(0, 2000),
+      users: db.users.map(publicUser),
+      audit: db.audit.slice(0, 500),
     };
   }
   if (u.role === 'organizer') {
@@ -78,7 +89,18 @@ export function stateFor(db, u) {
       passes: db.passes.filter(p => mine.has(p.eventId)),
       logs: db.logs.filter(l => mine.has(l.eventId)),
       payouts: db.payouts.filter(p => mine.has(p.eventId)),
+      orders: orders.filter(o => mine.has(o.eventId)).slice(0, 2000),
       users: [], audit: [],
+    };
+  }
+  if (u.role === CLIENT) {
+    // Client : uniquement ses commandes et ses billets.
+    return {
+      version: db.version,
+      settings: { organizationName: settings.organizationName, phone: settings.phone, rates: settings.rates },
+      events: [], batches: [], logs: [], payouts: [], users: [], audit: [],
+      passes: db.passes.filter(p => p.buyerUserId === u.id).map(({ platformFeeUSD, netOrganizerUSD, soldById, ...p }) => p),
+      orders: orders.filter(o => o.userId === u.id).slice(0, 200),
     };
   }
   // Agent de contrôle : événements à venir et billets correspondants (sans téléphone), pour le
@@ -93,7 +115,7 @@ export function stateFor(db, u) {
       .filter(p => active.has(p.eventId))
       .map(({ holderPhone, pricePaidUSD, platformFeeUSD, netOrganizerUSD, transactionReference, ...p }) => ({ ...p, holderPhone: '', pricePaidUSD: 0, platformFeeUSD: 0, netOrganizerUSD: 0 })),
     logs: db.logs.filter(l => active.has(l.eventId)).slice(0, 1000),
-    payouts: [], users: [], audit: [],
+    payouts: [], orders: [], users: [], audit: [],
   };
 }
 
@@ -137,6 +159,8 @@ export function createEvent(db, u, body) {
     tiers,
     commissionRatePercent: commission,
     status: 'upcoming',
+    description: str(body.description, 1500),
+    onlineSale: body.onlineSale !== false,
     ownerId,
     createdAt: nowIso(),
   };
@@ -145,13 +169,40 @@ export function createEvent(db, u, body) {
   return ev;
 }
 
-export function updateEventStatus(db, u, id, status) {
+/** Modification d'un événement : statut (clôture), vente en ligne, description. */
+export function updateEvent(db, u, id, body) {
   const ev = findEvent(db, id);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Seul l\'organisateur de l\'événement ou l\'administrateur peut le modifier.');
-  if (!['upcoming', 'completed'].includes(status)) throw new HttpError(400, 'Statut invalide.');
-  ev.status = status;
-  audit(db, u, 'Statut événement', `${ev.code} → ${status}`);
+  const changes = [];
+  if (body.status !== undefined) {
+    if (!['upcoming', 'completed'].includes(body.status)) throw new HttpError(400, 'Statut invalide.');
+    ev.status = body.status; changes.push(`statut → ${body.status}`);
+  }
+  if (body.onlineSale !== undefined) { ev.onlineSale = !!body.onlineSale; changes.push(`vente en ligne → ${ev.onlineSale ? 'ouverte' : 'fermée'}`); }
+  if (body.description !== undefined) { ev.description = str(body.description, 1500); changes.push('description'); }
+  if (!changes.length) throw new HttpError(400, 'Aucune modification.');
+  audit(db, u, 'Événement modifié', `${ev.code} : ${changes.join(', ')}`);
   return ev;
+}
+export const updateEventStatus = (db, u, id, status) => updateEvent(db, u, id, { status });
+
+/** Places réservées par des paiements en ligne en cours, par « événement|catégorie ». */
+function reservedMap(db, now = Date.now()) {
+  const m = new Map();
+  for (const o of db.orders || []) {
+    if (o.status === 'pending' && Date.parse(o.expiresAt) > now) {
+      const k = `${o.eventId}|${o.tierName}`;
+      m.set(k, (m.get(k) || 0) + o.quantity);
+    }
+  }
+  return m;
+}
+function reservedSeats(db, eventId, tierName) {
+  return reservedMap(db).get(`${eventId}|${tierName}`) || 0;
+}
+export function seatsLeft(db, ev, tier, reserved = null) {
+  const r = reserved ? (reserved.get(`${ev.id}|${tier.name}`) || 0) : reservedSeats(db, ev.id, tier.name);
+  return Math.max(0, tier.capacity - tier.sold - r);
 }
 
 // ---------------------------------------------------------------------------
@@ -206,7 +257,7 @@ export function sellPasses(db, u, body) {
   if (!tier) throw new HttpError(400, 'Catégorie introuvable.');
   const qty = Math.floor(num(body.quantity) || 1);
   if (qty < 1 || qty > 50) throw new HttpError(400, 'Quantité entre 1 et 50.');
-  if (tier.sold + qty > tier.capacity) throw new HttpError(409, `Plus que ${tier.capacity - tier.sold} place(s) en ${tier.name}.`);
+  if (qty > seatsLeft(db, ev, tier)) throw new HttpError(409, `Plus que ${seatsLeft(db, ev, tier)} place(s) en ${tier.name}.`);
   const holderName = str(body.holderName, 120);
   if (!holderName) throw new HttpError(400, 'Nom de l\'acheteur obligatoire.');
   const rail = RAILS.includes(body.paymentRail) ? body.paymentRail : 'Espèces';
@@ -247,7 +298,7 @@ export function generateBatch(db, u, body) {
   const quantity = end - start + 1;
   if (!(start >= 1) || !(quantity >= 1)) throw new HttpError(400, 'La plage de numéros est invalide.');
   if (quantity > 5000) throw new HttpError(400, '5 000 billets maximum par plage.');
-  if (tier.sold + quantity > tier.capacity) throw new HttpError(409, `Capacité insuffisante : seulement ${tier.capacity - tier.sold} places disponibles.`);
+  if (quantity > seatsLeft(db, ev, tier)) throw new HttpError(409, `Capacité insuffisante : seulement ${seatsLeft(db, ev, tier)} places disponibles.`);
   const unit = num(body.unitPriceUSD) > 0 ? round2(num(body.unitPriceUSD)) : tier.priceUSD;
   const fee = round2(unit * (ev.commissionRatePercent / 100));
   const batchId = newId('batch');
@@ -350,6 +401,10 @@ export function scan(db, u, body, opts = {}) {
     log('invalid_unknown', 'Signature du QR invalide : billet falsifié', pass);
     return { outcome: 'not_found' };
   }
+  if (opts.rejectTestPasses && pass.testPayment) {
+    log('invalid_unknown', 'Billet de test (paiement simulé) : non valable en exploitation', pass);
+    return { outcome: 'not_found', pass, testPass: true };
+  }
   const passEvent = db.events.find(e => e.id === pass.eventId);
   if (passEvent && passEvent.status === 'completed') {
     log('invalid_unknown', `Événement clôturé (${pass.eventTitle})`, pass);
@@ -378,7 +433,8 @@ export function scan(db, u, body, opts = {}) {
 }
 
 /** Scans faits hors connexion, rejoués dans l'ordre chronologique. */
-export function syncOfflineScans(db, u, scans) {
+export function syncOfflineScans(db, u, scans, opts = {}) {
+  requireRole(u, 'admin', 'organizer', 'agent');
   if (!Array.isArray(scans)) throw new HttpError(400, 'Liste de scans attendue.');
   const now = Date.now();
   const ordered = scans
@@ -386,15 +442,160 @@ export function syncOfflineScans(db, u, scans) {
     .map(s => ({ code: s.passCode ?? s.code, gate: s.gate, t: Date.parse(s.timestamp) }))
     .map(s => ({ ...s, t: Number.isFinite(s.t) && s.t <= now && s.t > now - 7 * 86400000 ? s.t : now }))
     .sort((a, b) => a.t - b.t);
-  return ordered.map(s => ({ code: s.code, ...scan(db, u, { code: s.code, gate: s.gate }, { timestamp: new Date(s.t).toISOString(), offline: true }) }))
+  return ordered.map(s => ({ code: s.code, ...scan(db, u, { code: s.code, gate: s.gate }, { ...opts, timestamp: new Date(s.t).toISOString(), offline: true }) }))
     .map(r => ({ code: r.code, outcome: r.outcome }));
+}
+
+// ---------------------------------------------------------------------------
+// Vente en ligne (clients)
+// ---------------------------------------------------------------------------
+const SIX_HOURS = 6 * 3600_000;
+
+/** Catalogue public : événements ouverts à la vente en ligne, places restantes par catégorie. */
+export function publicCatalog(db, now = Date.now()) {
+  const reserved = reservedMap(db, now);
+  return db.events
+    .filter(e => e.status !== 'completed' && e.onlineSale !== false && Date.parse(e.eventDate) > now - SIX_HOURS)
+    .sort((a, b) => Date.parse(a.eventDate) - Date.parse(b.eventDate))
+    .map(e => ({
+      id: e.id, code: e.code, title: e.title, category: e.category, description: e.description || '',
+      venue: e.venue, city: e.city, eventDate: e.eventDate, organizerName: e.organizerName,
+      tiers: e.tiers.filter(t => t.capacity > 0).map(t => ({ name: t.name, priceUSD: t.priceUSD, available: seatsLeft(db, e, t, reserved) })),
+    }))
+    .filter(e => e.tiers.length);
+}
+
+/** Opérateur probable d'après le préfixe du numéro (affichage seulement). */
+function railForPhone(phone) {
+  const p = String(phone || '').slice(3, 5);
+  if (['81', '82', '83'].includes(p)) return 'M-Pesa';
+  if (['84', '85', '89', '80'].includes(p)) return 'Orange Money';
+  if (['97', '98', '99'].includes(p)) return 'Airtel Money';
+  return 'Mobile Money';
+}
+
+/** Commandes en attente dont le délai de paiement est dépassé → « expirée » (places libérées). */
+export function expireOrders(db, now = Date.now()) {
+  let n = 0;
+  for (const o of db.orders || []) {
+    if (o.status === 'pending' && Date.parse(o.expiresAt) <= now) { o.status = 'expired'; n++; }
+  }
+  return n;
+}
+
+export function createOrder(db, u, body, { provider }) {
+  requireRole(u, CLIENT);
+  db.orders ||= [];
+  expireOrders(db);
+  const ev = findEvent(db, str(body.eventId, 80));
+  if (ev.status === 'completed' || ev.onlineSale === false) throw new HttpError(409, 'La vente en ligne est fermée pour cet événement.');
+  if (Date.parse(ev.eventDate) < Date.now() - SIX_HOURS) throw new HttpError(409, 'Cet événement est passé.');
+  const tier = ev.tiers.find(t => t.name === body.tierName && t.capacity > 0);
+  if (!tier) throw new HttpError(400, 'Catégorie introuvable.');
+  const qty = Math.floor(num(body.quantity) || 1);
+  if (!(qty >= 1 && qty <= 10)) throw new HttpError(400, 'Entre 1 et 10 billets par commande.');
+  const mine = db.orders.filter(o => o.userId === u.id && o.status === 'pending');
+  if (mine.length >= 3) throw new HttpError(429, 'Vous avez déjà 3 paiements en cours : terminez-les ou attendez leur expiration.');
+  if (mine.reduce((n, o) => n + o.quantity, 0) + qty > MAX_PENDING_SEATS) throw new HttpError(429, `Au plus ${MAX_PENDING_SEATS} billets en attente de paiement à la fois.`);
+  const recent = db.orders.filter(o => o.userId === u.id && Date.now() - Date.parse(o.createdAt) < 3600_000).length;
+  if (recent >= 10) throw new HttpError(429, 'Trop de commandes en une heure : réessayez plus tard.');
+  const heldForEvent = db.orders
+    .filter(o => o.userId === u.id && o.eventId === ev.id && (o.status === 'paid' || o.status === 'pending'))
+    .reduce((n, o) => n + o.quantity, 0);
+  if (heldForEvent + qty > MAX_TICKETS_PER_EVENT) throw new HttpError(409, `Au plus ${MAX_TICKETS_PER_EVENT} billets par client pour un même événement en ligne. Pour un groupe, adressez-vous au guichet.`);
+  const left = seatsLeft(db, ev, tier);
+  if (qty > left) throw new HttpError(409, left ? `Plus que ${left} place(s) en ${tier.name}.` : `${tier.name} : complet.`);
+
+  const method = body.method === 'card' ? 'card' : 'mobile';
+  if (!provider.methods.includes(method)) throw new HttpError(400, 'Moyen de paiement indisponible.');
+  const currency = body.currency === 'CDF' ? 'CDF' : 'USD';
+  let payPhone = null;
+  if (method === 'mobile') {
+    payPhone = normalizePhone(body.payPhone || u.phone);
+    if (!payPhone) throw new HttpError(400, 'Numéro Mobile Money invalide (ex. 0812345678).');
+  }
+
+  let discount = { percent: 0, label: '' };
+  const code = str(body.promoCode, 40).toUpperCase();
+  if (code) {
+    const promo = (db.settings.promoCodes || []).find(p => p.active && p.online === true && p.code.toUpperCase() === code);
+    if (!promo) throw new HttpError(400, 'Code promotionnel invalide ou expiré.');
+    discount = { percent: promo.percent, label: `Code ${promo.code}` };
+  }
+  const unit = round2(tier.priceUSD * (1 - discount.percent / 100));
+  const totalUSD = round2(unit * qty);
+  if (currency === 'CDF' && !(db.settings.rates?.CDF > 0)) throw new HttpError(400, 'Paiement en francs congolais indisponible (taux non défini).');
+  const names = Array.isArray(body.holderNames) ? body.holderNames : [];
+  const holderNames = Array.from({ length: qty }, (_, i) => str(names[i], 120) || (i === 0 ? u.name : `${u.name} (invité ${i})`));
+
+  const now = Date.now();
+  const order = {
+    id: newId('ord'),
+    reference: nextReference('CMD', db.orders.map(o => o.reference), 5),
+    userId: u.id, userName: u.name, userPhone: u.phone || '',
+    eventId: ev.id, eventCode: ev.code, eventTitle: ev.title, eventDate: ev.eventDate, venue: ev.venue,
+    tierName: tier.name, quantity: qty, holderNames,
+    unitPriceUSD: unit, totalUSD, discountLabel: discount.label || undefined,
+    currency, amount: amountIn(currency, totalUSD, db.settings.rates), method, payPhone,
+    provider: totalUSD === 0 ? 'gratuit' : provider.name, testMode: totalUSD === 0 ? false : provider.testMode,
+    status: 'pending',
+    createdAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + ORDER_TTL_MS[method]).toISOString(),
+  };
+  db.orders.unshift(order);
+  if (db.orders.length > 200000) db.orders = db.orders.filter((o, i) => i < 150000 || o.status === 'paid' || o.status === 'pending' || o.status === 'refund_required');
+  audit(db, u, 'Commande en ligne', `${order.reference} — ${qty} × ${tier.name} — ${ev.code} — ${totalUSD} $`);
+  if (totalUSD === 0) issueOrder(db, order, 'Billet gratuit');
+  return order;
+}
+
+/** Paiement confirmé : émission des billets (idempotent). */
+export function issueOrder(db, order, note) {
+  if (order.status === 'paid') return order;
+  const ev = db.events.find(e => e.id === order.eventId);
+  const tier = ev?.tiers.find(t => t.name === order.tierName);
+  const stillReserved = order.status === 'pending' && Date.parse(order.expiresAt) > Date.now();
+  const others = tier ? reservedSeats(db, ev.id, tier.name) - (stillReserved ? order.quantity : 0) : 0;
+  if (!tier || tier.sold + others + order.quantity > tier.capacity) {
+    Object.assign(order, { status: 'refund_required', paidAt: nowIso(), failureReason: 'Paiement reçu mais plus de places disponibles : à rembourser au client.' });
+    audit(db, null, 'Commande à rembourser', `${order.reference} — ${order.totalUSD} $ (complet)`);
+    return order;
+  }
+  const fee = round2(order.unitPriceUSD * (ev.commissionRatePercent / 100));
+  const rail = order.method === 'card' ? 'Visa / Mastercard' : railForPhone(order.payPhone);
+  const passes = order.holderNames.map(holderName => buildPass(db, ev, tier.name, {
+    holderName, holderPhone: order.userPhone,
+    pricePaidUSD: order.unitPriceUSD, platformFeeUSD: fee, netOrganizerUSD: round2(order.unitPriceUSD - fee),
+    paymentRail: rail, transactionReference: order.reference, discountLabel: order.discountLabel,
+    soldByName: 'Vente en ligne', buyerUserId: order.userId, orderId: order.id, onlineSale: true,
+    testPayment: order.testMode || undefined,
+  }));
+  tier.sold += passes.length;
+  db.passes.unshift(...passes);
+  Object.assign(order, { status: 'paid', paidAt: nowIso(), passIds: passes.map(p => p.id), paymentNote: note || undefined, failureReason: undefined });
+  audit(db, null, 'Vente en ligne payée', `${order.reference} — ${passes.length} billet(s) — ${order.amount} ${order.currency}`);
+  return order;
+}
+
+export function failOrder(db, order, reason) {
+  if (!['pending', 'expired'].includes(order.status)) return order;
+  Object.assign(order, { status: 'failed', failureReason: str(reason, 300) || 'Paiement refusé.' });
+  return order;
+}
+
+/** Commande vue par son client (avec ses billets une fois payée). */
+export function orderView(db, order) {
+  const passes = order.status === 'paid'
+    ? db.passes.filter(p => p.orderId === order.id).map(({ platformFeeUSD, netOrganizerUSD, ...p }) => p)
+    : [];
+  return { ...order, passes };
 }
 
 // ---------------------------------------------------------------------------
 // Reversements aux organisateurs
 // ---------------------------------------------------------------------------
 export function payoutBalance(db, eventId) {
-  const earned = db.passes.filter(p => p.eventId === eventId && p.status !== 'cancelled').reduce((s, p) => s + (p.netOrganizerUSD || 0), 0);
+  const earned = db.passes.filter(p => p.eventId === eventId && p.status !== 'cancelled' && !p.testPayment).reduce((s, p) => s + (p.netOrganizerUSD || 0), 0);
   const paid = db.payouts.filter(p => p.eventId === eventId && p.status !== 'rejected').reduce((s, p) => s + p.amountUSD, 0);
   return round2(earned - paid);
 }
@@ -459,7 +660,7 @@ export function updateSettings(db, u, body) {
       const code = str(p.code, 30).toUpperCase().replace(/\s+/g, '');
       const percent = num(p.percent);
       if (!code || !(percent > 0 && percent <= 100)) throw new HttpError(400, `Code promo invalide : ${code || '(vide)'}.`);
-      return { code, percent, active: p.active !== false };
+      return { code, percent, active: p.active !== false, online: p.online === true };
     });
   }
   if (body.rates && typeof body.rates === 'object') {

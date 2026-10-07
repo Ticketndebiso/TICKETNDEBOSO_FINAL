@@ -28,6 +28,7 @@ export const EMPTY_DB = () => ({
   passes: [],
   logs: [],
   payouts: [],
+  orders: [],   // commandes en ligne des clients
   audit: [],
 });
 

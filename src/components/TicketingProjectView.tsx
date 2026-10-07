@@ -113,6 +113,8 @@ interface TicketingProjectViewProps {
     vvipCap: number;
     commissionRatePercent?: number;
     ownerId?: string;
+    description?: string;
+    onlineSale?: boolean;
   }) => TicketingEvent | Promise<TicketingEvent>;
   onPurchaseTicketPasses: (payload: {
     eventId: string;
@@ -160,6 +162,8 @@ interface TicketingProjectViewProps {
   onSyncOfflineScans?: (scans: OfflineScanItem[]) => void | Promise<void>;
   /** Clôture / réouverture d'un événement (organisateur propriétaire ou administrateur). */
   onSetEventStatus?: (eventId: string, status: 'upcoming' | 'completed') => void;
+  /** Ouvre / ferme la vente en ligne d'un événement. */
+  onSetOnlineSale?: (eventId: string, open: boolean) => void;
   /** Ouvre le menu du compte connecté (remplace l'ancienne fenêtre de changement de rôle). */
   onOpenAccount?: () => void;
   /** Codes promo actifs définis par l'administrateur (vérifiés aussi par le serveur). */
@@ -239,6 +243,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   onSyncOfflineScans,
   onOpenAccount,
   onSetEventStatus,
+  onSetOnlineSale,
   promoCodes = [],
   maxDiscountPercent = 0,
   gates: configuredGates = ['Entrée principale'],
@@ -367,6 +372,8 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   const [evtPhone, setEvtPhone] = useState(currentUserSession.phone || '+243 ');
   const [evtVenue, setEvtVenue] = useState('');
   const [evtCity, setEvtCity] = useState('Kinshasa');
+  const [evtDescription, setEvtDescription] = useState('');
+  const [evtOnlineSale, setEvtOnlineSale] = useState(true);
   const [evtDate, setEvtDate] = useState(() => {
     const d = new Date(Date.now() + 30 * 86400000);
     d.setHours(19, 0, 0, 0);
@@ -498,12 +505,16 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       vvipPriceUSD: parseFloat(vvipPrice.replace(',', '.')) || 0,
       vvipCap: Math.max(0, parseInt(vvipCap, 10) || 0),
       commissionRatePercent: chosenCommission,
+      description: evtDescription.trim(),
+      onlineSale: evtOnlineSale,
     });
     } catch {
       return; // message d'erreur affiché par l'application
     }
     setEvtTitle('');
     setEvtVenue('');
+    setEvtDescription('');
+    setEvtOnlineSale(true);
     setEvtCommissionType('default');
     setEvtCustomCommission('10.0');
     setIsCreateEventOpen(false);
@@ -1118,6 +1129,16 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                         className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
                       >
                         {ev.status === 'completed' ? 'Rouvrir l\'événement' : 'Clôturer l\'événement'}
+                      </button>
+                    )}
+                    {canManage && onSetOnlineSale && ev.status !== 'completed' && (
+                      <button
+                        type="button"
+                        onClick={() => onSetOnlineSale(ev.id, ev.onlineSale === false)}
+                        className={`w-full rounded-lg border px-2 py-1 text-[11px] font-bold ${ev.onlineSale === false ? 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100' : 'border-emerald-400 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'}`}
+                        title="Billetterie en ligne : les clients achètent et paient sur le site"
+                      >
+                        {ev.onlineSale === false ? 'Vente en ligne fermée — ouvrir' : '● En vente en ligne — fermer'}
                       </button>
                     )}
                   </div>
@@ -2395,6 +2416,23 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                     className="w-full rounded-xl border-2 border-sky-200 bg-white px-3 py-2 font-semibold text-slate-800"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label htmlFor="evt-description" className="block font-bold text-slate-700 mb-1">Présentation pour la billetterie en ligne (facultatif)</label>
+                <textarea
+                  id="evt-description"
+                  rows={3}
+                  maxLength={1500}
+                  value={evtDescription}
+                  onChange={(e) => setEvtDescription(e.target.value)}
+                  placeholder="Programme, artistes, horaires d'ouverture des portes, accès…"
+                  className="w-full rounded-xl border-2 border-sky-200 bg-white px-3 py-2 text-slate-800"
+                />
+                <label className="mt-2 flex items-center gap-2 font-semibold text-slate-700">
+                  <input type="checkbox" checked={evtOnlineSale} onChange={(e) => setEvtOnlineSale(e.target.checked)} className="h-4 w-4 accent-rose-700" />
+                  Mettre en vente en ligne (les clients peuvent acheter et payer sur le site)
+                </label>
               </div>
 
               {/* Tiers Config */}

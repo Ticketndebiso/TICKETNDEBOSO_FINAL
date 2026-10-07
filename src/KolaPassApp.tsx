@@ -5,15 +5,19 @@ import { api, ApiError, op, SESSION_EXPIRED_EVENT, type ServerState, type Server
 import { LoginScreen } from './components/LoginScreen';
 import { AdminPanel } from './components/AdminPanel';
 import { SubTab, TicketingProjectView } from './components/TicketingProjectView';
+import { ClientPortal } from './components/ClientPortal';
+import { OnlineOrdersView } from './components/OnlineOrdersView';
 
-type Tab = SubTab | 'admin';
+type Tab = SubTab | 'admin' | 'orders';
+type StaffRole = Exclude<ServerUser['role'], 'client'>;
 
 const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de contrôle' } as const;
 
 /** Onglets visibles selon le rôle. */
-function tabsFor(role: ServerUser['role'], counts: { batches: number; passes: number; logs: number }) {
-  const all: Array<{ id: Tab; label: string; roles: ServerUser['role'][] }> = [
+function tabsFor(role: StaffRole, counts: { batches: number; passes: number; logs: number; orders?: number }) {
+  const all: Array<{ id: Tab; label: string; roles: StaffRole[] }> = [
     { id: 'events', label: 'Événements & Vente', roles: ['admin', 'organizer'] },
+    { id: 'orders', label: `Ventes en ligne${counts.orders ? ` (${counts.orders})` : ''}`, roles: ['admin', 'organizer'] },
     { id: 'batches', label: `Plages (${counts.batches})`, roles: ['admin', 'organizer'] },
     { id: 'scanner', label: 'Portique (scan)', roles: ['admin', 'organizer', 'agent'] },
     { id: 'passes', label: `Billets (${counts.passes})`, roles: ['admin', 'organizer', 'agent'] },
@@ -37,6 +41,7 @@ export const KolaPassApp: React.FC = () => {
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [initialized, setInitialized] = useState<boolean | null>(null);
   const versionRef = useRef(0);
 
   const notify = useCallback((type: Toast['type'], message: string) => {
@@ -45,8 +50,9 @@ export const KolaPassApp: React.FC = () => {
     setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 6000);
   }, []);
 
-  // Session existante ?
+  // Session existante ? Serveur déjà installé ?
   useEffect(() => {
+    api<{ initialized: boolean }>('GET', '/api/public/status').then(r => setInitialized(r.initialized)).catch(() => setInitialized(true));
     api<{ user: ServerUser }>('GET', '/api/auth/me')
       .then(r => setUser(r.user))
       .catch(() => setUser(null))
@@ -59,7 +65,7 @@ export const KolaPassApp: React.FC = () => {
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, []);
 
-  const ready = !!user && !user.mustChangePassword;
+  const ready = !!user && !user.mustChangePassword && user.role !== 'client';
 
   // Chargement + actualisation automatique (toutes les 5 s, ou au retour sur l'onglet).
   const refresh = useCallback(async (force = false) => {
@@ -84,7 +90,7 @@ export const KolaPassApp: React.FC = () => {
   }, [ready, refresh]);
 
   useEffect(() => {
-    if (user && state) {
+    if (user && state && user.role !== 'client') {
       const allowed = tabsFor(user.role, { batches: 0, passes: 0, logs: 0 }).map(t => t.id);
       if (!allowed.includes(tab)) setTab(allowed[0]);
     }
@@ -110,7 +116,7 @@ export const KolaPassApp: React.FC = () => {
   };
 
   // --- Adaptateurs vers l'écran billetterie existant ---------------------------
-  const session: UserSession | undefined = useMemo(() => user ? {
+  const session: UserSession | undefined = useMemo(() => user && user.role !== 'client' ? {
     id: user.id, name: user.name, phone: user.phone || '', role: user.role,
     token: '', twoFactorVerified: true, avatarUrl: '',
   } : undefined, [user]);
@@ -122,13 +128,20 @@ export const KolaPassApp: React.FC = () => {
     rates: state.settings.rates, sector: 'pharmacy', availableStylists: [],
   } as StoreSettings) : null, [state, user]);
 
-  if (checking) return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Chargement…</div>;
-  if (!user || user.mustChangePassword) {
-    return <LoginScreen pendingUser={user?.mustChangePassword ? user : null} notice={notice} onAuthenticated={u => { setNotice(null); setUser(u); }} />;
+  if (checking || initialized === null) return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Chargement…</div>;
+  // Premier démarrage (création de l'administrateur) ou mot de passe provisoire à remplacer.
+  // /pro : connexion du personnel (organisateurs, agents, administrateurs).
+  const staffLogin = !user && window.location.pathname.startsWith('/pro');
+  if (!initialized || user?.mustChangePassword || staffLogin) {
+    return <LoginScreen pendingUser={user?.mustChangePassword ? user : null} notice={notice} onAuthenticated={u => { setNotice(null); setInitialized(true); setUser(u); }} />;
+  }
+  // Visiteurs et clients : billetterie en ligne.
+  if (!user || user.role === 'client') {
+    return <ClientPortal user={user} notice={notice} onAuthenticated={u => { setNotice(null); setUser(u); }} onLogout={logout} />;
   }
   if (!state || !storeSettings || !session) return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Chargement des données…</div>;
 
-  const tabs = tabsFor(user.role, { batches: state.batches.length, passes: state.passes.length, logs: state.logs.length });
+  const tabs = tabsFor(user.role, { batches: state.batches.length, passes: state.passes.length, logs: state.logs.length, orders: state.orders?.filter(o => o.status === 'paid').length });
   const organizers = state.users.filter(u => u.role === 'organizer' && u.active).map(u => ({ id: u.id, name: u.name, phone: u.phone }));
 
   return (
@@ -167,6 +180,13 @@ export const KolaPassApp: React.FC = () => {
       <main className="flex-1 mx-auto w-full max-w-[1400px] px-3 sm:px-6 py-6">
         {tab === 'admin' ? (
           <AdminPanel state={state} currentUser={user} onChanged={() => refresh(true)} onNotify={notify} />
+        ) : tab === 'orders' ? (
+          <OnlineOrdersView orders={state.orders || []} events={state.events} onCheck={id => {
+            mutate(async () => {
+              const r = await api<{ order: { status: string } }>('POST', `/api/orders/${id}/check`);
+              notify(r.order.status === 'paid' ? 'success' : 'error', r.order.status === 'paid' ? 'Paiement confirmé : billets émis.' : 'Paiement toujours non confirmé par la passerelle.');
+            }).catch(() => {});
+          }} />
         ) : (
           <TicketingProjectView
             events={state.events}
@@ -192,6 +212,7 @@ export const KolaPassApp: React.FC = () => {
               refresh(true);
               return r;
             }}
+            onSetOnlineSale={(id, open) => { mutate(() => op('PATCH', `/api/events/${id}`, { onlineSale: open }), open ? 'Vente en ligne ouverte.' : 'Vente en ligne fermée.').catch(() => {}); }}
             onSetEventStatus={(id, status) => { mutate(() => op('PATCH', `/api/events/${id}`, { status }), status === 'completed' ? 'Événement clôturé.' : 'Événement rouvert.').catch(() => {}); }}
             onRequestOrganizerPayout={payload => { mutate(() => op('POST', '/api/payouts', payload), 'Demande de reversement envoyée à l\'administrateur.').catch(() => {}); }}
             onBlacklistPass={(id, reason) => { mutate(() => op('POST', `/api/passes/${id}/blacklist`, { reason }), 'Billet bloqué.').catch(() => {}); }}

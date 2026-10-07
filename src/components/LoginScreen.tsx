@@ -136,7 +136,7 @@ export const LoginScreen: React.FC<Props> = ({ pendingUser, notice, onAuthentica
     ));
   }
 
-  return card(title, 'Billetterie & contrôle d\'accès — connexion', (
+  return card(title, 'Espace professionnel — organisateurs, agents, administration', (
     <form
       className="space-y-3"
       onSubmit={e => {
@@ -160,6 +160,7 @@ export const LoginScreen: React.FC<Props> = ({ pendingUser, notice, onAuthentica
         <KeyRound className="h-4 w-4" /> {busy ? 'Connexion…' : 'Se connecter'}
       </button>
       <p className="text-[11px] text-slate-500">Compte oublié ou bloqué : demandez à l'administrateur de réinitialiser votre mot de passe.</p>
+      <a href="/" className="block text-center text-xs font-bold text-rose-800 underline">← Billetterie en ligne (clients)</a>
     </form>
   ));
 };

@@ -15,5 +15,10 @@ services:
       SETUP_CODE: "CHANGEZ_MOI"      # code demandé une seule fois, à la création du compte administrateur
       COOKIE_SECURE: "false"         # mettre "true" si le site est servi en HTTPS (reverse proxy)
       TRUST_PROXY: "false"           # mettre "true" derrière le proxy inversé du Synology
+      PAYMENT_PROVIDER: "simulation" # billetterie en ligne : simulation (test) | flexpay | off
+      # PUBLIC_URL: "https://monport.synology.me"
+      # FLEXPAY_ENV: "sandbox"       # puis "live"
+      # FLEXPAY_MERCHANT: ""
+      # FLEXPAY_TOKEN: ""
     volumes:
       - ./data:/data                 # fichier de données + copies de sécurité quotidiennes

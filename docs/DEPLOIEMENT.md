@@ -3,6 +3,7 @@
 Ce guide installe KolaPass de bout en bout :
 
 - le **serveur**, qui garde toutes les données ;
+- la **billetterie en ligne**, où les clients créent leur compte, achètent et paient (FlexPay : Mobile Money ou carte) ;
 - les **postes web** des guichets, des organisateurs et de l'administrateur ;
 - l'**application Android « KolaPass Scan »** des agents de contrôle (portiques, quais).
 
@@ -11,7 +12,10 @@ Ce guide installe KolaPass de bout en bout :
 ## 1. Comment ça fonctionne
 
 ```
-                    ┌──────────────────────────────────────────┐
+   Clients (Internet)                                        FlexPay
+   https://billets.…/  ── achat, paiement ──┐       ┌── Mobile Money / carte
+   « Mes billets » (QR)                     │       │   (confirmations vérifiées)
+                    ┌───────────────────────▼───────▼──────────┐
                     │  SERVEUR KolaPass (un seul)              │
                     │  Node.js · port 3000 · data/kolapass.json│
                     │  (+ Caddy en HTTPS sur 443, conseillé)   │
@@ -19,11 +23,13 @@ Ce guide installe KolaPass de bout en bout :
                                     │  HTTPS (ou HTTP sur le réseau local)
           ┌─────────────────────────┼─────────────────────────────┐
           │                         │                             │
-  Navigateur (PC/tablette)   Navigateur (PC)             Téléphones Android
+  Navigateur  …/pro          Navigateur  …/pro           Téléphones Android
   Guichet / organisateur     Administrateur              « KolaPass Scan »
-  vente, plages, reversements comptes, paramètres,       agents : scan des QR
-                             sauvegardes                 (fonctionne aussi hors ligne)
+  vente, plages, ventes      comptes, clients,           agents : scan des QR
+  en ligne, reversements     paramètres, sauvegardes     (fonctionne aussi hors ligne)
 ```
+
+- **Deux entrées sur le même site** : la page d'accueil `https://billets.mondomaine.cd/` est la **billetterie publique** (clients) ; le personnel se connecte sur `https://billets.mondomaine.cd/pro`.
 
 - **Un seul serveur fait foi.** Un billet ne peut entrer qu'une fois, quel que soit le nombre de portes ou de téléphones.
 - **Les postes ne stockent rien d'important.** Seule exception : la file des scans faits hors connexion, envoyée dès que le réseau revient.
@@ -133,12 +139,17 @@ Le site répond sur `https://billets.mondomaine.cd`. Le port 3000 n'est **pas** 
 | `DATA_DIR` | Dossier des données | `./data` (`/data` dans Docker) |
 | `COOKIE_SECURE` | Cookie de session réservé au HTTPS | `true` dès que le site est en HTTPS |
 | `TRUST_PROXY` | Lire la vraie IP des clients derrière Caddy, le Synology ou Nginx | `true` seulement derrière un proxy |
+| `PAYMENT_PROVIDER` | Paiement en ligne : `simulation` (défaut, phase de test), `flexpay` (réel) ou `off` (vente en ligne fermée) | `flexpay` en exploitation |
+| `PUBLIC_URL` | Adresse publique du site, utilisée pour les retours FlexPay | `https://billets.mondomaine.cd` |
+| `FLEXPAY_MERCHANT`, `FLEXPAY_TOKEN` | Code marchand et jeton d'API fournis par FlexPay | secrets : jamais dans Git |
+| `FLEXPAY_ENV` | `sandbox` (tests FlexPay) ou `live` (argent réel) | `live` en exploitation |
+| `FLEXPAY_API_URL`, `FLEXPAY_CHECK_URL`, `FLEXPAY_CARD_URL` | Adresses de l'API FlexPay, si elles diffèrent des valeurs par défaut | voir section 6 |
 
 ---
 
 ## 4. Premier démarrage (administrateur)
 
-1. Ouvrez l'adresse du serveur et créez le **compte administrateur** avec le `SETUP_CODE`.
+1. Ouvrez l'adresse du serveur et créez le **compte administrateur** avec le `SETUP_CODE`. Ensuite, le personnel se connecte toujours sur **`/pro`** (lien « Espace professionnel » en bas de la billetterie).
 2. Remplissez **Administration → Paramètres** :
    - nom de l'organisation (affiché dans l'appli Android) ;
    - taux du jour et commission ;
@@ -166,7 +177,67 @@ Le site répond sur `https://billets.mondomaine.cd`. Le port 3000 n'est **pas** 
 
 ---
 
-## 6. Application Android « KolaPass Scan » (agents)
+## 6. Billetterie en ligne (clients) et paiement FlexPay
+
+### Ce que voit et fait le client
+
+1. Il ouvre `https://billets.mondomaine.cd/` : liste des **événements en vente** (date, lieu, organisateur, prix à partir de…), recherche et filtre par catégorie.
+2. Il ouvre un événement : **présentation**, catégories (Standard, VIP, VVIP) avec **prix en $ et en FC** et **places restantes**.
+3. Il clique sur **Choisir** : s'il n'a pas de compte, il le crée (nom, **téléphone** — qui sert d'identifiant —, e-mail facultatif, mot de passe).
+4. **Billets** : nombre (1 à 10) et **nom sur chaque billet**, code promo éventuel.
+5. **Paiement** : en **dollars ou en francs**, par **Mobile Money** (M-Pesa, Orange Money, Airtel Money : il reçoit une demande à valider avec son code secret) ou par **carte** (page sécurisée FlexPay).
+6. **Confirmation** : dès que FlexPay confirme, les billets sont émis avec leur **QR code**. Il les retrouve dans **« Mes billets »** (ouvrir, agrandir le QR, envoyer par WhatsApp à chaque invité) et suit ses achats dans **« Mes commandes »**.
+
+Règles appliquées par le serveur :
+
+- Pendant le paiement, les places sont **réservées 15 minutes** (20 pour la carte). Sans paiement, la commande **expire** et les places sont libérées. Le guichet ne peut pas vendre une place réservée.
+- **Un billet n'est émis que lorsque le serveur a lui-même interrogé FlexPay** et vérifié la référence, le montant et la devise. Un « retour » envoyé au site ne suffit jamais.
+- Limites anti-accaparement : 3 paiements en cours et 10 billets en attente par client, 20 billets par client et par événement, 10 commandes par heure, 5 inscriptions par heure et par connexion.
+- Si un paiement arrive alors que la catégorie est devenue complète, la commande passe en **« À rembourser »** (alerte rouge dans « Ventes en ligne »).
+- Les **codes promo** ne sont valables en ligne que si la case **« en ligne »** est cochée (Administration → Paramètres).
+
+### Ce que fait le personnel
+
+- **Organisateur** : à la création d'un événement, rédigez la **présentation** et laissez cochée **« Mettre en vente en ligne »**. Sur chaque carte d'événement, le bouton **« En vente en ligne — fermer »** ouvre ou ferme la vente sur le site.
+- Onglet **« Ventes en ligne »** (organisateur et administrateur) : commandes payées, montant encaissé, commandes en attente / échouées / expirées, alerte « à rembourser », recherche par référence, nom ou téléphone, et bouton **« Vérifier le paiement »** (paiement confirmé tardivement par le client).
+- **Administration → Clients inscrits en ligne** : recherche, désactivation d'un compte abusif, **mot de passe provisoire** pour un client qui l'a oublié.
+- Les billets vendus en ligne apparaissent dans **Billets** et au **portique** comme les autres ; ils comptent dans les **reversements** de l'organisateur.
+
+### Phase de test : mode simulation (par défaut)
+
+Sans configuration FlexPay, le site est en **MODE TEST** : un bandeau jaune l'annonce, et le client choisit lui-même « paiement réussi » ou « refus ». Aucun argent n'est encaissé. Ces billets portent la mention **TEST**, ne comptent pas dans les reversements et **sont refusés au portique dès que le paiement réel est activé**.
+
+### Passer au paiement réel avec FlexPay
+
+1. Ouvrez un **compte marchand FlexPay** (<https://flexpay.cd>) et demandez :
+   - votre **code marchand** et votre **jeton d'API** (sandbox puis production) ;
+   - les **adresses de l'API** de paiement Mobile Money, de vérification (`check`) et de paiement par carte, pour la sandbox et pour la production.
+2. Donnez à FlexPay l'adresse de retour (« callback ») : `https://billets.mondomaine.cd/api/payments/flexpay/callback`.
+3. Dans `deploy/.env` (VPS) ou dans `docker-compose.yml` (Synology), ajoutez :
+
+   ```bash
+   PAYMENT_PROVIDER=flexpay
+   FLEXPAY_ENV=sandbox            # puis live
+   FLEXPAY_MERCHANT=VOTRE_CODE
+   FLEXPAY_TOKEN=VOTRE_JETON
+   PUBLIC_URL=https://billets.mondomaine.cd
+   # Seulement si FlexPay vous donne d'autres adresses que les valeurs par défaut :
+   # FLEXPAY_API_URL=https://backend.flexpay.cd/api/rest/v1
+   # FLEXPAY_CHECK_URL=https://backend.flexpay.cd/api/rest/v1
+   # FLEXPAY_CARD_URL=https://cardpayment.flexpay.cd/v1.1/pay
+   ```
+
+   Redémarrez (`docker compose … up -d`). Le journal du serveur affiche la passerelle active, ou ce qu'il manque.
+4. **Essais en sandbox** : un achat Mobile Money réussi, un refusé, un abandonné (expiration), un paiement par carte. Vérifiez à chaque fois l'onglet « Ventes en ligne ». Les adresses par défaut sont celles connues publiquement : **si un essai échoue, comparez-les avec celles de votre contrat FlexPay**.
+5. Passez en **`FLEXPAY_ENV=live`**, refaites **un vrai achat de 1 $** et scannez le billet au portique.
+
+### Fermer la vente en ligne
+
+`PAYMENT_PROVIDER=off` : la billetterie reste visible mais les achats sont fermés (message « vente en ligne momentanément fermée »). Pour un seul événement, utilisez le bouton de sa carte.
+
+---
+
+## 7. Application Android « KolaPass Scan » (agents)
 
 ### Récupérer l'APK
 
@@ -254,7 +325,7 @@ cd android
 
 ---
 
-## 7. Sauvegardes et restauration
+## 8. Sauvegardes et restauration
 
 | Quoi | Où | Fréquence |
 |---|---|---|
@@ -278,7 +349,7 @@ Si le serveur ne démarre plus :
 
 ---
 
-## 8. Mettre à jour le serveur
+## 9. Mettre à jour le serveur
 
 ```bash
 cd kolapass
@@ -293,7 +364,7 @@ Les données (`data/`) sont conservées. Faites une **sauvegarde manuelle** avan
 
 ---
 
-## 9. Dépannage
+## 10. Dépannage
 
 | Symptôme | Cause probable | Solution |
 |---|---|---|
@@ -307,6 +378,10 @@ Les données (`data/`) sont conservées. Faites une **sauvegarde manuelle** avan
 | « HORS LIGNE » en permanence | Réseau absent sur le quai | Continuez : les scans partent au retour du réseau. Gardez le même téléphone jusqu'à la synchronisation. |
 | Certificat HTTPS absent (Caddy) | DNS pas encore propagé, ports 80/443 fermés | `docker compose -f docker-compose.https.yml logs caddy`, puis vérifiez le DNS et le pare-feu |
 | Le serveur ne démarre pas : « SETUP_CODE contient encore la valeur d'exemple » | `CHANGEZ_MOI` laissé tel quel | Mettez votre propre code |
+| Client : « Paiement en ligne momentanément indisponible » | FlexPay mal configuré, ou `PAYMENT_PROVIDER=off` | Lisez le journal du serveur au démarrage (variable manquante) |
+| Client : « Demande de paiement refusée par la passerelle » | Numéro invalide, solde insuffisant, opérateur indisponible | Réessayer avec un autre numéro ou par carte |
+| Commande payée par le client mais restée « en attente » | Retour FlexPay perdu | « Ventes en ligne » → **Vérifier le paiement** ; sinon, contrôlez la référence `CMD-…` dans l'espace marchand FlexPay |
+| Client qui a oublié son mot de passe | — | Administration → Clients → **Réinitialiser** : communiquez-lui le mot de passe provisoire |
 
 Journaux du serveur :
 
@@ -315,7 +390,7 @@ Journaux du serveur :
 
 ---
 
-## 10. Liste de contrôle avant la mise en service
+## 11. Liste de contrôle avant la mise en service
 
 - [ ] Le site est en **HTTPS**, avec `COOKIE_SECURE=true` et `TRUST_PROXY=true` derrière un proxy.
 - [ ] Le `SETUP_CODE` est personnel, et le compte administrateur est créé avec un mot de passe solide.
@@ -324,3 +399,5 @@ Journaux du serveur :
 - [ ] Un essai complet est fait : vente, envoi WhatsApp, scan vert, 2ᵉ scan orange, faux code rouge, scan hors ligne puis synchronisation.
 - [ ] Une sauvegarde automatique hors serveur est en place, et une **restauration a été essayée** au moins une fois.
 - [ ] L'APK est signé avec la clé stable (secret `KEYSTORE_BASE64`).
+- [ ] Vente en ligne : `PAYMENT_PROVIDER=flexpay`, `FLEXPAY_ENV=live`, `PUBLIC_URL` correct, adresse de retour déclarée chez FlexPay, **un vrai achat de 1 $** réussi puis scanné. Plus de bandeau « MODE TEST » sur le site.
+- [ ] Chaque événement en vente a sa présentation, ses prix et ses jauges vérifiés ; les codes promo « en ligne » sont voulus.

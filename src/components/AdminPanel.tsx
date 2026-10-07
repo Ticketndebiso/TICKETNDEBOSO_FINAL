@@ -70,6 +70,12 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
 
   // ----- Reversements -----
   const pending = state.payouts.filter(p => p.status === 'pending');
+  const staff = state.users.filter(u => u.role !== 'client');
+  const clients = state.users.filter(u => u.role === 'client');
+  const [clientQuery, setClientQuery] = useState('');
+  const q = clientQuery.trim().toLowerCase();
+  const filteredClients = q ? clients.filter(u => `${u.name} ${u.phone} ${u.email || ''} ${u.login}`.toLowerCase().includes(q)) : clients;
+  const shownClients = filteredClients.slice(0, 200);
   const decide = (id: string, status: 'completed' | 'rejected') => {
     const value = window.prompt(status === 'completed' ? 'Référence du transfert (Mobile Money / banque) :' : 'Motif du refus :');
     if (!value) return;
@@ -101,7 +107,7 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
 
       {/* COMPTES */}
       <section className={box}>
-        <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Users className="h-4 w-4 text-sky-700" /> Comptes utilisateurs ({state.users.length})</h2>
+        <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Users className="h-4 w-4 text-sky-700" /> Comptes du personnel ({staff.length})</h2>
         <form onSubmit={createUser} className="flex flex-wrap items-end gap-2">
           <input aria-label="Nom complet" required placeholder="Nom complet" value={nu.name} onChange={e => setNu({ ...nu, name: e.target.value })} className={`${input} w-48`} />
           <input aria-label="Identifiant" required placeholder="Identifiant (ex. agent.porteA)" value={nu.login} onChange={e => setNu({ ...nu, login: e.target.value })} className={`${input} w-52`} />
@@ -119,7 +125,7 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
               <tr><th className="py-2">Nom</th><th>Identifiant</th><th>Rôle</th><th>État</th><th>Dernière connexion</th><th className="text-right">Actions</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {state.users.map(u => {
+              {staff.map(u => {
                 const locked = !!u.lockedUntil && u.lockedUntil > now;
                 const self = u.id === currentUser.id;
                 return (
@@ -155,6 +161,47 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
             </tbody>
           </table>
         </div>
+      </section>
+
+      {/* CLIENTS (inscrits sur la billetterie en ligne) */}
+      <section className={box}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Users className="h-4 w-4 text-sky-700" /> Clients inscrits en ligne ({clients.length})</h2>
+          <input aria-label="Rechercher un client" placeholder="Rechercher (nom, téléphone, e-mail)" value={clientQuery} onChange={e => setClientQuery(e.target.value)} className={`${input} w-64`} />
+        </div>
+        {clients.length === 0 ? <p className="text-xs text-slate-500">Aucun client inscrit pour l'instant. Les clients créent eux-mêmes leur compte sur la billetterie en ligne.</p> : (
+          <div className="overflow-x-auto max-h-96 overflow-y-auto">
+            <table className="w-full text-xs">
+              <thead className="text-left text-slate-500 border-b border-slate-200 sticky top-0 bg-white">
+                <tr><th className="py-2">Nom</th><th>Téléphone</th><th>E-mail</th><th>Inscrit le</th><th>État</th><th className="text-right">Actions</th></tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {shownClients.map(u => {
+                  const locked = !!u.lockedUntil && u.lockedUntil > now;
+                  return (
+                    <tr key={u.id}>
+                      <td className="py-2 font-semibold text-slate-900">{u.name}</td>
+                      <td className="font-mono">{u.phone}</td>
+                      <td>{u.email || '—'}</td>
+                      <td>{new Date(u.createdAt).toLocaleDateString('fr-FR')}</td>
+                      <td>{!u.active ? <span className="font-bold text-slate-500">Désactivé</span> : locked ? <span className="font-bold text-rose-700">Bloqué</span> : <span className="font-bold text-emerald-700">Actif</span>}</td>
+                      <td className="text-right space-x-1 whitespace-nowrap">
+                        {locked && <button className={`${btn} border-rose-400 text-rose-800`} onClick={() => patchUser(u, { unlock: true }, 'Compte débloqué.')}>Débloquer</button>}
+                        <button className={`${btn} border-slate-300 text-slate-700`} disabled={busy} onClick={() => { if (window.confirm(`Générer un mot de passe provisoire pour ${u.name} (mot de passe oublié) ?`)) patchUser(u, { resetPassword: true }, 'Mot de passe réinitialisé.'); }}>
+                          <KeyRound className="h-3 w-3" /> Réinitialiser
+                        </button>
+                        <button className={`${btn} border-slate-300 text-slate-700`} disabled={busy} onClick={() => patchUser(u, { active: !u.active }, u.active ? 'Client désactivé.' : 'Client réactivé.')}>
+                          {u.active ? 'Désactiver' : 'Réactiver'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {shownClients.length < filteredClients.length && <p className="pt-2 text-[11px] text-slate-500">{filteredClients.length - shownClients.length} autre(s) : affinez la recherche.</p>}
+          </div>
+        )}
       </section>
 
       {/* REVERSEMENTS */}
@@ -212,6 +259,7 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
                 <input aria-label="Remise du code (%)" inputMode="decimal" value={String(p.percent)} onChange={e => setPromos(promos.map((x, j) => (j === i ? { ...x, percent: Number(e.target.value) || 0 } : x)))} className={`${input} w-20`} />
                 <span>%</span>
                 <label className="flex items-center gap-1"><input type="checkbox" checked={p.active !== false} onChange={e => setPromos(promos.map((x, j) => (j === i ? { ...x, active: e.target.checked } : x)))} /> actif</label>
+                <label className="flex items-center gap-1" title="Utilisable par les clients sur la billetterie en ligne"><input type="checkbox" checked={p.online === true} onChange={e => setPromos(promos.map((x, j) => (j === i ? { ...x, online: e.target.checked } : x)))} /> en ligne</label>
                 <button type="button" className={`${btn} border-slate-300 text-slate-600`} onClick={() => setPromos(promos.filter((_, j) => j !== i))}>Retirer</button>
               </div>
             ))}
