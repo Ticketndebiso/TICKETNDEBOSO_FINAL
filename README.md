@@ -30,6 +30,8 @@ Dans les [Releases](https://github.com/kams77/KolaPos/releases), la version **Ko
 - `KolaPass-serveur-vX.Y.Z.zip` : le serveur **prêt à lancer**. L'application web est déjà compilée, il n'y a rien à installer à part **Node.js 20+**. Décompressez, puis double-cliquez sur `demarrer-windows.bat` (ou `./demarrer.sh` sous Linux/macOS) ;
 - `KolaPassScan-vX.Y.Z.apk` : l'application Android des agents.
 
+Prenez bien **`KolaPass-serveur-vX.Y.Z.zip`**, et non « Source code (zip) ». Si vous partez quand même du code source, lancez `demarrer-windows.bat` à la racine du dossier : au premier lancement, il installe et compile l'application (connexion Internet requise, quelques minutes).
+
 ## Lancer sur un PC depuis les sources (Windows, macOS, Linux)
 
 Il faut Node.js 20 ou plus récent (<https://nodejs.org>).

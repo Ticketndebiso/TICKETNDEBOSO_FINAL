@@ -120,6 +120,8 @@ jobs:
           - `KolaPass-serveur-….zip` : serveur **prêt à lancer** (application web déjà compilée, aucune dépendance à installer). Il suffit de Node.js 20+ : décompresser, puis `demarrer-windows.bat` (Windows) ou `./demarrer.sh` (Linux/macOS). Voir `LISEZMOI.txt`.
           - `KolaPassScan-….apk` : application Android des agents de contrôle (scan QR, mode hors ligne).
 
+          ⚠️ Prenez `KolaPass-serveur-….zip`, pas « Source code (zip) ». Depuis le code source, `demarrer-windows.bat` (à la racine) compile l'application au premier lancement.
+
           **Adresses :** billetterie publique `http://SERVEUR:3000` · personnel `http://SERVEUR:3000/pro`.
 
           Mise en production (HTTPS, FlexPay, sauvegardes, Docker) : `docs/DEPLOIEMENT.md` · Plan de test : `docs/PHASE_TEST.md`.
