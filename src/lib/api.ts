@@ -56,9 +56,14 @@ export interface OnlineOrder {
   passes?: EventTicketPass[];
 }
 
+export interface OrderStats { paid: number; tickets: number; totalUSD: number; pending: number; failed: number; refund: number }
+
 export interface ServerState {
   version: number;
   orders?: OnlineOrder[];
+  orderStats?: OrderStats;
+  /** Solde reversable par événement (argent encaissé par la plateforme). */
+  balances?: Record<string, number>;
   settings: ServerSettings;
   events: TicketingEvent[];
   batches: TicketBatchRange[];
@@ -67,6 +72,24 @@ export interface ServerState {
   payouts: OrganizerPayout[];
   users: ServerUser[];
   audit: AuditEntry[];
+}
+
+/**
+ * Le serveur n'envoie pas le contenu du QR en double : il se reconstruit à partir du code et de la
+ * signature (même format que le serveur). Les agents ne reçoivent pas la signature : pas de QR.
+ */
+export function withQrPayload<T extends { passCode: string; qrSignature?: string; qrPayload?: string }>(p: T): T {
+  if (p.qrPayload || !p.qrSignature) return p;
+  const sig = p.qrSignature.replace(/^HMAC-SHA256:/, '');
+  return { ...p, qrPayload: JSON.stringify({ v: 2, code: p.passCode, sig }) };
+}
+
+/** Numéro pour wa.me : 0812345678 / +243 81… → 243812345678. */
+export function waNumber(phone: string): string {
+  let d = String(phone || '').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('0') && d.length === 10) d = `243${d.slice(1)}`;
+  return d;
 }
 
 export class ApiError extends Error {

@@ -1507,20 +1507,6 @@ export default function App() {
             <option value="EUR">EUR (€)</option>
           </select>
 
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('ticketing');
-              setTicketingSubTab('buyer');
-            }}
-            className={`rounded-lg border-2 px-3 py-1.5 text-xs font-bold transition-all whitespace-nowrap shadow-xs ${
-              activeTab === 'ticketing' && ticketingSubTab === 'buyer'
-                ? 'border-rose-600 bg-rose-700 text-white'
-                : 'border-slate-300 bg-white text-slate-800 hover:border-slate-800 hover:bg-slate-50'
-            }`}
-          >
-            👁️ Vue Acheteur
-          </button>
 
           <button
             type="button"

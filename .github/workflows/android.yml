@@ -20,10 +20,12 @@ jobs:
       run:
         working-directory: android
     env:
-      VERSION_CODE: ${{ github.run_number }}
       VERSION_NAME: 1.0.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v5
+
+      - name: "Numéro de version Android (toujours croissant, en minutes depuis 1970)"
+        run: echo "VERSION_CODE=$(( $(date +%s) / 60 ))" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v5
         with:

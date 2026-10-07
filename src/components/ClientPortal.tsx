@@ -1,7 +1,7 @@
 // Billetterie en ligne : vitrine publique (visiteurs) et espace du client connecté.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Calendar, KeyRound, Loader2, Lock, MapPin, Search, Share2, Ticket, User, UserPlus } from 'lucide-react';
-import { api, ApiError, type OnlineOrder, type PublicCatalog, type PublicEvent, type PublicTier, type ServerUser } from '../lib/api';
+import { api, ApiError, withQrPayload, type OnlineOrder, type PublicCatalog, type PublicEvent, type PublicTier, type ServerUser } from '../lib/api';
 import type { EventTicketPass } from '../types';
 import { SvgQrCode } from './SvgQrCode';
 import { formatDateTime } from '../utils/format';
@@ -47,7 +47,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
     if (!user) return;
     try {
       const r = await api<{ passes: EventTicketPass[]; orders?: OnlineOrder[] }>('GET', '/api/state');
-      setMine({ passes: r.passes || [], orders: r.orders || [] });
+      setMine({ passes: (r.passes || []).map(withQrPayload), orders: r.orders || [] });
     } catch { /* hors ligne : on garde l'affichage */ }
   }, [user]);
   const refreshAll = useCallback(() => { loadCatalog(); loadMine(); }, [loadCatalog, loadMine]);

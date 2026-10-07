@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { CurrencyCode, EventTicketPass, StoreSettings, UserRole } from '../types';
 import { SvgQrCode } from './SvgQrCode';
+import { waNumber } from '../lib/api';
 import { formatDateTime, formatMoney, initialsAvatar } from '../utils/format';
 
 interface TicketPassDetailModalProps {
@@ -46,12 +47,14 @@ export const TicketPassDetailModal: React.FC<TicketPassDetailModalProps> = ({
   onBlacklistPass,
   onReactivatePass,
 }) => {
-  const [viewMode, setViewMode] = useState<'mobile' | 'badge' | 'thermal' | 'jwt'>('mobile');
+  const [viewMode, setViewMode] = useState<'mobile' | 'badge' | 'thermal'>('mobile');
   const [blacklistInput, setBlacklistInput] = useState('');
   const [showBlacklistConfirm, setShowBlacklistConfirm] = useState(false);
   const [notificationStatus, setNotificationStatus] = useState<string | null>(null);
 
   if (!pass) return null;
+  // Les agents ne reçoivent pas la signature des billets : pas de QR ni de partage depuis leur poste.
+  const canShowQr = !!pass.qrSignature;
 
   const isBlacklisted = pass.status === 'blacklisted';
   const isUsed = pass.status === 'used';
@@ -73,7 +76,7 @@ export const TicketPassDetailModal: React.FC<TicketPassDetailModalProps> = ({
   };
 
   const handleSendWhatsApp = () => {
-    const cleanPhone = pass.holderPhone.replace(/[^0-9]/g, '');
+    const cleanPhone = waNumber(pass.holderPhone);
     window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(ticketMessage())}`, '_blank', 'noopener');
     flash('WhatsApp ouvert : vérifiez puis envoyez le message.');
   };
@@ -196,10 +199,9 @@ export const TicketPassDetailModal: React.FC<TicketPassDetailModalProps> = ({
         <div className="mt-4 flex items-center justify-between border-b border-sky-100 pb-3">
           <div className="flex items-center gap-2">
             {[
-              { id: 'mobile', label: 'Pass Mobile (QR Dynamique)' },
+              { id: 'mobile', label: 'Pass mobile (QR)' },
               { id: 'badge', label: 'Badge A4 / Lanyard' },
               { id: 'thermal', label: 'Ticket Thermique' },
-              { id: 'jwt', label: 'Signature JWT' },
             ].map((t) => (
               <button
                 key={t.id}
@@ -252,7 +254,7 @@ export const TicketPassDetailModal: React.FC<TicketPassDetailModalProps> = ({
 
                 {/* QR Code Graphic */}
                 <div className="relative p-2 rounded-xl bg-white border border-slate-200">
-                  <SvgQrCode value={pass.qrPayload || pass.passCode} size={200} />
+                  {canShowQr ? <SvgQrCode value={pass.qrPayload || pass.passCode} size={200} /> : <div style={{ width: 200, height: 200 }} className="flex items-center justify-center rounded-lg border-2 border-dashed border-slate-300 p-2 text-center text-[10px] font-bold text-slate-500">QR réservé au titulaire</div>}
                 </div>
 
                 {/* Anti-Screenshot Watermark Footer */}
@@ -314,7 +316,7 @@ export const TicketPassDetailModal: React.FC<TicketPassDetailModalProps> = ({
               </div>
 
               <div className="mt-4 flex justify-center">
-                <SvgQrCode value={pass.qrPayload || pass.passCode} size={130} />
+                {canShowQr ? <SvgQrCode value={pass.qrPayload || pass.passCode} size={130} /> : <div style={{ width: 130, height: 130 }} className="flex items-center justify-center rounded-lg border-2 border-dashed border-slate-300 p-2 text-center text-[10px] font-bold text-slate-500">QR réservé au titulaire</div>}
               </div>
               <div className="mt-3 font-mono text-xs font-bold text-slate-800">
                 {pass.passCode}
@@ -363,7 +365,7 @@ export const TicketPassDetailModal: React.FC<TicketPassDetailModalProps> = ({
               </div>
 
               <div className="pt-3 flex flex-col items-center">
-                <SvgQrCode value={pass.qrPayload || pass.passCode} size={110} />
+                {canShowQr ? <SvgQrCode value={pass.qrPayload || pass.passCode} size={110} /> : <div style={{ width: 110, height: 110 }} className="flex items-center justify-center rounded-lg border-2 border-dashed border-slate-300 p-2 text-center text-[10px] font-bold text-slate-500">QR réservé au titulaire</div>}
                 <div className="mt-2 text-[10px] text-center text-slate-500">
                   SCAN UNIQUE À L&apos;ENTRÉE · NON REMBOURSABLE
                 </div>
@@ -371,64 +373,11 @@ export const TicketPassDetailModal: React.FC<TicketPassDetailModalProps> = ({
             </div>
           )}
 
-          {viewMode === 'jwt' && (
-            <div className="rounded-xl border-2 border-slate-200 bg-slate-900 p-4 font-mono text-xs text-slate-100 space-y-3">
-              <div className="flex items-center justify-between text-slate-400 border-b border-slate-800 pb-2">
-                <span className="flex items-center gap-1.5 text-emerald-400 font-bold">
-                  <KeyRound className="h-4 w-4" />
-                  <span>Jeton JWT Cryptographique (HS256)</span>
-                </span>
-                <span className="text-[10px]">Signé HMAC-SHA256</span>
-              </div>
-
-              <div>
-                <span className="text-rose-400 text-[11px] block font-bold">
-                  HEADER (Algorithme & Type):
-                </span>
-                <pre className="mt-1 bg-slate-950 p-2 rounded text-[10px] text-slate-300 overflow-x-auto">
-                  {JSON.stringify({ alg: 'HS256', typ: 'JWT' }, null, 2)}
-                </pre>
-              </div>
-
-              <div>
-                <span className="text-sky-400 text-[11px] block font-bold">
-                  PAYLOAD VÉRIFIABLE:
-                </span>
-                <pre className="mt-1 bg-slate-950 p-2 rounded text-[10px] text-slate-300 overflow-x-auto">
-                  {JSON.stringify(
-                    {
-                      iss: 'kolapass.com',
-                      sub: pass.passCode,
-                      evtId: pass.eventId,
-                      evtTitle: pass.eventTitle,
-                      tier: pass.tierName,
-                      holder: pass.holderName,
-                      phone: pass.holderPhone,
-                      priceUSD: pass.pricePaidUSD,
-                      purchasedAt: pass.purchasedAt,
-                      status: pass.status,
-                    },
-                    null,
-                    2
-                  )}
-                </pre>
-              </div>
-
-              <div>
-                <span className="text-emerald-400 text-[11px] block font-bold">
-                  SIGNATURE CRYPTOGRAPHIQUE:
-                </span>
-                <div className="mt-1 bg-slate-950 p-2 rounded text-[10px] text-emerald-300 break-all">
-                  {pass.qrSignature || 'HMAC-SHA256:9A8F21C0E4B892D1F34A'}
-                </div>
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Action Buttons: WhatsApp, Email, SMS & Blacklist */}
         <div className="mt-6 border-t border-sky-100 pt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className={`flex flex-wrap items-center gap-2 ${canShowQr ? '' : 'hidden'}`}>
             <button
               type="button"
               onClick={handleSendWhatsApp}

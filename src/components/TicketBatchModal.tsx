@@ -353,20 +353,8 @@ export const TicketBatchModal: React.FC<TicketBatchModalProps> = ({
                   </span>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Préfixe Série des Billets *
-                  </label>
-                  <input
-                    type="text"
-                    value={formPrefix}
-                    onChange={(e) => setFormPrefix(e.target.value.toUpperCase())}
-                    placeholder={computedPrefix}
-                    className="w-full rounded-xl border-2 border-sky-200 bg-white px-3 py-2 text-xs font-mono font-bold text-slate-900 focus:border-rose-600 focus:outline-none uppercase"
-                  />
-                  <span className="text-[10px] text-slate-400">
-                    ex: VIP-STM, PLG-01, TKT-01
-                  </span>
+                <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-[11px] text-slate-600">
+                  Chaque billet reçoit un <strong>code d'entrée aléatoire</strong> (impossible à deviner) et un <strong>N° imprimé</strong> qui sert au rangement et au suivi du revendeur.
                 </div>
               </div>
 
@@ -468,8 +456,7 @@ export const TicketBatchModal: React.FC<TicketBatchModalProps> = ({
                     </span>
                   </div>
                   <div className="text-slate-700 font-bold">
-                    Aperçu : <span className="text-rose-700">{activePrefix}-{String(calculatedStart).padStart(4, '0')}</span> →{' '}
-                    <span className="text-rose-700">{activePrefix}-{String(calculatedEnd).padStart(4, '0')}</span>
+                    N° imprimés : <span className="text-rose-700">{calculatedStart}</span> → <span className="text-rose-700">{calculatedEnd}</span>
                   </div>
                 </div>
               </div>

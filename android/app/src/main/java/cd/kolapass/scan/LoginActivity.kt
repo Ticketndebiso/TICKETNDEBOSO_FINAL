@@ -66,7 +66,7 @@ class LoginActivity : AppCompatActivity() {
             val res = runCatching { withContext(Dispatchers.IO) { api.call("GET", "/api/auth/me") } }.getOrNull()
             busy(false)
             when {
-                res == null -> if (store.stateJson != null) openScanner() // hors ligne : on garde la session locale
+                res == null -> if (store.hasState) openScanner() // hors ligne : on garde la session locale
                 res.ok && res.body.optJSONObject("user")?.optBoolean("mustChangePassword") == true -> {
                     showChange()
                 }
@@ -109,7 +109,13 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun doLogin(url: String, id: String, pwd: String) {
-        if (url != store.serverUrl) { store.logout(); store.serverUrl = url }
+        if (url != store.serverUrl) {
+            val pending = store.queue().length()
+            if (pending > 0 && store.serverUrl.isNotBlank()) {
+                return showError("$pending scan(s) hors ligne n'ont pas encore été envoyés à ${store.serverUrl}. Reconnectez-vous d'abord à ce serveur pour les synchroniser, puis changez d'adresse.")
+            }
+            store.logout(); store.serverUrl = url
+        }
         server.setText(url)
         store.lastLogin = id
         busy(true)

@@ -1,0 +1,22 @@
+KolaPass — serveur prêt à lancer (aucune installation de paquets, aucune compilation)
+====================================================================================
+
+1. Installez Node.js 20 ou plus récent : https://nodejs.org (version « LTS »).
+2. Décompressez ce dossier où vous voulez (ex. C:\KolaPass).
+3. Lancez :
+   - Windows : double-cliquez sur « demarrer-windows.bat »
+   - Linux / macOS : ./demarrer.sh
+4. Au premier démarrage, choisissez un code d'installation, puis ouvrez
+   http://localhost:3000/pro et créez le compte administrateur avec ce code.
+
+Adresses
+- Billetterie publique (clients) : http://localhost:3000
+- Personnel (admin, organisateurs, agents) : http://localhost:3000/pro
+- Depuis un téléphone sur le même Wi-Fi : http://ADRESSE-IP-DU-PC:3000
+- Application Android des agents (APK fourni avec cette version) : même adresse.
+
+Données : dossier « data » (copie automatique chaque jour dans data\sauvegardes).
+Vente en ligne : MODE TEST (paiements simulés) tant que FlexPay n'est pas configuré.
+
+Mise en production (HTTPS, FlexPay, sauvegardes, Docker) : docs\DEPLOIEMENT.md
+Plan de test : docs\PHASE_TEST.md

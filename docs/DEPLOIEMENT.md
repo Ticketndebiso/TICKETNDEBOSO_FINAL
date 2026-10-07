@@ -56,6 +56,10 @@ Côté matériel :
 
 ### A. PC Windows ou Linux (réseau local)
 
+> **Le plus simple :** téléchargez `KolaPass-serveur-vX.Y.Z.zip` dans les [Releases](https://github.com/kams77/KolaPos/releases), décompressez-le (par exemple dans `C:\KolaPass`), installez Node.js 20+ et double-cliquez sur **`demarrer-windows.bat`**. Il n'y a ni `npm install` ni compilation. Passez ensuite directement à l'étape 5 ci-dessous.
+>
+> Les étapes 1 à 4 servent à installer **depuis les sources** (développeurs).
+
 1. Installez **Node.js 20 ou plus récent** (<https://nodejs.org>, version LTS).
 2. Récupérez le projet : `git clone https://github.com/kams77/KolaPos.git`. Vous pouvez aussi télécharger le ZIP depuis GitHub.
 3. Ouvrez un terminal dans le dossier du projet, puis :
@@ -201,7 +205,8 @@ Règles appliquées par le serveur :
 - **Organisateur** : à la création d'un événement, rédigez la **présentation** et laissez cochée **« Mettre en vente en ligne »**. Sur chaque carte d'événement, le bouton **« En vente en ligne — fermer »** ouvre ou ferme la vente sur le site.
 - Onglet **« Ventes en ligne »** (organisateur et administrateur) : commandes payées, montant encaissé, commandes en attente / échouées / expirées, alerte « à rembourser », recherche par référence, nom ou téléphone, et bouton **« Vérifier le paiement »** (paiement confirmé tardivement par le client).
 - **Administration → Clients inscrits en ligne** : recherche, désactivation d'un compte abusif, **mot de passe provisoire** pour un client qui l'a oublié.
-- Les billets vendus en ligne apparaissent dans **Billets** et au **portique** comme les autres ; ils comptent dans les **reversements** de l'organisateur.
+- Les billets vendus en ligne apparaissent dans **Billets** et au **portique** comme les autres.
+- **Reversements** : l'organisateur ne peut demander que l'argent **encaissé par la plateforme** pour son événement. Ce sont les ventes en ligne réelles et les ventes faites par un administrateur, net de la commission et des reversements déjà demandés. Ses propres ventes en espèces et les plages remises aux revendeurs ne passent pas par la plateforme. Le solde reversable s'affiche sur le bouton « Reversement » de chaque événement.
 
 ### Phase de test : mode simulation (par défaut)
 

@@ -63,7 +63,7 @@ r = await app.call('GET', '/api/state');
 ok(r.code === 200 && r.body.settings.organizationName === 'Port de Matadi', 'état reçu : nom de l\'organisation');
 ok(JSON.stringify(r.body.settings.gates) === '["Quai 1","Quai 2"]', 'état reçu : portes');
 ok(r.body.events.length === 1 && r.body.passes.length === 3, 'état reçu : événement et billets pour le contrôle hors ligne');
-ok(r.body.passes.every(p => !p.holderPhone && p.pricePaidUSD === 0), 'aucun téléphone ni montant envoyé au téléphone de l\'agent');
+ok(r.body.passes.every(p => !p.holderPhone && !p.pricePaidUSD && !p.qrPayload && !p.qrSignature), 'aucun téléphone, montant ni signature envoyé au téléphone de l\'agent');
 const version = r.body.version;
 r = await app.call('GET', `/api/state?since=${version}`);
 ok(r.body.unchanged === true, 'rafraîchissement sans changement : réponse légère');

@@ -3,8 +3,9 @@ package cd.kolapass.scan
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
-/** Billet tel que l'agent le reçoit (sans téléphone ni montant). */
+/** Billet tel que l'agent le reçoit (sans téléphone, montant ni signature). */
 data class CachedPass(
     val code: String,
     val eventId: String,
@@ -15,11 +16,18 @@ data class CachedPass(
 )
 
 /**
- * Préférences et cache local : session, choix événement/porte, dernier état reçu
- * (pour le contrôle hors connexion) et file des scans à synchroniser.
+ * Préférences et cache local : session, choix événement/porte, dernière liste de billets reçue
+ * (pour le contrôle hors connexion, gardée dans un fichier à part et en mémoire) et file des
+ * scans à synchroniser. Le gros état ne doit être lu/écrit que hors du fil d'affichage (load/saveState).
  */
 class Store(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("kolapass", Context.MODE_PRIVATE)
+    private val stateFile = File(context.applicationContext.filesDir, "state.json")
+
+    init {
+        // Ancienne version : l'état était dans les préférences (lent) → on le retire.
+        if (prefs.contains("state")) prefs.edit().remove("state").apply()
+    }
 
     var serverUrl: String
         get() = prefs.getString("server", "") ?: ""
@@ -45,41 +53,48 @@ class Store(context: Context) {
         get() = prefs.getString("gate", "") ?: ""
         set(v) = prefs.edit().putString("gate", v).apply()
 
-    var stateJson: String?
-        get() = prefs.getString("state", null)
-        set(v) = prefs.edit().putString("state", v).apply()
-
     var stateVersion: Long
         get() = prefs.getLong("version", 0)
         set(v) = prefs.edit().putLong("version", v).apply()
 
-    // ----- Billets en cache -----
-    @Volatile private var passIndex: Map<String, CachedPass>? = null
+    // ----- État (événements, portes, billets) -----
+    @Volatile private var cached: JSONObject? = null
+    @Volatile private var passIndex: Map<String, CachedPass> = emptyMap()
 
-    fun passes(): Map<String, CachedPass> {
-        passIndex?.let { return it }
+    val hasState: Boolean get() = cached != null || stateFile.exists()
+
+    /** Charge l'état depuis le fichier (à appeler hors du fil d'affichage). */
+    fun load() {
+        if (cached != null || !stateFile.exists()) return
+        val json = runCatching { JSONObject(stateFile.readText(Charsets.UTF_8)) }.getOrNull() ?: return
+        index(json)
+    }
+
+    /** Enregistre un nouvel état (à appeler hors du fil d'affichage). */
+    fun saveState(json: JSONObject) {
+        val tmp = File(stateFile.path + ".tmp")
+        tmp.writeText(json.toString(), Charsets.UTF_8)
+        tmp.renameTo(stateFile)
+        index(json)
+        stateVersion = json.optLong("version", 0)
+    }
+
+    private fun index(json: JSONObject) {
         val map = HashMap<String, CachedPass>()
-        val arr = stateJson?.let { runCatching { JSONObject(it).optJSONArray("passes") }.getOrNull() } ?: JSONArray()
+        val arr = json.optJSONArray("passes") ?: JSONArray()
         for (i in 0 until arr.length()) {
             val p = arr.optJSONObject(i) ?: continue
             val code = p.optString("passCode").uppercase()
             if (code.isBlank()) continue
-            map[code] = CachedPass(
-                code, p.optString("eventId"), p.optString("holderName"), p.optString("tierName"),
-                p.optString("status"), p.optString("eventTitle"),
-            )
+            map[code] = CachedPass(code, p.optString("eventId"), p.optString("holderName"), p.optString("tierName"), p.optString("status"), p.optString("eventTitle"))
         }
         passIndex = map
-        return map
+        cached = json
     }
 
-    fun saveState(json: JSONObject) {
-        stateJson = json.toString()
-        stateVersion = json.optLong("version", 0)
-        passIndex = null
-    }
+    fun passes(): Map<String, CachedPass> = passIndex
 
-    fun state(): JSONObject? = stateJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+    fun state(): JSONObject? = cached
 
     // ----- File hors connexion -----
     fun queue(): JSONArray = runCatching { JSONArray(prefs.getString("queue", "[]")) }.getOrDefault(JSONArray())
@@ -107,13 +122,15 @@ class Store(context: Context) {
 
     fun clearUsedLocally() = prefs.edit().remove("usedLocal").apply()
 
-    /** Déconnexion : on garde l'adresse du serveur et l'identifiant, pas la session ni le cache. */
+    /** Déconnexion : on garde l'adresse du serveur, l'identifiant et la file non envoyée. */
     fun logout() {
         val keepQueue = queue().length() > 0
         prefs.edit().apply {
-            remove("cookie"); remove("user"); remove("state"); remove("version")
+            remove("cookie"); remove("user"); remove("version")
             if (!keepQueue) remove("usedLocal")
         }.apply()
-        passIndex = null
+        stateFile.delete()
+        cached = null
+        passIndex = emptyMap()
     }
 }

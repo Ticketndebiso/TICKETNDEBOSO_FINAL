@@ -71,27 +71,29 @@ export function stateFor(db, u) {
   const settings = { ...db.settings };
   if (!isAdmin(u)) settings.promoCodes = (settings.promoCodes || []).filter(p => p.active).map(({ code, percent }) => ({ code, percent }));
   const orders = db.orders || [];
-  if (isAdmin(u)) {
+  // Le contenu du QR (qrPayload) se déduit du code et de la signature : on ne l'envoie pas en double.
+  const lean = ({ qrPayload, jwtToken, ...p }) => p;
+  const staffView = eventIds => {
+    const inScope = x => !eventIds || eventIds.has(x.eventId);
+    const scopedOrders = orders.filter(inScope);
+    const events = eventIds ? db.events.filter(e => eventIds.has(e.id)) : db.events;
     return {
-      version: db.version, settings,
-      events: db.events, batches: db.batches, passes: db.passes, logs: db.logs, payouts: db.payouts,
-      orders: orders.slice(0, 2000),
-      users: db.users.map(publicUser),
-      audit: db.audit.slice(0, 500),
+      version: db.version, settings, events,
+      batches: db.batches.filter(inScope),
+      passes: db.passes.filter(inScope).map(lean),
+      logs: db.logs.filter(inScope).slice(0, 3000),
+      payouts: db.payouts.filter(inScope),
+      orders: scopedOrders.slice(0, 2000),
+      orderStats: orderStats(scopedOrders),
+      balances: payoutBalances(db, events.map(e => e.id)),
     };
+  };
+  if (isAdmin(u)) {
+    return { ...staffView(null), users: db.users.map(publicUser), audit: db.audit.slice(0, 500) };
   }
   if (u.role === 'organizer') {
     const mine = new Set(db.events.filter(e => e.ownerId === u.id).map(e => e.id));
-    return {
-      version: db.version, settings,
-      events: db.events.filter(e => mine.has(e.id)),
-      batches: db.batches.filter(b => mine.has(b.eventId)),
-      passes: db.passes.filter(p => mine.has(p.eventId)),
-      logs: db.logs.filter(l => mine.has(l.eventId)),
-      payouts: db.payouts.filter(p => mine.has(p.eventId)),
-      orders: orders.filter(o => mine.has(o.eventId)).slice(0, 2000),
-      users: [], audit: [],
-    };
+    return { ...staffView(mine), users: [], audit: [] };
   }
   if (u.role === CLIENT) {
     // Client : uniquement ses commandes et ses billets.
@@ -99,7 +101,7 @@ export function stateFor(db, u) {
       version: db.version,
       settings: { organizationName: settings.organizationName, phone: settings.phone, rates: settings.rates },
       events: [], batches: [], logs: [], payouts: [], users: [], audit: [],
-      passes: db.passes.filter(p => p.buyerUserId === u.id).map(({ platformFeeUSD, netOrganizerUSD, soldById, ...p }) => p),
+      passes: db.passes.filter(p => p.buyerUserId === u.id).map(({ platformFeeUSD, netOrganizerUSD, soldById, qrPayload, ...p }) => p),
       orders: orders.filter(o => o.userId === u.id).slice(0, 200),
     };
   }
@@ -111,9 +113,16 @@ export function stateFor(db, u) {
     settings: { organizationName: settings.organizationName, gates: settings.gates, rates: settings.rates },
     events: db.events.filter(e => active.has(e.id)),
     batches: [],
+    // Juste ce qu'il faut pour contrôler (même hors ligne) : ni téléphone, ni montant, ni signature
+    // (un agent ne peut donc pas reconstituer le QR d'un billet).
     passes: db.passes
       .filter(p => active.has(p.eventId))
-      .map(({ holderPhone, pricePaidUSD, platformFeeUSD, netOrganizerUSD, transactionReference, ...p }) => ({ ...p, holderPhone: '', pricePaidUSD: 0, platformFeeUSD: 0, netOrganizerUSD: 0 })),
+      .map(p => ({
+        id: p.id, passCode: p.passCode, eventId: p.eventId, eventTitle: p.eventTitle, eventDate: p.eventDate, venue: p.venue,
+        tierName: p.tierName, holderName: p.holderName, status: p.status, checkedInAt: p.checkedInAt, checkedInGate: p.checkedInGate,
+        checkedInBy: p.checkedInBy, blacklistReason: p.blacklistReason, rangeIndex: p.rangeIndex, batchNumber: p.batchNumber,
+        isBatchTicket: p.isBatchTicket, testPayment: p.testPayment, scanAttempts: p.scanAttempts,
+      })),
     logs: db.logs.filter(l => active.has(l.eventId)).slice(0, 1000),
     payouts: [], orders: [], users: [], audit: [],
   };
@@ -474,6 +483,19 @@ function railForPhone(phone) {
   return 'Mobile Money';
 }
 
+/** Totaux des ventes en ligne (sur toutes les commandes, pas seulement celles affichées). */
+export function orderStats(orders) {
+  const st = { paid: 0, tickets: 0, totalUSD: 0, pending: 0, failed: 0, refund: 0 };
+  for (const o of orders) {
+    if (o.status === 'paid') { st.paid++; st.tickets += o.quantity; if (!o.testMode) st.totalUSD += o.totalUSD; }
+    else if (o.status === 'pending') st.pending++;
+    else if (o.status === 'refund_required') st.refund++;
+    else st.failed++;
+  }
+  st.totalUSD = round2(st.totalUSD);
+  return st;
+}
+
 /** Commandes en attente dont le délai de paiement est dépassé → « expirée » (places libérées). */
 export function expireOrders(db, now = Date.now()) {
   let n = 0;
@@ -594,10 +616,27 @@ export function orderView(db, order) {
 // ---------------------------------------------------------------------------
 // Reversements aux organisateurs
 // ---------------------------------------------------------------------------
+/**
+ * Argent encaissé par la plateforme pour l'organisateur : ventes en ligne réelles et ventes faites
+ * par un administrateur. Les ventes en espèces de l'organisateur et les plages remises aux
+ * revendeurs ne passent pas par la plateforme : elles ne donnent pas droit à reversement.
+ */
+function adminIds(db) { return new Set(db.users.filter(isAdmin).map(x => x.id)); }
+export function collectedByPlatform(p, admins) {
+  if (p.status === 'cancelled' || p.testPayment || p.isBatchTicket) return false;
+  return !!p.onlineSale || admins.has(p.soldById);
+}
+
+/** Solde reversable par événement (un seul passage sur les billets). */
+export function payoutBalances(db, eventIds) {
+  const admins = adminIds(db);
+  const bal = new Map(eventIds.map(id => [id, 0]));
+  for (const p of db.passes) if (bal.has(p.eventId) && collectedByPlatform(p, admins)) bal.set(p.eventId, bal.get(p.eventId) + (p.netOrganizerUSD || 0));
+  for (const p of db.payouts) if (bal.has(p.eventId) && p.status !== 'rejected') bal.set(p.eventId, bal.get(p.eventId) - p.amountUSD);
+  return Object.fromEntries([...bal].map(([k, v]) => [k, round2(v)]));
+}
 export function payoutBalance(db, eventId) {
-  const earned = db.passes.filter(p => p.eventId === eventId && p.status !== 'cancelled' && !p.testPayment).reduce((s, p) => s + (p.netOrganizerUSD || 0), 0);
-  const paid = db.payouts.filter(p => p.eventId === eventId && p.status !== 'rejected').reduce((s, p) => s + p.amountUSD, 0);
-  return round2(earned - paid);
+  return payoutBalances(db, [eventId])[eventId];
 }
 
 export function requestPayout(db, u, body) {
@@ -607,12 +646,12 @@ export function requestPayout(db, u, body) {
   const amount = round2(num(body.amountUSD));
   if (!(amount > 0)) throw new HttpError(400, 'Montant invalide.');
   const available = payoutBalance(db, ev.id);
-  if (amount > available) throw new HttpError(409, `Montant supérieur au solde disponible (${available} $).`);
+  if (amount > available) throw new HttpError(409, `Montant supérieur au solde reversable (${available} $ : ventes en ligne et ventes encaissées par l'administration, moins les reversements déjà demandés).`);
   const dest = str(body.destinationAccount, 80);
   if (!dest) throw new HttpError(400, 'Compte de destination obligatoire.');
   const p = {
     id: newId('pay'), eventId: ev.id, eventTitle: ev.title, organizerName: ev.organizerName, organizerPhone: ev.organizerPhone,
-    amountUSD: amount, paymentRail: RAILS.includes(body.paymentRail) ? body.paymentRail : 'M-Pesa', destinationAccount: dest,
+    amountUSD: amount, availableAtRequestUSD: available, paymentRail: RAILS.includes(body.paymentRail) ? body.paymentRail : 'M-Pesa', destinationAccount: dest,
     status: 'pending', requestedAt: nowIso(), requestedBy: u.name,
   };
   db.payouts.unshift(p);
@@ -641,7 +680,8 @@ export function decidePayout(db, u, id, body) {
 // ---------------------------------------------------------------------------
 export function updateSettings(db, u, body) {
   requireRole(u, 'admin');
-  const s = db.settings;
+  // Tout est validé sur une copie, puis appliqué d'un coup (pas de réglage à moitié enregistré).
+  const s = structuredClone(db.settings);
   if (body.organizationName !== undefined) s.organizationName = str(body.organizationName, 120);
   if (body.phone !== undefined) s.phone = str(body.phone, 40);
   if (body.defaultCommissionPercent !== undefined) {
@@ -673,6 +713,7 @@ export function updateSettings(db, u, body) {
     s.rates = r;
     s.ratesUpdatedAt = nowIso();
   }
+  db.settings = s;
   audit(db, u, 'Paramètres modifiés', Object.keys(body).join(', '));
   return s;
 }

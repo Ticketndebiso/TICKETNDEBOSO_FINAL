@@ -49,6 +49,16 @@
     color: black;
     box-shadow: none !important;
   }
+  /* La feuille imprimée ne doit pas être coupée par la fenêtre (ascenseur, position fixe). */
+  #printable-batch-sheet,
+  #printable-batch-sheet * {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+  .fixed:has(#printable-batch-sheet) {
+    position: static !important;
+    overflow: visible !important;
+  }
   .print-break-avoid {
     break-inside: avoid !important;
     page-break-inside: avoid !important;

@@ -74,7 +74,6 @@ import {
 } from '../utils/audioAlerts';
 import { SvgQrCode } from './SvgQrCode';
 import { TicketPassDetailModal } from './TicketPassDetailModal';
-import { BuyerPortalView } from './BuyerPortalView';
 import { TicketBatchModal } from './TicketBatchModal';
 import { TicketBatchPrintModal } from './TicketBatchPrintModal';
 import { INITIAL_USER_SESSIONS } from '../data/initialData';
@@ -86,8 +85,7 @@ export type SubTab =
   | 'scanner'
   | 'logs'
   | 'organizers'
-  | 'monetization'
-  | 'buyer';
+  | 'monetization';
 
 interface TicketingProjectViewProps {
   events: TicketingEvent[];
@@ -164,6 +162,10 @@ interface TicketingProjectViewProps {
   onSetEventStatus?: (eventId: string, status: 'upcoming' | 'completed') => void;
   /** Ouvre / ferme la vente en ligne d'un événement. */
   onSetOnlineSale?: (eventId: string, open: boolean) => void;
+  /** Solde reversable par événement (calculé par le serveur). */
+  balances?: Record<string, number>;
+  /** Commission par défaut de la plateforme (paramètres). */
+  defaultCommissionPercent?: number;
   /** Ouvre le menu du compte connecté (remplace l'ancienne fenêtre de changement de rôle). */
   onOpenAccount?: () => void;
   /** Codes promo actifs définis par l'administrateur (vérifiés aussi par le serveur). */
@@ -181,6 +183,8 @@ export interface ScanOutcome {
   pass?: EventTicketPass;
   previousCheckIn?: string;
   wrongEvent?: boolean;
+  eventClosed?: boolean;
+  testPass?: boolean;
 }
 
 /** Code du billet contenu dans ce qui a été scanné (QR JSON signé, code seul ou code#suffixe). */
@@ -244,6 +248,8 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   onOpenAccount,
   onSetEventStatus,
   onSetOnlineSale,
+  balances,
+  defaultCommissionPercent = 10,
   promoCodes = [],
   maxDiscountPercent = 0,
   gates: configuredGates = ['Entrée principale'],
@@ -326,11 +332,12 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
             try {
               const codes = await detector.detect(video);
               const value: string | undefined = codes?.[0]?.rawValue;
-              // Le même QR n'est pas revalidé pendant 4 secondes (le billet reste devant la caméra).
-              if (value && (value !== last || Date.now() - lastAt > 4000)) {
+              // Le même QR n'est revalidé qu'après 4 secondes SANS le voir (billet resté devant la caméra).
+              if (value) {
+                const fresh = value !== last || Date.now() - lastAt > 4000;
                 last = value;
                 lastAt = Date.now();
-                triggerScanRef.current(value);
+                if (fresh) triggerScanRef.current(value);
               }
             } catch { /* image illisible : on réessaie */ }
           }
@@ -340,7 +347,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       })
       .catch((err) => {
         console.warn('Live camera error:', err);
-        setLiveCameraError('Accès caméra refusé. Utilisez la saisie manuelle ou les boutons de test.');
+        setLiveCameraError('Accès caméra refusé. Utilisez la saisie manuelle du code ou une douchette.');
         setUseLiveCamera(false);
       });
 
@@ -396,6 +403,9 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   const [selectedTier, setSelectedTier] = useState<'Standard' | 'VIP' | 'VVIP'>('VIP');
   const [ticketQuantity, setTicketQuantity] = useState(1);
   const [promoCodeInput, setPromoCodeInput] = useState('');
+  // Affichage progressif des longues listes (fluide même avec des dizaines de milliers de billets).
+  const [passLimit, setPassLimit] = useState(200);
+  const [logLimit, setLogLimit] = useState(200);
   const [appliedPromoPercent, setAppliedPromoPercent] = useState(0);
   const [promoMessage, setPromoMessage] = useState('');
   const [buyerName, setBuyerName] = useState('');
@@ -417,6 +427,9 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
     outcome: 'valid_entry' | 'fraud_duplicate' | 'not_found' | 'blacklisted';
     pass?: EventTicketPass;
     previousCheckIn?: string;
+    wrongEvent?: boolean;
+    eventClosed?: boolean;
+    testPass?: boolean;
     scannedCode: string;
     gate?: string;
     scannedBy?: string;
@@ -484,8 +497,8 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
 
     const chosenCommission =
       evtCommissionType === 'default'
-        ? 10.0
-        : Math.max(0, Math.min(50, parseFloat(evtCustomCommission) || 10.0));
+        ? undefined // le serveur applique la commission par défaut des paramètres
+        : Math.max(0, Math.min(50, parseFloat(evtCustomCommission) || defaultCommissionPercent));
 
     try {
     await onCreateEvent({
@@ -546,7 +559,8 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
         holderPhone: buyerPhone.trim(),
         paymentRail: buyerRail,
         quantity: ticketQuantity,
-        promoCode: appliedPromoPercent > 0 ? promoCodeInput.trim().toUpperCase() : undefined,
+        // Code saisi même sans « Appliquer » : le serveur le vérifie (refus explicite s'il est faux).
+        promoCode: promoCodeInput.trim() ? promoCodeInput.trim().toUpperCase() : undefined,
         guestNames: guestNames.map((g, idx) =>
           g.trim() ? g.trim() : `${buyerName.trim()} (Billet #${idx + 1})`
         ),
@@ -592,7 +606,8 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
         scannedAtOffline: new Date().toLocaleTimeString('fr-FR'),
         outcome,
       };
-      setOfflineScansQueue((prev) => [offlineItem, ...prev]);
+      // Seules les entrées acceptées sont envoyées au serveur (un refus local n'est pas rejoué).
+      if (outcome === 'valid_entry') setOfflineScansQueue((prev) => [offlineItem, ...prev]);
       showResult({ outcome, pass: localPass }, true);
       return;
     }
@@ -602,8 +617,11 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
     try {
       const res = await onScanTicketPass(raw, selectedGate, scanEventId || undefined);
       showResult(res, false);
-    } catch {
+    } catch (err) {
       setScanResult(null);
+      if (soundEnabled) playAlertBuzzer();
+      const msg = (err as Error)?.message || 'Serveur injoignable.';
+      if (window.confirm(`${msg}\n\nLe billet n'a PAS été validé. Passer en mode hors ligne (contrôle sur la dernière liste reçue) ?`)) setIsOfflineMode(true);
     } finally {
       scanBusyRef.current = false;
     }
@@ -695,12 +713,18 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       'Porte',
     ];
 
+    // Cellule CSV sûre : guillemets doublés et pas de formule Excel (=, +, -, @) depuis un nom saisi.
+    const cell = (v: unknown) => {
+      let t = String(v ?? '');
+      if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+      return `"${t.replace(/"/g, '""')}"`;
+    };
     const rows = filteredPasses.map((p) => [
-      `"${p.passCode}"`,
-      `"${p.qrSignature}"`,
-      `"${p.holderName.replace(/"/g, '""')}"`,
-      `"${p.holderPhone}"`,
-      `"${p.eventTitle.replace(/"/g, '""')}"`,
+      cell(p.passCode),
+      cell(p.qrSignature),
+      cell(p.holderName),
+      cell(p.holderPhone),
+      cell(p.eventTitle),
       `"${p.tierName}"`,
       p.pricePaidUSD.toFixed(2),
       `"${p.paymentRail}"`,
@@ -751,7 +775,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 KolaPass Pro
               </span>
               <span aria-hidden="true">·</span>
-              <span>Billetterie Sécurisée (JWT & HMAC)</span>
+              <span>Billets signés HMAC-SHA256</span>
               <span aria-hidden="true">·</span>
               <span className="text-sky-800">QR signé par le serveur</span>
             </div>
@@ -960,7 +984,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
             +{formatMoney(metrics.totalCommissionUSD, displayCurrency, settings.rates)}
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            Prélèvement automatique à chaque vente Mobile Money & lot guichet
+            Part de la plateforme sur les ventes enregistrées
           </p>
         </div>
 
@@ -1050,9 +1074,9 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                           <span className="rounded-md border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-800 uppercase tracking-wider">
                             {ev.category}
                           </span>
-                          {ev.status === 'completed' || new Date(ev.eventDate).getTime() < Date.now() ? (
+                          {ev.status === 'completed' ? (
                             <span className="rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 font-mono">
-                              ⏳ Antérieur (Clôturé)
+                              ⏳ Clôturé
                             </span>
                           ) : (
                             <span className="rounded-md border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 font-mono">
@@ -1151,7 +1175,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
-                      {ev.status === 'completed' || new Date(ev.eventDate).getTime() < Date.now() ? (
+                      {ev.status === 'completed' ? (
                         <button
                           type="button"
                           disabled
@@ -1183,14 +1207,12 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                         type="button"
                         onClick={() => {
                           setPayoutEvent(ev);
-                          setPayoutAmountUSD(
-                            Math.max(0, eventRevenueUSD - myCommissionUSD).toFixed(2)
-                          );
+                          setPayoutAmountUSD(Math.max(0, balances?.[ev.id] ?? 0).toFixed(2));
                         }}
                         className="inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-sky-300 bg-white py-2.5 px-3 text-xs font-bold text-sky-950 hover:bg-sky-50 transition-colors"
                       >
                         <Wallet className="h-3.5 w-3.5 text-sky-700" />
-                        <span>Virement {(100 - (ev.commissionRatePercent || 10.0)).toFixed(0)}%</span>
+                        <span>Reversement{balances?.[ev.id] !== undefined ? ` (${formatMoney(balances[ev.id], displayCurrency, settings.rates)})` : ''}</span>
                       </button>
                     </div>
 
@@ -1207,14 +1229,6 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                       <span>🏷️ Générer une Plage de Billets (Guichet / Lot)</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setSubTab('buyer')}
-                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-slate-300 bg-white py-2 px-3 text-xs font-bold text-slate-700 hover:border-slate-800 hover:bg-slate-100 transition-colors shadow-2xs"
-                    >
-                      <Eye className="h-3.5 w-3.5 text-slate-600" />
-                      <span>👁️ Démo : Voir l&apos;écran d&apos;un Acheteur Tiers</span>
-                    </button>
                   </div>
                 </div>
               );
@@ -1359,7 +1373,6 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 const scanPercent =
                   b.quantity > 0 ? Math.round((b.scannedCount / b.quantity) * 100) : 0;
                 const matchingPasses = passes.filter((p) => p.batchId === b.id);
-                const nextPassToScan = matchingPasses.find((p) => p.status === 'valid') || matchingPasses[0];
 
                 return (
                   <div
@@ -1488,20 +1501,6 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                         </button>
                       </div>
 
-                      {nextPassToScan && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setScanInput(nextPassToScan.passCode);
-                            setSubTab('scanner');
-                            triggerScanVerification(nextPassToScan.passCode);
-                          }}
-                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-purple-600 bg-purple-700 py-2 px-3 text-xs font-bold text-white hover:bg-purple-800 transition-colors shadow-2xs"
-                        >
-                          <ScanLine className="h-3.5 w-3.5" />
-                          <span>⚡ Tester Scan Billet #{nextPassToScan.rangeIndex} ({nextPassToScan.passCode})</span>
-                        </button>
-                      )}
                     </div>
                   </div>
                 );
@@ -1670,52 +1669,6 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 </button>
               </form>
 
-              {/* Boutons de test (administrateur uniquement) */}
-              {role === 'admin' && (
-              <div className="pt-1 flex flex-wrap items-center gap-2 text-xs">
-                <span className="text-[11px] font-bold text-slate-500">Test rapide :</span>
-                {passes.slice(0, 3).map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      setScanInput(p.passCode);
-                      triggerScanVerification(p.passCode);
-                    }}
-                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-mono font-bold transition-colors ${
-                      p.status === 'blacklisted'
-                        ? 'border-rose-400 bg-rose-50 text-rose-900 hover:bg-rose-100'
-                        : p.status === 'used'
-                        ? 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200'
-                        : 'border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100'
-                    }`}
-                  >
-                    {p.passCode} ({p.status})
-                  </button>
-                ))}
-                {/* Specific batch ticket test buttons */}
-                {passes
-                  .filter((p) => p.isBatchTicket)
-                  .slice(0, 3)
-                  .map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => {
-                        setScanInput(p.passCode);
-                        triggerScanVerification(p.passCode);
-                      }}
-                      className={`rounded-lg border-2 px-2.5 py-1 text-[11px] font-mono font-bold transition-colors ${
-                        p.status === 'used'
-                          ? 'border-purple-300 bg-purple-50 text-purple-700 hover:bg-purple-100'
-                          : 'border-purple-500 bg-purple-100 text-purple-950 hover:bg-purple-200 shadow-2xs'
-                      }`}
-                    >
-                      🏷️ {p.passCode} (#{p.rangeIndex} - {p.status === 'used' ? 'Émargé' : 'Prêt'})
-                    </button>
-                  ))}
-              </div>
-              )}
             </div>
           </div>
 
@@ -1776,9 +1729,14 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                       <div className="flex items-center gap-2">
                         <AlertCircle className="h-6 w-6 text-slate-500 shrink-0" />
                         <div>
-                          <div className="text-base font-black">BILLET NON RÉPERTORIÉ</div>
+                          <div className="text-base font-black">
+                            {scanResult.wrongEvent ? 'AUTRE ÉVÉNEMENT' : scanResult.eventClosed ? 'ÉVÉNEMENT CLÔTURÉ' : scanResult.testPass ? 'BILLET DE TEST' : 'BILLET NON RÉPERTORIÉ'}
+                          </div>
                           <div className="text-xs text-slate-600">
-                            Code QR introuvable ou signature invalide
+                            {scanResult.wrongEvent ? `Ce billet est pour : ${scanResult.pass?.eventTitle || 'un autre événement'}`
+                              : scanResult.eventClosed ? 'Cet événement est terminé : entrée refusée.'
+                              : scanResult.testPass ? 'Acheté en mode test (paiement simulé) : non valable.'
+                              : 'Code QR introuvable ou signature invalide'}
                           </div>
                         </div>
                       </div>
@@ -1961,7 +1919,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
               </thead>
               <tbody className="divide-y divide-sky-100 font-medium">
                 {filteredPasses.length > 0 ? (
-                  filteredPasses.map((p) => (
+                  filteredPasses.slice(0, passLimit).map((p) => (
                     <tr key={p.id} className="hover:bg-sky-50/50 transition-colors">
                       <td className="p-3">
                         <div className="font-mono font-bold text-rose-800">{p.passCode}</div>
@@ -2039,6 +1997,13 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 )}
               </tbody>
             </table>
+            {filteredPasses.length > passLimit && (
+              <div className="border-t border-sky-100 p-3 text-center text-xs text-slate-600">
+                {Math.min(passLimit, filteredPasses.length)} sur {filteredPasses.length} billets affichés ·{' '}
+                <button type="button" onClick={() => setPassLimit(n => n + 500)} className="font-bold text-sky-800 underline">Afficher 500 de plus</button>
+                {' '}(ou affinez la recherche)
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -2109,7 +2074,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
               </thead>
               <tbody className="divide-y divide-sky-100 font-medium">
                 {filteredLogs.length > 0 ? (
-                  filteredLogs.map((l) => (
+                  filteredLogs.slice(0, logLimit).map((l) => (
                     <tr key={l.id} className="hover:bg-sky-50/50">
                       <td className="p-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
                         {formatDateTime(l.timestamp)}
@@ -2161,6 +2126,13 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 )}
               </tbody>
             </table>
+            {filteredLogs.length > logLimit && (
+              <div className="border-t border-sky-100 p-3 text-center text-xs text-slate-600">
+                {Math.min(logLimit, filteredLogs.length)} sur {filteredLogs.length} scans affichés ·{' '}
+                <button type="button" onClick={() => setLogLimit(n => n + 500)} className="font-bold text-sky-800 underline">Afficher 500 de plus</button>
+                {' '}(ou affinez la recherche)
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -2229,7 +2201,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
         <div className="rounded-2xl border-2 border-sky-300 bg-white p-6 shadow-xs space-y-6">
           <div className="border-b-2 border-sky-100 pb-4">
             <h2 className="text-base font-extrabold text-slate-900">
-              Modèle Économique & Rentabilité KolaPass (Commission par Défaut : 10%)
+              Modèle Économique & Rentabilité KolaPass (Commission par Défaut : {defaultCommissionPercent}%)
             </h2>
             <p className="text-xs text-slate-500">
               Chaque billet émis génère par défaut 10,0% de marge brute (configurable librement lors de la création de chaque événement) directement prélevée lors de la transaction Mobile Money.
@@ -2241,7 +2213,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
               <span className="text-xs font-bold uppercase tracking-wider text-sky-800">
                 Commission Plateforme
               </span>
-              <div className="mt-1 text-2xl font-black text-slate-900">10,0 %</div>
+              <div className="mt-1 text-2xl font-black text-slate-900">{defaultCommissionPercent.toLocaleString('fr-FR', { minimumFractionDigits: 1 })} %</div>
               <p className="mt-1 text-xs text-slate-500">
                 Taux par défaut appliqué aux nouveaux événements (ajustable à la création).
               </p>
@@ -2251,9 +2223,9 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
               <span className="text-xs font-bold uppercase tracking-wider text-rose-800">
                 Reversement Promoteur
               </span>
-              <div className="mt-1 text-2xl font-black text-rose-900">90,0 %</div>
+              <div className="mt-1 text-2xl font-black text-rose-900">{(100 - defaultCommissionPercent).toLocaleString('fr-FR', { minimumFractionDigits: 1 })} %</div>
               <p className="mt-1 text-xs text-slate-500">
-                Versé dès la fin de l&apos;événement sur M-Pesa ou compte bancaire sous 24h.
+                Des ventes encaissées par la plateforme (en ligne, administration), sur demande de reversement validée par l&apos;administrateur.
               </p>
             </div>
 
@@ -2261,25 +2233,13 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">
                 Sécurité & Anti-Fraude
               </span>
-              <div className="mt-1 text-2xl font-black text-emerald-900">100 % Sécurisé</div>
+              <div className="mt-1 text-2xl font-black text-emerald-900">Une entrée par billet</div>
               <p className="mt-1 text-xs text-slate-500">
-                Signatures HMAC-SHA256, tokens JWT et QR codes dynamiques anti-capture.
+                QR signé par le serveur (HMAC-SHA256), vérifié à chaque scan ; un billet déjà entré est refusé à toutes les portes.
               </p>
             </div>
           </div>
         </div>
-      )}
-
-      {/* SUBTAB 7: DÉMO ÉCRAN ACHETEUR TIERS / PORTAIL PUBLIC */}
-      {subTab === 'buyer' && (
-        <BuyerPortalView
-          events={events}
-          passes={passes}
-          displayCurrency={displayCurrency}
-          settings={settings}
-          onPurchasePasses={onPurchaseTicketPasses}
-          onExitToConsole={() => setSubTab('events')}
-        />
       )}
 
       {/* MODAL 2: TICKET PASS DETAIL MODAL (ANTI-SCREENSHOT DYNAMIC QR, WHATSAPP, EMAIL, SMS & BLACKLIST) */}
@@ -2523,7 +2483,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                           : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                       }`}
                     >
-                      <div className="font-extrabold text-xs">Standard Défaut (10%)</div>
+                      <div className="font-extrabold text-xs">Standard Défaut ({defaultCommissionPercent}%)</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         Taux officiel par défaut de la plateforme
                       </div>
@@ -2588,10 +2548,10 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                   {/* Real-time split preview */}
                   <div className="flex items-center justify-between rounded-lg bg-white/80 p-2 text-[11px] font-mono border border-rose-200/80">
                     <span className="text-rose-900 font-bold">
-                      Part KolaPass : {evtCommissionType === 'default' ? '10.0' : evtCustomCommission}%
+                      Part KolaPass : {evtCommissionType === 'default' ? defaultCommissionPercent : evtCustomCommission}%
                     </span>
                     <span className="text-emerald-800 font-bold">
-                      Part Promoteur : {(100 - (evtCommissionType === 'default' ? 10.0 : (parseFloat(evtCustomCommission) || 10.0))).toFixed(1)}%
+                      Part Promoteur : {(100 - (evtCommissionType === 'default' ? defaultCommissionPercent : (parseFloat(evtCustomCommission) || defaultCommissionPercent))).toFixed(1)}%
                     </span>
                   </div>
                 </div>

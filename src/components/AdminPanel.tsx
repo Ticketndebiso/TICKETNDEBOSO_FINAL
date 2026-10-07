@@ -53,7 +53,10 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
     CDF: String(s.rates.CDF), XOF: String(s.rates.XOF), EUR: String(s.rates.EUR),
   });
   const [promos, setPromos] = useState<PromoCode[]>(s.promoCodes || []);
-  useEffect(() => { setPromos(state.settings.promoCodes || []); }, [state.settings.promoCodes]);
+  // Recharge les codes uniquement quand ils changent vraiment (pas à chaque actualisation des données),
+  // pour ne pas effacer une saisie en cours.
+  const promosKey = JSON.stringify(state.settings.promoCodes || []);
+  useEffect(() => { setPromos(JSON.parse(promosKey)); }, [promosKey]);
   const saveSettings = (e: React.FormEvent) => {
     e.preventDefault();
     const n = (v: string) => Number(v.replace(',', '.'));
@@ -211,7 +214,10 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
           <ul className="divide-y divide-slate-100 text-xs">
             {pending.map(p => (
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span><strong>{p.amountUSD.toFixed(2)} $</strong> — {p.eventTitle} — {p.organizerName} → {p.paymentRail} {p.destinationAccount}</span>
+                <span>
+                  <strong>{p.amountUSD.toFixed(2)} $</strong> — {p.eventTitle} — {p.organizerName} → {p.paymentRail} {p.destinationAccount}
+                  {(p as any).availableAtRequestUSD !== undefined && <span className="block text-[11px] text-slate-500">Solde reversable au moment de la demande : {(p as any).availableAtRequestUSD.toFixed(2)} $ (ventes en ligne et ventes de l'administration, net de commission)</span>}
+                </span>
                 <span className="space-x-1">
                   <button className={`${btn} border-emerald-600 bg-emerald-600 text-white`} disabled={busy} onClick={() => decide(p.id, 'completed')}>Marquer payé</button>
                   <button className={`${btn} border-rose-400 text-rose-800`} disabled={busy} onClick={() => decide(p.id, 'rejected')}>Refuser</button>

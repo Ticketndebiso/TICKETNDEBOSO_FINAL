@@ -1,7 +1,9 @@
 // server/store.mjs — fichier de données JSON partagé par tous les postes.
 //
-// Toutes les écritures passent par une file : une seule modification à la fois, écrite dans un
-// fichier temporaire puis renommée (pas de fichier à moitié écrit en cas de coupure de courant).
+// Toutes les écritures passent par une file : une seule modification à la fois, appliquée directement
+// en mémoire (les règles métier valident AVANT de modifier : une erreur métier ne laisse rien à moitié
+// fait), puis enregistrée au plus une fois par seconde dans un fichier temporaire renommé (pas de
+// fichier à moitié écrit en cas de coupure de courant).
 // Une copie de sécurité horodatée est conservée chaque jour (les 14 dernières).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,7 +53,7 @@ export function createFileStore(dataDir) {
   // Regroupe les écritures rapprochées (plusieurs scans par seconde aux portiques).
   function schedulePersist() {
     if (timer) return;
-    timer = setTimeout(() => { timer = null; try { persist(); } catch (e) { console.error('Écriture du fichier de données impossible :', e); } }, 200);
+    timer = setTimeout(() => { timer = null; try { persist(); } catch (e) { console.error('Écriture du fichier de données impossible :', e); } }, 1000);
   }
 
   function persist() {
@@ -71,24 +73,24 @@ export function createFileStore(dataDir) {
     file,
     /** Lecture (pas de copie : ne pas modifier l'objet renvoyé hors de `write`). */
     read: () => db,
-    /** Modification atomique : `fn(db)` modifie la base ; elle n'est enregistrée que si fn réussit. */
+    /** Modification : `fn(db)` modifie la base (une à la fois) ; si fn échoue, la version n'avance pas. */
     write(fn) {
       const run = queue.then(() => {
-        const draft = structuredClone(db);
-        const result = fn(draft);
-        draft.version = (draft.version || 0) + 1;
-        db = draft;
+        const result = fn(db);
+        db.version = (db.version || 0) + 1;
         schedulePersist();
         return result;
       });
       queue = run.catch(() => {});
       return run;
     },
+    /** Mise à jour technique (activité des sessions) : enregistrée, sans changer la version des données. */
+    quiet(fn) { const run = queue.then(() => { fn(db); schedulePersist(); }); queue = run.catch(() => {}); return run; },
     /** Écrit immédiatement les modifications en attente (arrêt du serveur). */
     flush() { if (timer) { clearTimeout(timer); timer = null; persist(); } },
     /** Remplacement complet (restauration d'une sauvegarde). */
     replace(next) {
-      return this.write(d => { Object.keys(d).forEach(k => delete d[k]); Object.assign(d, next); });
+      return this.write(d => { Object.keys(d).forEach(k => delete d[k]); Object.assign(d, EMPTY_DB(), next); });
     },
   };
 }
@@ -100,19 +102,18 @@ export function createMemoryStore() {
   return {
     file: ':memory:',
     read: () => db,
+    quiet(fn) { const run = queue.then(() => { fn(db); }); queue = run.catch(() => {}); return run; },
     write(fn) {
       const run = queue.then(() => {
-        const draft = structuredClone(db);
-        const result = fn(draft);
-        draft.version = (draft.version || 0) + 1;
-        db = draft;
+        const result = fn(db);
+        db.version = (db.version || 0) + 1;
         return result;
       });
       queue = run.catch(() => {});
       return run;
     },
     replace(next) {
-      return this.write(d => { Object.keys(d).forEach(k => delete d[k]); Object.assign(d, next); });
+      return this.write(d => { Object.keys(d).forEach(k => delete d[k]); Object.assign(d, EMPTY_DB(), next); });
     },
   };
 }

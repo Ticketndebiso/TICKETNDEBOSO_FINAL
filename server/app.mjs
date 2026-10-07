@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import {
   verifyPassSignature,
   LOCK_MINUTES, MAX_FAILED_ATTEMPTS, SESSION_IDLE_MS, SESSION_MAX_MS,
@@ -38,6 +39,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   // Inscriptions de clients par adresse IP (anti-création de comptes en masse).
   const ipSignups = new Map();
   const lastCheck = new Map();
+  const stateCache = new Map();
   let checksInFlight = 0;
 
   /**
@@ -72,6 +74,11 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const db = store.read();
       const now = Date.now();
       for (const m of [lastCheck, ipSignups, ipAttempts]) for (const [k, v] of m) if (now - (typeof v === 'number' ? v : v.t) > 3600_000) m.delete(k);
+      // Toutes les 5 min environ : l'activité des sessions est recopiée dans la base (survit à un redémarrage).
+      if (seen.size && Math.floor(now / 30_000) % 10 === 0) {
+        await store.quiet(d => { for (const s of d.sessions) { const t = seen.get(s.tokenHash); if (t && t > (s.lastSeen || 0)) s.lastSeen = t; } });
+        for (const [k, t] of seen) if (now - t > SESSION_IDLE_MS) seen.delete(k);
+      }
       if ((db.orders || []).some(o => o.status === 'pending' && Date.parse(o.expiresAt) <= now)) await store.write(d => { expireOrders(d, now); });
       const toCheck = (store.read().orders || [])
         .filter(o => o.provider === payment.name && payment.name !== 'simulation' && ['pending', 'expired'].includes(o.status)
@@ -84,20 +91,29 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
 
   function send(res, status, body, extra = {}) {
     const json = JSON.stringify(body);
-    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS, ...extra });
+    const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding', ...SECURITY_HEADERS, ...extra };
+    // Grosses réponses (état complet) compressées : ~10 fois moins de données sur le réseau.
+    if (json.length > 32 * 1024 && /\bgzip\b/.test(String(res.req?.headers['accept-encoding'] || ''))) {
+      res.writeHead(status, { ...headers, 'Content-Encoding': 'gzip' });
+      return res.end(zlib.gzipSync(json, { level: 1 }));
+    }
+    res.writeHead(status, headers);
     res.end(json);
   }
 
-  function readBody(req) {
+  function readBody(req, max = MAX_BODY) {
     return new Promise((resolve, reject) => {
       let size = 0;
+      let tooBig = false;
       const chunks = [];
       req.on('data', c => {
+        if (tooBig) return; // on laisse la requête se terminer pour pouvoir répondre 413
         size += c.length;
-        if (size > MAX_BODY) { reject(new HttpError(413, 'Requête trop volumineuse.')); req.destroy(); return; }
+        if (size > max) { tooBig = true; chunks.length = 0; return; }
         chunks.push(c);
       });
       req.on('end', () => {
+        if (tooBig) return reject(new HttpError(413, `Requête trop volumineuse (maximum ${Math.round(max / 1e6)} Mo).`));
         if (!chunks.length) return resolve({});
         try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new HttpError(400, 'JSON invalide.')); }
       });
@@ -127,6 +143,10 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     return xff.length ? xff[xff.length - 1] : String(req.socket.remoteAddress || '');
   };
 
+  // Dernière activité des sessions : gardée en mémoire (pas d'écriture de la base à chaque requête).
+  const seen = new Map();
+  const lastSeenOf = s => Math.max(s.lastSeen || 0, seen.get(s.tokenHash) || 0);
+
   /** Session valide → utilisateur ; sinon null. */
   async function sessionUser(req) {
     const token = cookieOf(req);
@@ -136,13 +156,14 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     const s = db.sessions.find(x => x.tokenHash === h);
     if (!s) return null;
     const now = Date.now();
-    if (now - s.lastSeen > SESSION_IDLE_MS || now - s.createdAt > SESSION_MAX_MS) {
+    if (now - lastSeenOf(s) > SESSION_IDLE_MS || now - s.createdAt > SESSION_MAX_MS) {
+      seen.delete(h);
       await store.write(d => { d.sessions = d.sessions.filter(x => x.tokenHash !== h); });
       return null;
     }
     const u = db.users.find(x => x.id === s.userId);
     if (!u || !u.active) return null;
-    if (now - s.lastSeen > 60_000) await store.write(d => { const t = d.sessions.find(x => x.tokenHash === h); if (t) t.lastSeen = now; });
+    seen.set(h, now);
     return { user: u, tokenHash: h };
   }
 
@@ -167,7 +188,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     const token = newToken();
     const now = Date.now();
     await store.write(d => {
-      d.sessions = d.sessions.filter(s => now - s.lastSeen < SESSION_IDLE_MS);
+      d.sessions = d.sessions.filter(s => now - lastSeenOf(s) < SESSION_IDLE_MS && now - s.createdAt < SESSION_MAX_MS);
+      for (const s of d.sessions) s.lastSeen = lastSeenOf(s); // enregistre l'activité au passage
       d.sessions.push({ tokenHash: hashToken(token), userId, createdAt: now, lastSeen: now });
     });
     return setCookie(token);
@@ -211,7 +233,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const ip = clientIp(req);
       const a = ipSignups.get(ip) || { n: 0, t: Date.now() };
       if (Date.now() - a.t > 3600_000) { a.n = 0; a.t = Date.now(); }
-      if (a.n >= 5) throw new HttpError(429, 'Trop d\'inscriptions depuis cette connexion. Réessayez dans une heure.');
+      if (a.n >= 20) throw new HttpError(429, 'Trop d\'inscriptions depuis cette connexion. Réessayez dans une heure.');
       const body = await readBody(req);
       const name = String(body.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
       if (name.length < 2) throw new HttpError(400, 'Indiquez votre nom complet.');
@@ -422,7 +444,21 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const since = Number(url.searchParams.get('since'));
       const db = store.read();
       if (since && since === db.version) return send(res, 200, { unchanged: true, version: db.version });
-      return send(res, 200, stateFor(db, user));
+      // Même vue pour tous les agents, tous les administrateurs, ou un même organisateur : calculée
+      // une seule fois par version de la base, puis servie telle quelle (déjà compressée).
+      const scope = user.role === 'agent' ? 'agent' : user.role === 'admin' ? 'admin' : user.role === 'organizer' ? `org:${user.id}` : null;
+      if (!scope) return send(res, 200, stateFor(db, user));
+      let c = stateCache.get(scope);
+      if (!c || c.version !== db.version) {
+        const json = JSON.stringify(stateFor(db, user));
+        c = { version: db.version, json, gz: json.length > 32 * 1024 ? zlib.gzipSync(json, { level: 1 }) : null };
+        stateCache.set(scope, c);
+        if (stateCache.size > 50) stateCache.delete(stateCache.keys().next().value);
+      }
+      const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding', ...SECURITY_HEADERS };
+      if (c.gz && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) { res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip' }); return res.end(c.gz); }
+      res.writeHead(200, headers);
+      return res.end(c.json);
     }
 
     // Comptes (administrateur)
@@ -460,6 +496,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const admins = d.users.filter(y => y.role === 'admin' && y.active);
         const wouldRemoveLastAdmin = x.role === 'admin' && admins.length === 1 && (body.active === false || (body.role && body.role !== 'admin'));
         if (wouldRemoveLastAdmin) throw new HttpError(409, 'Impossible : c\'est le dernier administrateur actif.');
+        if (body.role !== undefined && !ROLES.includes(body.role)) throw new HttpError(400, 'Rôle invalide.');
         if (body.name !== undefined) x.name = String(body.name).trim().slice(0, 120) || x.name;
         if (body.phone !== undefined) x.phone = String(body.phone).slice(0, 40);
         if (body.role !== undefined) { if (!ROLES.includes(body.role)) throw new HttpError(400, 'Rôle invalide.'); x.role = body.role; }
@@ -516,7 +553,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (p === '/api/restore' && m === 'POST') {
       const { user } = await requireUser(req);
       if (user.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
-      const body = await readBody(req);
+      const body = await readBody(req, 300 * 1024 * 1024);
       if (!body || body.schema !== 1 || !Array.isArray(body.users) || !body.users.some(x => x.role === 'admin' && x.active)) {
         throw new HttpError(400, 'Fichier de sauvegarde invalide.');
       }
@@ -530,7 +567,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   // -------------------------------------------------------------------------
   function serveStatic(req, res, url) {
     if (!distDir) { res.writeHead(404); return res.end(); }
-    let rel = decodeURIComponent(url.pathname);
+    let rel;
+    try { rel = decodeURIComponent(url.pathname); } catch { res.writeHead(400); return res.end(); }
     if (rel.includes('\0')) { res.writeHead(400); return res.end(); }
     let file = path.join(distDir, path.normalize(rel).replace(/^(\.\.[/\\])+/, ''));
     if (!file.startsWith(path.resolve(distDir))) { res.writeHead(403); return res.end(); }
@@ -540,23 +578,34 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', ...SECURITY_HEADERS, 'Content-Security-Policy': CSP };
     headers['Cache-Control'] = ext === '.html' ? 'no-cache' : (url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=3600');
     res.writeHead(200, headers);
-    fs.createReadStream(file).pipe(res);
+    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
   }
 
   return async function handler(req, res) {
-    const url = new URL(req.url, 'http://localhost');
+    // Aucune requête, même malformée, ne doit pouvoir arrêter le serveur.
+    let url;
+    try { url = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400); return res.end(); }
     if (url.pathname.startsWith('/api/')) {
       try {
+        // Anti-CSRF : toute écriture (y compris connexion et inscription) vient de l'application.
+        if (req.method !== 'GET' && !url.pathname.startsWith('/api/payments/') && req.headers['x-requested-with'] !== 'kolapass') {
+          throw new HttpError(403, 'Requête refusée.');
+        }
         await handleApi(req, res, url);
       } catch (err) {
+        if (res.headersSent) return;
         if (err instanceof HttpError) return send(res, err.status, { error: err.message });
         console.error(err);
         send(res, 500, { error: 'Erreur interne du serveur.' });
       }
       return;
     }
-    if (devMiddleware) return devMiddleware(req, res, () => { res.writeHead(404); res.end(); });
-    serveStatic(req, res, url);
+    try {
+      if (devMiddleware) return devMiddleware(req, res, () => { res.writeHead(404); res.end(); });
+      serveStatic(req, res, url);
+    } catch {
+      if (!res.headersSent) { res.writeHead(400); res.end(); }
+    }
   };
 }
 

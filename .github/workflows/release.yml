@@ -1,0 +1,114 @@
+name: Version complète (serveur prêt à lancer + APK)
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  serveur:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Installation et compilation de l'application web
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+      - name: Tests (API, application Android, vente en ligne)
+        run: |
+          NODE_ENV=production SETUP_CODE=c1 PORT=3100 DATA_DIR=/tmp/r1 node server/index.mjs &
+          NODE_ENV=production SETUP_CODE=c2 PORT=3101 DATA_DIR=/tmp/r2 node server/index.mjs &
+          for i in $(seq 1 20); do curl -fs http://localhost:3100/api/health && curl -fs http://localhost:3101/api/health && break; sleep 0.5; done
+          BASE_URL=http://localhost:3100 SETUP_CODE=c1 node server/tests/api.test.mjs
+          BASE_URL=http://localhost:3101 SETUP_CODE=c2 node server/tests/android.test.mjs
+          node server/tests/online.test.mjs
+      - name: Paquet « serveur prêt à lancer »
+        run: |
+          NAME="KolaPass-serveur-${GITHUB_REF_NAME}"
+          mkdir -p "pkg/$NAME"
+          cp -r dist server docs deploy package.json README.md Dockerfile docker-compose.yml .npmrc "pkg/$NAME/"
+          rm -rf "pkg/$NAME/server/tests"
+          cp release/demarrer-windows.bat release/demarrer.sh release/LISEZMOI.txt "pkg/$NAME/"
+          (cd pkg && zip -qr "$NAME.zip" "$NAME")
+          ls -la pkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: serveur
+          path: pkg/*.zip
+
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    env:
+      VERSION_NAME: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: "Numéro de version Android (toujours croissant, en minutes depuis 1970)"
+        run: echo "VERSION_CODE=$(( $(date +%s) / 60 ))" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: SDK Android
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Clé de signature
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret KEYSTORE_BASE64 absent : APK signé avec une clé de test."
+          fi
+      - name: Compilation de l'APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'kolapass' }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          if ! ./gradlew assembleRelease --no-daemon 2>&1 | tee build.log; then
+            grep -E "^e: |error:|What went wrong" build.log | head -30 | while read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
+          cp app/build/outputs/apk/release/app-release.apk "KolaPassScan-${VERSION_NAME}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: android/KolaPassScan-*.apk
+
+  publication:
+    needs: [serveur, apk]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Release GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la out
+          cat > notes.md <<'EOF'
+          ## KolaPass — version complète
+
+          **Fichiers :**
+          - `KolaPass-serveur-….zip` : serveur **prêt à lancer** (application web déjà compilée, aucune dépendance à installer). Il suffit de Node.js 20+ : décompresser, puis `demarrer-windows.bat` (Windows) ou `./demarrer.sh` (Linux/macOS). Voir `LISEZMOI.txt`.
+          - `KolaPassScan-….apk` : application Android des agents de contrôle (scan QR, mode hors ligne).
+
+          **Adresses :** billetterie publique `http://SERVEUR:3000` · personnel `http://SERVEUR:3000/pro`.
+
+          Mise en production (HTTPS, FlexPay, sauvegardes, Docker) : `docs/DEPLOIEMENT.md` · Plan de test : `docs/PHASE_TEST.md`.
+          EOF
+          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "KolaPass $GITHUB_REF_NAME" --notes-file notes.md --latest

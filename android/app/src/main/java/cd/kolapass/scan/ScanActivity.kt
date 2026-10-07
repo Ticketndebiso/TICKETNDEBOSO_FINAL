@@ -78,6 +78,7 @@ class ScanActivity : AppCompatActivity() {
     private var eventIds = listOf<String>()
     private var gates = listOf<String>()
     private var buildingSpinners = false
+    private var spinnerKey = ""
 
     private val handler = Handler(Looper.getMainLooper())
     private val hideResult = Runnable { resultPanel.visibility = View.GONE }
@@ -128,6 +129,11 @@ class ScanActivity : AppCompatActivity() {
 
         tone = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 100) }.getOrNull()
         applyState()
+        // Liste des billets en cache : lue hors du fil d'affichage (peut faire plusieurs Mo).
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { store.load() }
+            applyState()
+        }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
         else askCamera.launch(Manifest.permission.CAMERA)
@@ -180,9 +186,11 @@ class ScanActivity : AppCompatActivity() {
     // ---------------------------------------------------------------------
     private fun onScanned(raw: String) {
         val now = System.currentTimeMillis()
-        if (processing || resultPanel.visibility == View.VISIBLE) return
-        if (raw == lastValue && now - lastValueAt < 4000) return
+        // Un billet resté devant la caméra n'est revalidé qu'après 4 s SANS l'avoir vu
+        // (sinon il passerait en « DÉJÀ ENTRÉ » alors que la personne vient d'entrer).
+        val fresh = raw != lastValue || now - lastValueAt > 4000
         lastValue = raw; lastValueAt = now
+        if (!fresh || processing || resultPanel.visibility == View.VISIBLE) return
         check(raw)
     }
 
@@ -192,9 +200,11 @@ class ScanActivity : AppCompatActivity() {
         val eventId = eventIds.getOrElse(eventSpinner.selectedItemPosition) { "" }
         lifecycleScope.launch {
             try {
+                // Déjà hors ligne : contrôle local immédiat (la boucle de fond détecte le retour du réseau).
+                if (!online) { offlineCheck(raw, gate, eventId); return@launch }
                 val body = JSONObject().put("code", raw).put("gate", gate)
                 if (eventId.isNotBlank()) body.put("eventId", eventId)
-                val res = withContext(Dispatchers.IO) { api.call("POST", "/api/scan", body) }
+                val res = withContext(Dispatchers.IO) { api.call("POST", "/api/scan", body, timeoutMs = 4000) }
                 setOnline(true)
                 when {
                     res.code == 401 -> return@launch sessionExpired()
@@ -227,8 +237,6 @@ class ScanActivity : AppCompatActivity() {
                 else -> showResult(Tone.KO, "BILLET INVALIDE", "", "Code inconnu ou QR falsifié.")
             }
         }
-        // L'état local sera rafraîchi au prochain cycle ; on reflète déjà l'entrée.
-        if (r.optString("outcome") == "valid_entry") lifecycleScope.launch { syncNow(manual = false) }
     }
 
     /** Contrôle sans réseau, sur la liste des billets reçue lors de la dernière synchronisation. */
@@ -324,14 +332,19 @@ class ScanActivity : AppCompatActivity() {
                 }
             }
             val since = store.stateVersion
-            val res = withContext(Dispatchers.IO) { api.call("GET", "/api/state" + if (since > 0) "?since=$since" else "") }
-            if (res.code == 401) return sessionExpired()
-            if (res.code == 403) { // mot de passe provisoire non changé
+            // Téléchargement, lecture et enregistrement de la liste : hors du fil d'affichage.
+            val (code, updated) = withContext(Dispatchers.IO) {
+                val res = api.call("GET", "/api/state" + if (since > 0) "?since=$since" else "", timeoutMs = 30_000)
+                val fresh = res.ok && !res.body.optBoolean("unchanged")
+                if (fresh) store.saveState(res.body)
+                res.code to fresh
+            }
+            if (code == 401) return sessionExpired()
+            if (code == 403) { // mot de passe provisoire non changé
                 store.cookie = null
                 return sessionExpired()
             }
-            if (res.ok && !res.body.optBoolean("unchanged")) {
-                store.saveState(res.body)
+            if (updated) {
                 if (store.queue().length() == 0) store.clearUsedLocally()
                 applyState()
             }
@@ -361,13 +374,18 @@ class ScanActivity : AppCompatActivity() {
         val gArr = settings.optJSONArray("gates") ?: JSONArray()
         gates = (0 until gArr.length()).map { gArr.optString(it) }.filter { it.isNotBlank() }.ifEmpty { listOf("Portique") }
 
-        buildingSpinners = true
-        eventSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, evLabels)
-        gateSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, gates.map { "Porte : $it" })
-        eventSpinner.setSelection(eventIds.indexOf(store.eventId).coerceAtLeast(0), false)
-        gateSpinner.setSelection(gates.indexOf(store.gate).coerceAtLeast(0), false)
-        // Les écouteurs reçoivent l'événement de sélection après coup : on lève le drapeau ensuite.
-        eventSpinner.post { buildingSpinners = false }
+        // Listes reconstruites seulement si elles ont changé (pas de saut pendant que l'agent choisit).
+        val key = evLabels.joinToString("|") + "#" + gates.joinToString("|")
+        if (key != spinnerKey) {
+            spinnerKey = key
+            buildingSpinners = true
+            eventSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, evLabels)
+            gateSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, gates.map { "Porte : $it" })
+            eventSpinner.setSelection(eventIds.indexOf(store.eventId).coerceAtLeast(0), false)
+            gateSpinner.setSelection(gates.indexOf(store.gate).coerceAtLeast(0), false)
+            // Les écouteurs reçoivent l'événement de sélection après coup : on lève le drapeau ensuite.
+            eventSpinner.post { buildingSpinners = false }
+        }
         updateStatus()
     }
 

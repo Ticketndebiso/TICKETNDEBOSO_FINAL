@@ -19,13 +19,13 @@ data class ApiResponse(val code: Int, val body: JSONObject) {
 class Api(private val store: Store) {
 
     @Throws(IOException::class)
-    fun call(method: String, path: String, body: JSONObject? = null): ApiResponse {
+    fun call(method: String, path: String, body: JSONObject? = null, timeoutMs: Int = 8000): ApiResponse {
         val base = store.serverUrl.trimEnd('/')
         if (base.isBlank()) throw IOException("Adresse du serveur non configurée")
         val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = 8000
-            readTimeout = 8000
+            connectTimeout = minOf(timeoutMs, 8000)
+            readTimeout = timeoutMs
             useCaches = false
             instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json")

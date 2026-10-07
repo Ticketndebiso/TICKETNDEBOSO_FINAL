@@ -1,6 +1,6 @@
 // Ventes en ligne vues par l'administrateur ou l'organisateur : commandes des clients et leur paiement.
 import React, { useMemo, useState } from 'react';
-import type { OnlineOrder, OrderStatus } from '../lib/api';
+import type { OnlineOrder, OrderStats, OrderStatus } from '../lib/api';
 import type { TicketingEvent } from '../types';
 import { formatDateTime } from '../utils/format';
 
@@ -17,12 +17,14 @@ export const formatAmount = (amount: number, currency: 'USD' | 'CDF') =>
 
 interface Props {
   orders: OnlineOrder[];
+  /** Totaux calculés par le serveur sur TOUTES les commandes (la liste peut être tronquée). */
+  stats?: OrderStats;
   events: TicketingEvent[];
   /** Interroge à nouveau la passerelle pour une commande (paiement tardif, retour perdu). */
   onCheck?: (orderId: string) => void;
 }
 
-export const OnlineOrdersView: React.FC<Props> = ({ orders, events, onCheck }) => {
+export const OnlineOrdersView: React.FC<Props> = ({ orders, stats: serverStats, events, onCheck }) => {
   const [status, setStatus] = useState<'all' | OrderStatus>('all');
   const [eventId, setEventId] = useState('all');
   const [query, setQuery] = useState('');
@@ -30,14 +32,14 @@ export const OnlineOrdersView: React.FC<Props> = ({ orders, events, onCheck }) =
   const stats = useMemo(() => {
     const paid = orders.filter(o => o.status === 'paid');
     return {
-      paid: paid.length,
-      tickets: paid.reduce((n, o) => n + o.quantity, 0),
-      totalUSD: paid.filter(o => !o.testMode).reduce((n, o) => n + o.totalUSD, 0),
-      pending: orders.filter(o => o.status === 'pending').length,
-      failed: orders.filter(o => o.status === 'failed' || o.status === 'expired').length,
+      paid: serverStats?.paid ?? paid.length,
+      tickets: serverStats?.tickets ?? paid.reduce((n, o) => n + o.quantity, 0),
+      totalUSD: serverStats?.totalUSD ?? paid.filter(o => !o.testMode).reduce((n, o) => n + o.totalUSD, 0),
+      pending: serverStats?.pending ?? orders.filter(o => o.status === 'pending').length,
+      failed: serverStats?.failed ?? orders.filter(o => o.status === 'failed' || o.status === 'expired').length,
       refund: orders.filter(o => o.status === 'refund_required'),
     };
-  }, [orders]);
+  }, [orders, serverStats]);
 
   const q = query.trim().toLowerCase();
   const shown = orders
@@ -52,7 +54,7 @@ export const OnlineOrdersView: React.FC<Props> = ({ orders, events, onCheck }) =
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className={card}><p className="text-[11px] font-bold uppercase text-slate-500">Commandes payées</p><p className="text-2xl font-black text-emerald-800">{stats.paid}</p><p className="text-xs text-slate-500">{stats.tickets} billet(s)</p></div>
         <div className={card}><p className="text-[11px] font-bold uppercase text-slate-500">Encaissé en ligne</p><p className="text-2xl font-black text-slate-900">{stats.totalUSD.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} $</p><p className="text-xs text-slate-500">hors paiements de test</p></div>
-        <div className={card}><p className="text-[11px] font-bold uppercase text-slate-500">En attente</p><p className="text-2xl font-black text-amber-800">{stats.pending}</p><p className="text-xs text-slate-500">places réservées 15 à 30 min</p></div>
+        <div className={card}><p className="text-[11px] font-bold uppercase text-slate-500">En attente</p><p className="text-2xl font-black text-amber-800">{stats.pending}</p><p className="text-xs text-slate-500">places réservées 15 à 20 min</p></div>
         <div className={card}><p className="text-[11px] font-bold uppercase text-slate-500">Échouées / expirées</p><p className="text-2xl font-black text-slate-700">{stats.failed}</p><p className="text-xs text-slate-500">aucun billet émis</p></div>
       </div>
 

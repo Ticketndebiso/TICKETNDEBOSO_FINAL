@@ -91,7 +91,9 @@ export const CheckoutModal: React.FC<Props> = ({ catalog, user, event, tier, res
     const poll = setInterval(async () => {
       try {
         const r = await api<{ order: OnlineOrder }>('GET', `/api/orders/${order.id}`);
-        if (r.order.status !== 'pending' || Date.parse(r.order.expiresAt) < Date.now()) {
+        // L'état vient du serveur (l'horloge du téléphone peut être fausse) ; on arrête d'attendre
+        // 2 minutes après l'échéance.
+        if (r.order.status !== 'pending' || Date.now() > Date.parse(r.order.expiresAt) + 120_000) {
           setOrder(r.order.status === 'pending' ? { ...r.order, status: 'expired' } : r.order);
           setStep('result');
           changedRef.current();
@@ -321,7 +323,7 @@ export const CheckoutModal: React.FC<Props> = ({ catalog, user, event, tier, res
         <div className="space-y-4">
           {summary(order)}
           <p role="alert" className="rounded-2xl border-2 border-rose-300 bg-rose-50 p-3 text-sm font-semibold text-rose-900">
-            {order.status === 'expired' ? 'Le délai de paiement est dépassé : aucun montant n\'a été encaissé et les places ont été libérées.'
+            {order.status === 'expired' ? 'Le délai de paiement est dépassé et les places ont été libérées. Si vous avez tout de même validé le paiement sur votre téléphone, il sera reconnu automatiquement : vos billets apparaîtront dans « Mes billets » (sinon, aucun montant n\'est débité).'
               : order.status === 'refund_required' ? 'Votre paiement a été reçu mais la catégorie est désormais complète. L\'organisateur va vous rembourser : gardez la référence de commande.'
               : order.failureReason || 'Le paiement n\'a pas abouti. Aucun billet n\'a été émis.'}
           </p>

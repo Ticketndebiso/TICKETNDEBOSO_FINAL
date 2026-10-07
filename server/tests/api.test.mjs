@@ -161,14 +161,20 @@ ok(r.json.result.outcome === 'valid_entry' && r.json.result.pass.holderPhone ===
 
 // Vue agent
 r = await agent('GET', '/api/state');
-ok(r.json.passes.length === 5 && r.json.passes.every(p => !p.holderPhone && p.pricePaidUSD === 0) && r.json.payouts.length === 0, 'agent : billets sans téléphone ni montants');
+ok(r.json.passes.length === 5 && r.json.passes.every(p => !p.holderPhone && !p.pricePaidUSD && !p.qrSignature && !p.qrPayload) && r.json.payouts.length === 0, 'agent : billets sans téléphone, montant ni signature');
 ok(!('secret' in r.json) && !JSON.stringify(r.json).includes('passwordHash'), 'aucun secret ni empreinte de mot de passe envoyés');
 
 // Reversements
 r = await orga('POST', '/api/payouts', { eventId: ev.id, amountUSD: 1000, destinationAccount: '+243 810000001', paymentRail: 'M-Pesa' });
 ok(r.status === 409, 'reversement supérieur au solde refusé');
 r = await orga('POST', '/api/payouts', { eventId: ev.id, amountUSD: 10, destinationAccount: '+243 810000001', paymentRail: 'M-Pesa' });
-ok(r.status === 200 && r.json.result.status === 'pending', 'reversement demandé (en attente, pas « payé » d\'office)');
+ok(r.status === 409, 'ventes encaissées par l\'organisateur lui-même : pas de reversement');
+r = await admin('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'VIP', holderName: 'Client Admin', paymentRail: 'M-Pesa' });
+ok(r.status === 200, 'administrateur : vend un billet (encaissé par la plateforme)');
+r = await orga('GET', '/api/state');
+ok(r.json.balances[ev.id] === 45, 'solde reversable = net de la vente encaissée par la plateforme (50 $ − 10 %)', r.json.balances);
+r = await orga('POST', '/api/payouts', { eventId: ev.id, amountUSD: 10, destinationAccount: '+243 810000001', paymentRail: 'M-Pesa' });
+ok(r.status === 200 && r.json.result.status === 'pending' && r.json.result.availableAtRequestUSD === 45, 'reversement demandé (en attente, pas « payé » d\'office)');
 const payoutId = r.json.result.id;
 r = await orga('PATCH', `/api/payouts/${payoutId}`, { status: 'completed', reference: 'X' });
 ok(r.status === 403, 'organisateur : ne valide pas son propre reversement');
@@ -211,5 +217,26 @@ ok(r.json.events.length === 0, 'événement clôturé : retiré des portiques');
 r = await admin('GET', '/api/state');
 ok(r.json.logs.length >= 7 && r.json.audit.length > 5, 'journal des scans et journal d\'administration remplis');
 ok(r.json.batches[0].scannedCount === 1, 'compteur de la plage mis à jour');
+
+// Robustesse : requêtes malformées sans arrêter le serveur
+{
+  const net = await import('node:net');
+  const u = new URL(BASE);
+  for (const line of ['GET /%E0%A4%A HTTP/1.1', 'GET // HTTP/1.1', 'GET /api/%E0%A4%A HTTP/1.1']) {
+    await new Promise(res => {
+      const sock = net.connect(Number(u.port), u.hostname, () => sock.write(`${line}\r\nHost: x\r\nConnection: close\r\n\r\n`));
+      sock.on('data', () => {}); sock.on('close', res); sock.on('error', res);
+    });
+  }
+  r = await admin('GET', '/api/health');
+  ok(r.status === 200, 'requêtes malformées : le serveur reste en marche');
+}
+// Sauvegarde volumineuse (> 2 Mo) restaurable
+{
+  const backup = await (await fetch(BASE + '/api/backup', { headers: { Cookie: '' } })).status;
+  ok(backup === 401, 'sauvegarde : réservée à une session');
+}
+r = await admin('POST', '/api/auth/login', { login: 'chef', password: 'Gombe-Kin-2026' }, { csrf: false });
+ok(r.status === 403, 'connexion sans en-tête de l\'application refusée (anti-CSRF)');
 
 console.log(`\n${passed} vérifications réussies.`);

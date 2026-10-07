@@ -1,7 +1,7 @@
 // src/KolaPassApp.tsx — application KolaPass reliée au serveur (données partagées entre postes).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CurrencyCode, EventTicketPass, OfflineScanItem, StoreSettings, TicketBatchRange, TicketingEvent, UserSession } from './types';
-import { api, ApiError, op, SESSION_EXPIRED_EVENT, type ServerState, type ServerUser } from './lib/api';
+import { api, ApiError, op, SESSION_EXPIRED_EVENT, withQrPayload, type ServerState, type ServerUser } from './lib/api';
 import { LoginScreen } from './components/LoginScreen';
 import { AdminPanel } from './components/AdminPanel';
 import { SubTab, TicketingProjectView } from './components/TicketingProjectView';
@@ -74,7 +74,7 @@ export const KolaPassApp: React.FC = () => {
       setOnline(true);
       if (r.unchanged) return;
       versionRef.current = r.version;
-      setState(r);
+      setState({ ...r, passes: r.passes.map(withQrPayload) });
     } catch (e) {
       if (e instanceof ApiError && e.status === 0) setOnline(false);
     }
@@ -83,11 +83,13 @@ export const KolaPassApp: React.FC = () => {
   useEffect(() => {
     if (!ready) return;
     refresh(true);
-    const t = setInterval(() => refresh(), 5000);
+    // Rafraîchissement toutes les 5 s ; 15 s pour les très gros événements (moins de charge réseau).
+    const t = setInterval(() => refresh(), (state?.passes.length || 0) > 5000 ? 15000 : 5000);
     const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };
-  }, [ready, refresh]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, refresh, (state?.passes.length || 0) > 5000]);
 
   useEffect(() => {
     if (user && state && user.role !== 'client') {
@@ -141,7 +143,7 @@ export const KolaPassApp: React.FC = () => {
   }
   if (!state || !storeSettings || !session) return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Chargement des données…</div>;
 
-  const tabs = tabsFor(user.role, { batches: state.batches.length, passes: state.passes.length, logs: state.logs.length, orders: state.orders?.filter(o => o.status === 'paid').length });
+  const tabs = tabsFor(user.role, { batches: state.batches.length, passes: state.passes.length, logs: state.logs.length, orders: state.orderStats?.paid });
   const organizers = state.users.filter(u => u.role === 'organizer' && u.active).map(u => ({ id: u.id, name: u.name, phone: u.phone }));
 
   return (
@@ -181,7 +183,7 @@ export const KolaPassApp: React.FC = () => {
         {tab === 'admin' ? (
           <AdminPanel state={state} currentUser={user} onChanged={() => refresh(true)} onNotify={notify} />
         ) : tab === 'orders' ? (
-          <OnlineOrdersView orders={state.orders || []} events={state.events} onCheck={id => {
+          <OnlineOrdersView orders={state.orders || []} stats={state.orderStats} events={state.events} onCheck={id => {
             mutate(async () => {
               const r = await api<{ order: { status: string } }>('POST', `/api/orders/${id}/check`);
               notify(r.order.status === 'paid' ? 'success' : 'error', r.order.status === 'paid' ? 'Paiement confirmé : billets émis.' : 'Paiement toujours non confirmé par la passerelle.');
@@ -204,12 +206,14 @@ export const KolaPassApp: React.FC = () => {
             maxDiscountPercent={user.role === 'admin' ? 100 : state.settings.maxDiscountPercent ?? 0}
             gates={state.settings.gates?.length ? state.settings.gates : ['Entrée principale']}
             organizers={user.role === 'admin' ? organizers : undefined}
+            balances={state.balances}
+            defaultCommissionPercent={state.settings.defaultCommissionPercent ?? 10}
             onCreateEvent={data => mutate(() => op<TicketingEvent>('POST', '/api/events', data), 'Événement créé.')}
             onPurchaseTicketPasses={payload => mutate(async () => (await op<{ passes: EventTicketPass[] }>('POST', '/api/passes/sell', payload)).passes, 'Billets émis.')}
             onGenerateBatch={payload => mutate(() => op<{ batch: TicketBatchRange; passes: EventTicketPass[] }>('POST', '/api/batches', payload), 'Plage générée.')}
             onScanTicketPass={async (code, gate, eventId) => {
               const r = await op<any>('POST', '/api/scan', { code, gate, eventId });
-              refresh(true);
+              refresh();
               return r;
             }}
             onSetOnlineSale={(id, open) => { mutate(() => op('PATCH', `/api/events/${id}`, { onlineSale: open }), open ? 'Vente en ligne ouverte.' : 'Vente en ligne fermée.').catch(() => {}); }}

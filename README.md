@@ -23,7 +23,14 @@ La page d'accueil du site est la **billetterie publique** ; le personnel se conn
 - Côté personnel : onglet **Ventes en ligne**, ouverture/fermeture de la vente en ligne par événement, liste des clients.
 - Configuration : [docs/DEPLOIEMENT.md, section 6](docs/DEPLOIEMENT.md#6-billetterie-en-ligne-clients-et-paiement-flexpay).
 
-## Lancer sur un PC (Windows, macOS, Linux)
+## Version prête à lancer (le plus simple)
+
+Dans les [Releases](https://github.com/kams77/KolaPos/releases), la version **KolaPass vX.Y.Z** contient :
+
+- `KolaPass-serveur-vX.Y.Z.zip` : le serveur **prêt à lancer**. L'application web est déjà compilée, il n'y a rien à installer à part **Node.js 20+**. Décompressez, puis double-cliquez sur `demarrer-windows.bat` (ou `./demarrer.sh` sous Linux/macOS) ;
+- `KolaPassScan-vX.Y.Z.apk` : l'application Android des agents.
+
+## Lancer sur un PC depuis les sources (Windows, macOS, Linux)
 
 Il faut Node.js 20 ou plus récent (<https://nodejs.org>).
 
@@ -85,7 +92,7 @@ La lecture automatique des QR fonctionne avec **Chrome sur Android**. Sur les au
 ```bash
 npm run build
 SETUP_CODE=code-test npm start &
-BASE_URL=http://localhost:3000 SETUP_CODE=code-test npm run test:api       # 70 vérifications sur une base vierge
+BASE_URL=http://localhost:3000 SETUP_CODE=code-test npm run test:api       # 76 vérifications sur une base vierge
 # (sur une autre base vierge) contrat d'API de l'application Android :
 BASE_URL=http://localhost:3001 SETUP_CODE=code-test npm run test:android   # 23 vérifications
 npm run test:online    # vente en ligne : 72 vérifications (serveurs en mémoire + faux FlexPay, autonome)

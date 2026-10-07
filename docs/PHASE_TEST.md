@@ -91,6 +91,7 @@ Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-and
 - [ ] (Avec FlexPay sandbox, si disponible) un paiement Mobile Money réel de test, puis un par carte.
 
 ### F. Reversement et sauvegarde
+- [ ] Le bouton « Reversement » d'un événement affiche le **solde reversable**. Il ne compte que l'argent encaissé par la plateforme : ventes en ligne et ventes faites par l'administrateur. Les ventes en espèces de l'organisateur n'y entrent pas.
 - [ ] L'organisateur demande un reversement **supérieur** à son solde → refusé.
 - [ ] Il demande un reversement possible → statut « En attente de l'administrateur ».
 - [ ] L'administrateur effectue le transfert, puis clique sur **Marquer payé** avec la référence. Le statut devient « Payé ».
