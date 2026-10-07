@@ -1,7 +1,10 @@
 name: Version complète (serveur prêt à lancer + APK)
+# Publier une version : changer le numéro dans release/VERSION (ex. 1.0.1) et pousser sur main.
 on:
   push:
     tags: ['v*']
+    branches: [main]
+    paths: ['release/VERSION']
   release:
     types: [published]
   workflow_dispatch:
@@ -14,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Numéro de version
+        run: echo "TAG=v$(tr -d ' \r\n' < release/VERSION)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -31,7 +36,7 @@ jobs:
           node server/tests/online.test.mjs
       - name: Paquet « serveur prêt à lancer »
         run: |
-          NAME="KolaPass-serveur-${GITHUB_REF_NAME}"
+          NAME="KolaPass-serveur-${TAG}"
           mkdir -p "pkg/$NAME"
           cp -r dist server docs deploy package.json README.md Dockerfile docker-compose.yml .npmrc "pkg/$NAME/"
           rm -rf "pkg/$NAME/server/tests"
@@ -49,9 +54,13 @@ jobs:
       run:
         working-directory: android
     env:
-      VERSION_NAME: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v5
+      - name: Numéro de version
+        run: |
+          echo "TAG=v$(tr -d ' \r\n' < release/VERSION)" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$(tr -d ' \r\n' < release/VERSION)" >> "$GITHUB_ENV"
+        working-directory: .
       - name: "Numéro de version Android (toujours croissant, en minutes depuis 1970)"
         run: echo "VERSION_CODE=$(( $(date +%s) / 60 ))" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v5
@@ -83,7 +92,7 @@ jobs:
             grep -E "^e: |error:|What went wrong" build.log | head -30 | while read -r l; do echo "::error::$l"; done
             exit 1
           fi
-          cp app/build/outputs/apk/release/app-release.apk "KolaPassScan-${VERSION_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "KolaPassScan-${TAG}.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: apk
@@ -93,6 +102,9 @@ jobs:
     needs: [serveur, apk]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v5
+      - name: Numéro de version
+        run: echo "TAG=v$(tr -d ' \r\n' < release/VERSION)" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           path: out
@@ -113,9 +125,9 @@ jobs:
 
           Mise en production (HTTPS, FlexPay, sauvegardes, Docker) : `docs/DEPLOIEMENT.md` · Plan de test : `docs/PHASE_TEST.md`.
           EOF
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "KolaPass $GITHUB_REF_NAME" --notes-file notes.md --latest
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "KolaPass $TAG" --notes-file notes.md --latest
           else
-            gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "KolaPass $GITHUB_REF_NAME" --notes-file notes.md --latest
+            gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "KolaPass $TAG" --notes-file notes.md --latest
           fi
