@@ -99,16 +99,33 @@ sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapf
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 ```
 
-### 2.5 Récupérer Ticket Nde Biso (routes A et B)
+### 2.5 Copier Ticket Nde Biso sur le serveur
+
+Tout se trouve dans le **Projet Final** (`TicketNdeBiso-Projet-Final-vX.zip`) gardé sur votre ordinateur ; GitHub n'est pas nécessaire.
+
+| Route | Fichier à copier sur le serveur | Où le trouver dans le Projet Final |
+|---|---|---|
+| A et B (Docker) | `TicketNdeBiso-source-vX.zip` | `2-Code-source/` |
+| C (sans Docker) | `TicketNdeBiso-serveur-vX.zip` **et** `installer-sans-docker.sh` | `1-Serveur/` |
+
+**Copier depuis Windows** : ouvrez PowerShell dans le dossier du fichier, puis :
+
+```powershell
+scp .\TicketNdeBiso-source-vX.zip VOTRE_NOM@IP_DU_SERVEUR:/tmp/
+```
+
+(ou glissez-déposez le fichier avec **WinSCP** ou **FileZilla**, en SFTP, avec les mêmes identifiants que SSH). Sous macOS ou Linux : même commande `scp` dans le Terminal.
+
+**Routes A et B — décompresser sur le serveur :**
 
 ```bash
+sudo apt -y install unzip
 sudo mkdir -p /opt/ticketndebiso && sudo chown $USER /opt/ticketndebiso
-git clone https://github.com/kams77/KolaPos.git /opt/ticketndebiso
+unzip -o /tmp/TicketNdeBiso-source-vX.zip -d /opt
 cd /opt/ticketndebiso
 ```
 
-> Pour la **route C**, le script d'installation télécharge lui-même la dernière version publiée. Il suffit de récupérer le script :
-> `curl -fLO https://raw.githubusercontent.com/kams77/KolaPos/main/deploy/sans-docker/installer-sans-docker.sh`
+> Vous avez gardé le dépôt GitHub ? `git clone https://github.com/kams77/KolaPos.git /opt/ticketndebiso` fait la même chose.
 
 ---
 
@@ -278,10 +295,14 @@ En route B, la sauvegarde SQL de votre base est à mettre en place de votre côt
 
 ### 6.1 Avec le script (recommandé)
 
+Copiez `installer-sans-docker.sh` et `TicketNdeBiso-serveur-vX.zip` (dossier `1-Serveur` du Projet Final) dans un même dossier du serveur (section 2.5), puis :
+
 ```bash
-curl -fLO https://raw.githubusercontent.com/kams77/KolaPos/main/deploy/sans-docker/installer-sans-docker.sh
+cd /tmp            # le dossier où vous avez copié les deux fichiers
 sudo bash installer-sans-docker.sh
 ```
+
+Le script utilise le paquet posé à côté de lui : aucun accès à GitHub n'est nécessaire.
 
 Le script :
 
@@ -290,15 +311,14 @@ Le script :
    - **choix 1** : il installe MySQL sur ce serveur et crée la base, l'utilisateur et un mot de passe aléatoire ;
    - **choix 2** : il utilise votre base existante et **teste la connexion**, SSL compris.
 3. Il demande les clés FlexPay ; laissez vide pour plus tard.
-4. Il installe Node.js 22, crée l'utilisateur système `tnb`, et télécharge la **dernière version publiée** dans `/opt/ticketndebiso/app`.
+4. Il installe Node.js 22, crée l'utilisateur système `tnb`, et installe le paquet serveur dans `/opt/ticketndebiso/app`.
 5. Il écrit `/etc/ticketndebiso/ticketndebiso.env` (droits 640, root et service).
 6. Il installe la sauvegarde SQL nocturne (`/etc/cron.d/ticketndebiso`).
 7. Il installe et démarre le service **systemd** `ticketndebiso` (durci : il ne peut écrire que dans `/var/lib/ticketndebiso`).
 8. Il installe **Caddy** (HTTPS automatique) et vérifie `https://VOTRE_DOMAINE/api/health`.
 9. Il affiche le **code d'installation**.
 
-> Le serveur n'a pas accès à GitHub ? Téléchargez le paquet `TicketNdeBiso-serveur-vX.zip` depuis la page *Releases*, copiez-le sur le serveur, puis lancez :
-> `sudo TNB_ZIP=/chemin/TicketNdeBiso-serveur-vX.zip bash installer-sans-docker.sh`
+> Le paquet est ailleurs ? `sudo TNB_ZIP=/chemin/TicketNdeBiso-serveur-vX.zip bash installer-sans-docker.sh`. Sans paquet local, le script tente de télécharger la dernière version publiée sur GitHub.
 
 ### 6.2 À la main, étape par étape
 
@@ -315,7 +335,7 @@ sudo useradd --system --home /var/lib/ticketndebiso --shell /usr/sbin/nologin tn
 sudo install -d -m 750 -o tnb -g tnb /var/lib/ticketndebiso /var/lib/ticketndebiso/sauvegardes
 sudo install -d -m 750 -o root -g tnb /etc/ticketndebiso
 
-# 4. Application : paquet serveur de la page Releases (pilote MySQL inclus)
+# 4. Application : paquet serveur du Projet Final, dossier 1-Serveur (pilote MySQL inclus)
 cd /tmp && unzip TicketNdeBiso-serveur-vX.zip
 sudo mkdir -p /opt/ticketndebiso && sudo mv TicketNdeBiso-serveur-vX /opt/ticketndebiso/app
 sudo chown -R root:tnb /opt/ticketndebiso/app && sudo chmod -R o-rwx /opt/ticketndebiso/app
@@ -471,15 +491,17 @@ sudo systemctl start ticketndebiso
 
 **Avant chaque mise à jour**, faites une sauvegarde manuelle dans **Administration → Sauvegardes**.
 
-**Routes A et B :**
+**Routes A et B :** copiez le nouveau `TicketNdeBiso-source-vX.zip` dans `/tmp` (section 2.5), puis :
 
 ```bash
-cd /opt/ticketndebiso && git pull
-cd deploy
+unzip -o /tmp/TicketNdeBiso-source-vX.zip -d /opt          # vos fichiers .env.production et data/ sont conservés
+cd /opt/ticketndebiso/deploy
 docker compose --env-file .env.production -f docker-compose.externe.yml up -d --build    # route A : docker-compose.production.yml
 ```
 
-**Route C :** la commande télécharge la dernière version, garde l'ancienne et y revient automatiquement si la nouvelle ne démarre pas.
+(Avec un dépôt Git : `cd /opt/ticketndebiso && git pull`, puis la même commande `docker compose`.)
+
+**Route C :** copiez le nouveau `TicketNdeBiso-serveur-vX.zip` à côté de `installer-sans-docker.sh` (en retirant l'ancien), puis lancez la commande ; elle installe cette version, garde l'ancienne et y revient automatiquement si la nouvelle ne démarre pas.
 
 ```bash
 sudo bash installer-sans-docker.sh --mise-a-jour

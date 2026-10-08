@@ -5,6 +5,8 @@
 #
 #  Installation :   sudo bash installer-sans-docker.sh
 #  Mise à jour :    sudo bash installer-sans-docker.sh --mise-a-jour
+#  Le paquet TicketNdeBiso-serveur-vX.zip posé dans le même dossier que ce script est utilisé en priorité
+#  (aucun accès à GitHub nécessaire) ; sinon la dernière version publiée est téléchargée.
 #  (relançable sans risque : ce qui existe déjà est conservé)
 # =============================================================================================
 set -euo pipefail
@@ -36,11 +38,17 @@ secret() { openssl rand -hex "${1:-24}"; }
 telecharger_version() {
   local tmp url
   tmp="$(mktemp -d)"
+  # 1) paquet indiqué (TNB_ZIP) ; 2) paquet posé à côté du script (aucun accès Internet requis) ; 3) GitHub
+  if [ -z "${TNB_ZIP:-}" ]; then
+    TNB_ZIP="$(ls -1 "$HERE"/TicketNdeBiso-serveur-v*.zip "$HERE"/../TicketNdeBiso-serveur-v*.zip "$PWD"/TicketNdeBiso-serveur-v*.zip 2>/dev/null | sort -V | tail -1 || true)"
+  fi
   if [ -n "${TNB_ZIP:-}" ]; then
+    [ -f "$TNB_ZIP" ] || stop "Paquet introuvable : $TNB_ZIP"
+    echo "Paquet local : $TNB_ZIP"
     cp "$TNB_ZIP" "$tmp/tnb.zip"
   else
     url="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | grep -o '"browser_download_url": *"[^"]*serveur[^"]*\.zip"' | head -1 | sed 's/.*"\(https[^"]*\)"/\1/')"
-    [ -n "$url" ] || stop "Paquet serveur introuvable sur GitHub. Téléchargez-le à la main puis : sudo TNB_ZIP=/chemin/paquet.zip bash $0"
+    [ -n "$url" ] || stop "Paquet serveur introuvable. Copiez TicketNdeBiso-serveur-vX.zip à côté de ce script (ou : sudo TNB_ZIP=/chemin/paquet.zip bash $0)"
     echo "Téléchargement : $url"
     curl -fL --retry 3 -o "$tmp/tnb.zip" "$url"
   fi

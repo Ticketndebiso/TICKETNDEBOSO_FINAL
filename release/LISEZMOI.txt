@@ -23,3 +23,4 @@ Essais et réseau local : docs\DEPLOIEMENT.md
 Déployer vous-même avec votre propre base MySQL (pas à pas) : docs\DEPLOYER-SOI-MEME.md
 Mise en production réelle (hébergement, MySQL, HTTPS, clés FlexPay, sécurité) : docs\PRODUCTION.md
 Plan de test : docs\PHASE_TEST.md
+Garder le projet sur votre ordinateur, sans GitHub : docs\COPIE-LOCALE-ET-GITHUB.md

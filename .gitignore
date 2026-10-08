@@ -10,3 +10,4 @@ coverage/
 data/
 !.env.production.example
 deploy/sauvegardes/
+deploy/certs/

@@ -20,6 +20,8 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 | B | **votre MySQL** (même serveur, autre serveur, base managée) + Docker | `sudo bash deploy/install.sh`, choix B |
 | C | **votre MySQL**, **sans Docker** (Node + systemd + Caddy) | `sudo bash deploy/sans-docker/installer-sans-docker.sh` |
 
+**Garder le projet sur votre ordinateur et le retirer de GitHub** : [docs/COPIE-LOCALE-ET-GITHUB.md](docs/COPIE-LOCALE-ET-GITHUB.md).
+
 ## Nouveautés 2.1
 
 - **Tableau de bord**, premier onglet pour les administrateurs et les organisateurs :
