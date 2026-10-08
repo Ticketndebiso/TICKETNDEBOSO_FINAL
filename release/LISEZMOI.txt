@@ -15,9 +15,11 @@ Adresses
 - Depuis un téléphone sur le même Wi-Fi : http://ADRESSE-IP-DU-PC:3000
 - Application Android des agents (APK fourni avec cette version) : même adresse.
 
-Données : dossier « data » (copie automatique chaque jour dans data\sauvegardes).
+Données : dossier « data ». Sauvegardes : Administration → Sauvegardes (automatiques, manuelles,
+restauration en un clic) — fichiers dans data\sauvegardes.
 Vente en ligne : MODE TEST (paiements simulés) tant que FlexPay n'est pas configuré.
 
 Essais et réseau local : docs\DEPLOIEMENT.md
+Déployer vous-même avec votre propre base MySQL (pas à pas) : docs\DEPLOYER-SOI-MEME.md
 Mise en production réelle (hébergement, MySQL, HTTPS, clés FlexPay, sécurité) : docs\PRODUCTION.md
 Plan de test : docs\PHASE_TEST.md
