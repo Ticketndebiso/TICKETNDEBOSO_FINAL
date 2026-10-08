@@ -16,6 +16,12 @@ export const EMPTY_DB = () => ({
   users: [],
   sessions: [],
   settings: {
+    // Personnalisation (Administration → Personnalisation) : nom affiché partout et textes d'accueil.
+    brandName: 'Ticket Nde Biso',
+    logoText: 'TNB',
+    homeTitle: 'Vos billets en quelques minutes',
+    homeSubtitle: 'Choisissez un événement, payez par Mobile Money ou par carte, et recevez aussitôt votre billet avec QR code, à présenter à l\'entrée depuis votre téléphone.',
+    footerText: '',
     organizationName: '',
     phone: '',
     defaultCommissionPercent: 10,

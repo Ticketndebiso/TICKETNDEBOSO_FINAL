@@ -1,4 +1,4 @@
-// server/app.mjs — API HTTP KolaPass (sans dépendance externe : module http de Node).
+// server/app.mjs — API HTTP Ticket Nde Biso (sans dépendance externe : module http de Node).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import {
   burnTime, hashPassword, hashToken, newToken, passwordProblem, safeEqual, temporaryPassword, verifyPassword,
 } from './auth.mjs';
 import {
-  CLIENT, HttpError, ROLES, audit, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
+  CLIENT, HttpError, ROLES, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
   scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
 } from './kolapass.mjs';
@@ -228,6 +228,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (!pass || !verifyPassSignature(db.secret, pass, sig)) throw new HttpError(404, 'Billet introuvable.');
       return send(res, 200, {
         organizationName: db.settings.organizationName || '',
+        brand: brandOf(db.settings),
         passCode: pass.passCode, eventTitle: pass.eventTitle, eventDate: pass.eventDate, venue: pass.venue,
         tierName: pass.tierName, holderName: pass.holderName, status: pass.status, qrPayload: pass.qrPayload,
         checkedInAt: pass.checkedInAt || null,
@@ -240,6 +241,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       return send(res, 200, {
         organizationName: db.settings.organizationName || '',
         phone: db.settings.phone || '',
+        brand: brandOf(db.settings),
         rates: { CDF: db.settings.rates?.CDF || 0 },
         payment: { provider: payment.name, label: payment.label, testMode: payment.testMode, methods: payment.methods, available: !payment.configProblem },
         events: publicCatalog(db),
@@ -357,7 +359,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
 
     if (p === '/api/public/status' && m === 'GET') {
       const db = store.read();
-      return send(res, 200, { initialized: db.users.length > 0, organizationName: db.settings.organizationName || '' });
+      return send(res, 200, { initialized: db.users.length > 0, organizationName: db.settings.organizationName || '', brand: brandOf(db.settings) });
     }
 
     // Premier démarrage : création du compte administrateur.

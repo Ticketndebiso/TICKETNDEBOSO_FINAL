@@ -1,4 +1,4 @@
-name: Android (KolaPass Scan)
+name: Android (Ticket Nde Biso (agents))
 on:
   push:
     paths:
@@ -63,13 +63,13 @@ jobs:
             grep -E "^e: |error:|What went wrong|Could not|> " build.log | head -30 | while read -r l; do echo "::error::$l"; done
             exit 1
           fi
-          cp app/build/outputs/apk/release/app-release.apk "KolaPassScan-$VERSION_NAME.apk"
+          cp app/build/outputs/apk/release/app-release.apk "TicketNdeBiso-Scan-$VERSION_NAME.apk"
           ls -la *.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: KolaPassScan-${{ env.VERSION_NAME }}
-          path: android/KolaPassScan-*.apk
+          name: TicketNdeBiso-Scan-${{ env.VERSION_NAME }}
+          path: android/TicketNdeBiso-Scan-*.apk
 
       - name: Publication (release GitHub ; pré-version hors branche principale)
         if: github.event_name != 'pull_request'
@@ -78,8 +78,8 @@ jobs:
         run: |
           TAG="android-v$VERSION_NAME"
           if [ "$GITHUB_REF" = "refs/heads/main" ]; then FLAG="--latest"; else FLAG="--prerelease"; fi
-          gh release create "$TAG" "KolaPassScan-$VERSION_NAME.apk" \
+          gh release create "$TAG" "TicketNdeBiso-Scan-$VERSION_NAME.apk" \
             --target "$GITHUB_SHA" \
-            --title "KolaPass Scan $VERSION_NAME (Android)" \
+            --title "Ticket Nde Biso (agents) $VERSION_NAME (Android)" \
             --notes "Application Android des agents de contrôle. Installation : télécharger l'APK sur le téléphone, autoriser « sources inconnues », ouvrir. Configuration : voir docs/DEPLOIEMENT.md." \
             $FLAG

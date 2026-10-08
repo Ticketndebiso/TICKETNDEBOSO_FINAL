@@ -525,7 +525,7 @@ export const TicketBatchModal: React.FC<TicketBatchModalProps> = ({
 
                   <div className="rounded-xl border border-rose-200 bg-white p-2.5">
                     <span className="text-[10px] font-sans font-bold text-slate-500 uppercase">
-                      Commission KolaPass ({commissionPercent}%)
+                      Commission plateforme ({commissionPercent}%)
                     </span>
                     <div className="text-lg font-black text-rose-700 mt-0.5">
                       +{formatMoney(commissionUSD, displayCurrency, settings.rates)}

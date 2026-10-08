@@ -119,7 +119,7 @@ export const TicketPassDetailModal: React.FC<TicketPassDetailModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base font-bold text-slate-900">
-                  Pass Officiel KolaPass
+                  Pass officiel {settings.storeName}
                 </h3>
                 <span className="font-mono text-xs font-bold text-rose-800 bg-rose-50 border border-rose-300 px-2 py-0.5 rounded-md">
                   {pass.passCode}

@@ -1,0 +1,310 @@
+# Ticket Nde Biso — mise en production réelle
+
+Ce guide met **Ticket Nde Biso** en ligne pour le public. La plateforme comprend :
+
+- la billetterie en ligne et le paiement FlexPay ;
+- l'espace professionnel ;
+- l'application Android des agents.
+
+Il s'appuie sur la pile de production fournie dans `deploy/` : application, **MySQL 8**, **Caddy** (HTTPS automatique) et sauvegardes quotidiennes.
+
+> Pour un essai sur un PC ou sur le réseau local, voyez plutôt `docs/DEPLOIEMENT.md` et le paquet « serveur prêt à lancer ».
+
+---
+
+## 1. Quelle plateforme d'hébergement ?
+
+Il faut **un serveur Linux (VPS) avec Docker**. Toute la pile tient sur une seule machine.
+
+| Option | Pour qui | Avantages | Points d'attention |
+|---|---|---|---|
+| **VPS en Europe** : Hetzner, OVHcloud, Contabo, Scaleway… *(recommandé pour démarrer)* | La plupart des cas | Bon rapport prix/performances. Les liaisons Internet de la RDC passent souvent par l'Europe (câble WACS). | Vérifiez la latence depuis Kinshasa (`ping`) avant de choisir le centre de données. |
+| **Cloud en Afrique** : AWS Cape Town (af-south-1), Azure Afrique du Sud… | Trafic important, exigences d'entreprise | Plus proche géographiquement, services managés (MySQL managé). | Plus cher. Configuration plus technique. |
+| **Hébergeur ou centre de données en RDC** | Données qui doivent rester dans le pays | Latence minimale pour les clients congolais | Vérifiez la disponibilité de Docker, l'électricité de secours et la qualité du lien Internet. |
+
+**Taille conseillée du serveur :**
+
+- **Système** : Ubuntu 24.04 LTS.
+- **Démarrage** : **2 vCPU, 4 Go de RAM, 40 Go de SSD**, avec la sauvegarde automatique de l'hébergeur activée.
+- **Gros événements** (plus de 50 000 billets ou plusieurs milliers d'acheteurs simultanés) : passez à 4 vCPU et 8 Go.
+
+**Nom de domaine** : prenez par exemple `billets.mondomaine.cd`, chez n'importe quel registraire. Créez un enregistrement DNS **A** qui pointe vers l'IP du VPS (et `www` si vous le voulez).
+
+> Un seul serveur Ticket Nde Biso doit utiliser une base MySQL donnée : le serveur garde les données en mémoire pour aller vite. Pour une haute disponibilité, prévoyez un serveur de secours à démarrer à partir de la dernière sauvegarde (section 6).
+
+---
+
+## 2. Architecture
+
+```
+ Internet ──► Caddy (443, HTTPS Let's Encrypt, HSTS)
+                 │
+                 ▼
+            app : Ticket Nde Biso (Node.js, utilisateur sans droits, port 3000 interne)
+                 │                         │
+                 ▼                         ▼
+            MySQL 8 (réseau interne,   FlexPay (paiements, vérification de chaque paiement)
+            aucun port public)
+                 │
+                 ▼
+            backup : mysqldump chaque nuit → deploy/sauvegardes/ (30 jours)
+```
+
+---
+
+## 3. Installation pas à pas
+
+### 3.1 Préparer et sécuriser le serveur (une fois)
+
+Connectez-vous en SSH, puis :
+
+```bash
+# Mises à jour, y compris automatiques pour les correctifs de sécurité
+apt update && apt -y upgrade && apt -y install unattended-upgrades fail2ban ufw git
+dpkg-reconfigure -plow unattended-upgrades
+
+# Pare-feu : seuls SSH, HTTP et HTTPS sont ouverts
+ufw allow OpenSSH && ufw allow 80/tcp && ufw allow 443/tcp && ufw enable
+
+# Docker
+curl -fsSL https://get.docker.com | sh
+```
+
+Ensuite :
+
+- connectez-vous par **clé SSH** et désactivez la connexion SSH par mot de passe : `PasswordAuthentication no` dans `/etc/ssh/sshd_config`, puis `systemctl restart ssh` ;
+- fail2ban bloque automatiquement les adresses qui tentent de deviner le mot de passe SSH.
+
+### 3.2 Récupérer Ticket Nde Biso
+
+```bash
+git clone https://github.com/kams77/KolaPos.git /opt/ticketndebiso
+cd /opt/ticketndebiso/deploy
+cp .env.production.example .env.production
+chmod 600 .env.production
+nano .env.production
+```
+
+### 3.3 Remplir `deploy/.env.production` (toute la configuration est ici)
+
+| Variable | À mettre | Exemple |
+|---|---|---|
+| `DOMAINE` | votre nom de domaine | `billets.mondomaine.cd` |
+| `EMAIL` | e-mail pour le certificat HTTPS | `admin@mondomaine.cd` |
+| `SETUP_CODE` | code secret pour créer le 1er administrateur (12 caractères min.) | `openssl rand -base64 18` |
+| `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD` | deux mots de passe longs et aléatoires | `openssl rand -base64 24` |
+| `PAYMENT_PROVIDER` | `flexpay`, ou `off` pour ouvrir la billetterie sans vente en ligne | `flexpay` |
+| `FLEXPAY_ENV` | `live` (argent réel) | `live` |
+| `FLEXPAY_MERCHANT`, `FLEXPAY_TOKEN` | **fournis par FlexPay** | — |
+| `FLEXPAY_API_URL`, `FLEXPAY_CHECK_URL`, `FLEXPAY_CARD_URL` | seulement si FlexPay vous donne d'autres adresses | (vide) |
+
+### 3.4 Démarrer
+
+```bash
+cd /opt/ticketndebiso/deploy
+docker compose --env-file .env.production -f docker-compose.production.yml up -d --build
+docker compose --env-file .env.production -f docker-compose.production.yml logs -f app
+```
+
+Le journal doit afficher :
+
+```
+Ticket Nde Biso prêt sur http://0.0.0.0:3000 (données : MySQL) — mode EXPLOITATION
+Vente en ligne : FlexPay
+```
+
+Le mode exploitation (`APP_ENV=production`) **refuse de démarrer** si un réglage est dangereux, en expliquant ce qu'il faut corriger :
+
+- paiement simulé, ou FlexPay en sandbox ;
+- pas de HTTPS ;
+- pas de MySQL ;
+- code d'installation trop court.
+
+### 3.5 Premiers réglages (navigateur)
+
+1. Ouvrez `https://billets.mondomaine.cd/pro` et créez le **compte administrateur** avec le `SETUP_CODE`.
+2. Menu du compte (en haut à droite) → **Double authentification → Activer**. Scannez le QR avec Google Authenticator ou Microsoft Authenticator.
+3. Créez un **deuxième administrateur** et activez aussi sa double authentification. Si un téléphone est perdu, l'autre administrateur pourra la réinitialiser.
+4. Dans **Administration → Personnalisation**, réglez le nom, le sigle, les titres et le bas de page.
+5. Dans **Administration → Paramètres**, réglez le taux du jour, la commission, les portiques et les codes promo (case « en ligne » pour ceux du site).
+6. Dans **Administration → Comptes**, créez les organisateurs et les agents.
+7. Faites un **vrai achat de 1 $** avec un compte client, puis scannez le billet avec l'APK.
+
+### 3.6 Données de la phase de test
+
+Si vous avez testé avec le fichier JSON : copiez `kolapass.json` dans `deploy/data/` **avant le premier démarrage**. Au premier lancement, quand MySQL est encore vide, il est **importé automatiquement** : comptes, événements, billets et journal. Ensuite, retirez ce fichier.
+
+---
+
+## 4. Où mettre les APIs de paiement (FlexPay)
+
+**Un seul endroit : `deploy/.env.production`**, dans la section « PAIEMENT EN LIGNE ».
+
+```bash
+PAYMENT_PROVIDER=flexpay
+FLEXPAY_ENV=live
+FLEXPAY_MERCHANT=VOTRE_CODE_MARCHAND      # fourni par FlexPay
+FLEXPAY_TOKEN=VOTRE_JETON_API              # fourni par FlexPay (secret)
+# Seulement si FlexPay vous donne d'autres adresses que celles par défaut :
+FLEXPAY_API_URL=https://backend.flexpay.cd/api/rest/v1
+FLEXPAY_CHECK_URL=https://backend.flexpay.cd/api/rest/v1
+FLEXPAY_CARD_URL=https://cardpayment.flexpay.cd/v1.1/pay
+```
+
+Puis :
+
+1. **Déclarez chez FlexPay l'adresse de retour (« callback »)** : `https://billets.mondomaine.cd/api/payments/flexpay/callback`.
+2. Appliquez les nouvelles valeurs :
+
+   ```bash
+   docker compose --env-file .env.production -f docker-compose.production.yml up -d
+   ```
+
+3. Le journal affiche « Vente en ligne : FlexPay ». S'il manque une valeur, il affiche « À CORRIGER : … ».
+
+**Conseillé avant l'ouverture :**
+
+- testez d'abord en sandbox, sur un serveur d'essai (sans `APP_ENV=production`), avec `FLEXPAY_ENV=sandbox` et les clés de sandbox ;
+- vérifiez les adresses d'API avec votre contrat FlexPay ;
+- ouvrez ensuite en `live` et faites un achat réel de 1 $.
+
+**Sécurité du paiement** :
+
+- un billet n'est émis **qu'après vérification du paiement par le serveur auprès de FlexPay** : référence, montant et devise ;
+- un « retour » envoyé au site n'est jamais cru sur parole ;
+- les clés ne quittent jamais le serveur : elles ne sont ni dans le navigateur, ni dans Git.
+
+*Pour un développeur* : l'intégration se trouve dans `server/payments.mjs`.
+
+- `initiate` lance un paiement Mobile Money ou carte.
+- `check` vérifie un paiement.
+- Un autre agrégateur (CinetPay, MaxiCash…) s'ajoute en écrivant un fournisseur avec ces deux fonctions.
+
+---
+
+## 5. MySQL
+
+| Table | Contenu |
+|---|---|
+| `tnb_meta` | réglages, personnalisation, clé de signature des billets |
+| `tnb_users` | comptes : personnel et clients (mots de passe hachés, jamais en clair) |
+| `tnb_events` | événements |
+| `tnb_passes` | billets (colonnes indexées : `pass_code`, `event_id`, `status`, `holder_name`…) |
+| `tnb_orders` | commandes en ligne (`reference`, `status`, `user_id`…) |
+| `tnb_logs` | journal des scans aux portiques |
+| `tnb_payouts`, `tnb_batches`, `tnb_audit`, `tnb_sessions` | reversements, plages, journal d'administration, sessions |
+
+Chaque ligne contient l'enregistrement complet (colonne JSON `data`) et des colonnes indexées pour vos requêtes SQL. Exemple :
+
+```bash
+docker compose --env-file .env.production -f docker-compose.production.yml exec mysql \
+  sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" ticketndebiso -e "SELECT status, COUNT(*) FROM tnb_passes GROUP BY status"'
+```
+
+> Ne modifiez pas les tables à la main pendant que le serveur tourne : il écrase ces changements. Passez par l'application.
+
+---
+
+## 6. Sauvegardes et restauration
+
+- **Automatique** : le service `backup` écrit chaque nuit `deploy/sauvegardes/ticketndebiso-AAAAMMJJ-HHMM.sql.gz` et garde 30 jours.
+- **Copie hors du serveur (indispensable)** : récupérez régulièrement ce dossier, avec `rsync` vers un autre serveur ou le stockage objet de l'hébergeur.
+- **Copie manuelle** : **Administration → Télécharger une sauvegarde** (fichier JSON).
+
+Pour restaurer une sauvegarde MySQL :
+
+```bash
+cd /opt/ticketndebiso/deploy
+docker compose --env-file .env.production -f docker-compose.production.yml stop app
+gunzip -c sauvegardes/ticketndebiso-20261201-0300.sql.gz | docker compose --env-file .env.production -f docker-compose.production.yml exec -T mysql \
+  sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" ticketndebiso'
+docker compose --env-file .env.production -f docker-compose.production.yml start app
+```
+
+---
+
+## 7. Sécurité : ce qui est en place
+
+| Menace | Protection |
+|---|---|
+| Vol de mots de passe | Mots de passe hachés (PBKDF2), blocage de 15 min après 5 erreurs, mot de passe provisoire à changer, **double authentification (TOTP)** pour les administrateurs et organisateurs |
+| Rejeu d'un code 2FA | Un code déjà utilisé est refusé |
+| Force brute, saturation | Limite par adresse IP : 40 actions sensibles par minute (connexion, inscription, commandes) et 1 200 requêtes par minute au total, plus fail2ban pour SSH |
+| Vol de session, CSRF, XSS | Cookie `HttpOnly`, `Secure`, `SameSite=Strict` ; en-tête anti-CSRF obligatoire ; CSP stricte ; HSTS ; aucune injection HTML |
+| Faux billets, double entrée | QR signés HMAC-SHA256 (clé uniquement sur le serveur) ; une seule entrée par billet, toutes portes confondues ; les agents ne reçoivent pas les signatures |
+| Paiement falsifié | Vérification serveur auprès de FlexPay (référence, montant, devise) ; billets de test refusés en exploitation |
+| Requêtes lentes ou malformées | Délais maximaux (anti-« slowloris »), taille des requêtes limitée, aucune requête ne peut arrêter le serveur |
+| Base de données | MySQL sans port public, mots de passe aléatoires, sauvegardes quotidiennes |
+| Conteneur | Application exécutée sans droits administrateur (`no-new-privileges`) ; journaux limités en taille |
+| Mauvaise configuration | `APP_ENV=production` refuse de démarrer si un réglage est dangereux |
+
+**À faire de votre côté :**
+
+- activer la double authentification pour **tous** les administrateurs et organisateurs ;
+- protéger `deploy/.env.production` (`chmod 600`) et ne jamais le publier ;
+- utiliser des mots de passe uniques ;
+- faire une copie des sauvegardes hors du serveur ;
+- appliquer les mises à jour (section 9) ;
+- consulter de temps en temps **Administration → Journal d'administration**.
+
+**Téléphone 2FA perdu** :
+
+- un autre administrateur va dans **Administration → Comptes → « Réinit. 2FA »** ;
+- s'il n'y a pas d'autre administrateur, lancez sur le serveur (l'application est arrêtée une minute) :
+
+  ```bash
+  cd /opt/ticketndebiso/deploy
+  docker compose --env-file .env.production -f docker-compose.production.yml stop app
+  docker compose --env-file .env.production -f docker-compose.production.yml run --rm app node server/index.mjs --reset-2fa <identifiant>
+  docker compose --env-file .env.production -f docker-compose.production.yml start app
+  ```
+
+---
+
+## 8. Modifier les titres et les textes
+
+**Sans toucher au code (recommandé)** :
+
+| Quoi | Où |
+|---|---|
+| Nom de la plateforme (en-tête, onglet du navigateur, billets, application 2FA) | **Administration → Personnalisation → Nom de la plateforme** |
+| Sigle du logo (ex. TNB) | **Administration → Personnalisation → Sigle** |
+| Grand titre et texte de la page d'accueil | **Administration → Personnalisation** |
+| Bas de page (slogan, adresse, horaires) | **Administration → Personnalisation** |
+| Numéro d'assistance affiché aux clients | **Administration → Paramètres → Téléphone** |
+| Titre, lieu, ville, date, catégorie et présentation d'un événement | **Événements & Vente → ✏️ Modifier** sur la carte de l'événement. Les billets déjà vendus sont mis à jour et leurs QR restent valables. |
+
+**Dans le code (développeur)** : modifiez le fichier, puis reconstruisez avec `docker compose … up -d --build`.
+
+| Texte | Fichier |
+|---|---|
+| Titre de l'onglet avant chargement, description pour les moteurs de recherche | `index.html` |
+| Textes de la billetterie (boutons, étapes d'achat) | `src/components/ClientPortal.tsx`, `src/components/CheckoutModal.tsx` |
+| Écran de connexion du personnel | `src/components/LoginScreen.tsx` |
+| Onglets du personnel | `src/KolaPassApp.tsx` (fonction `tabsFor`) |
+| Page publique d'un billet | `src/components/PublicTicket.tsx` |
+| Nom de l'application Android | `android/app/src/main/res/values/strings.xml` (`app_name`) |
+
+---
+
+## 9. Mises à jour
+
+```bash
+cd /opt/ticketndebiso && git pull
+cd deploy && docker compose --env-file .env.production -f docker-compose.production.yml up -d --build
+```
+
+Faites d'abord une sauvegarde manuelle. Les données (MySQL) sont conservées.
+
+**Application Android** :
+
+- installez le nouvel APK des Releases par-dessus l'ancien ;
+- l'adresse du serveur à saisir dans l'application est `https://billets.mondomaine.cd`.
+
+---
+
+## 10. Supervision
+
+- **État** : `https://billets.mondomaine.cd/api/health` répond `{"ok":true}`. Il renvoie une erreur 503 si MySQL n'accepte plus les enregistrements. Branchez-le sur un service de surveillance gratuit (UptimeRobot…).
+- **Journaux** : `docker compose --env-file .env.production -f docker-compose.production.yml logs --tail 200 app`.
+- **Accès HTTPS** : le fichier `access.log` du volume Caddy.

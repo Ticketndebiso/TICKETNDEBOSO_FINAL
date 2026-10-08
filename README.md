@@ -1,14 +1,31 @@
-# KolaPass — billetterie et contrôle d'accès
+# Ticket Nde Biso — billetterie et contrôle d'accès
 
 Billets à QR code signé, vendus au guichet ou par plages, contrôlés au portique depuis plusieurs téléphones ou postes. Toutes les données sont sur **un seul serveur** : un billet ne peut entrer qu'une fois, même avec plusieurs portes.
 
-> Les écrans caisse pharmacie/salon, stock et KolaPay (`src/App.tsx`) restent dans le dépôt mais ne font pas partie de la phase de test.
+## Mise en production
+
+Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en ligne :
+
+- le choix de l'hébergement ;
+- l'installation pas à pas : **MySQL 8**, HTTPS automatique, sauvegardes quotidiennes ;
+- **l'endroit où mettre les clés de paiement FlexPay**, à savoir le fichier unique `deploy/.env.production` ;
+- la sécurité (double authentification, limitation de débit, mode exploitation) ;
+- la modification des titres.
+
+Démarrage en production :
+
+```bash
+cd deploy && cp .env.production.example .env.production   # puis remplissez-le
+docker compose --env-file .env.production -f docker-compose.production.yml up -d --build
+```
+
+> Les anciens écrans caisse pharmacie/salon, stock et KolaPay (`src/App.tsx`) restent dans le dépôt mais ne sont pas utilisés.
 
 ## Rôles
 
 | Rôle | Peut faire |
 |---|---|
-| **Administrateur** | Tout. Il crée aussi les comptes, règle les paramètres (taux, codes promo, portiques, commission), valide les reversements et gère les sauvegardes. |
+| **Administrateur** | Tout. Il crée aussi les comptes, règle les paramètres (taux, codes promo, portiques, commission) et la **personnalisation** (nom, titres), valide les reversements et gère les sauvegardes. Double authentification recommandée. |
 | **Organisateur** | Ses propres événements : création, vente de billets, plages, blocage d'un billet, demande de reversement. |
 | **Agent de contrôle** | Portique (scan), liste des billets et journal des scans. Il ne voit ni les montants ni les téléphones. |
 | **Client** | S'inscrit lui-même sur la billetterie en ligne (téléphone + mot de passe), achète et paie ses billets (Mobile Money ou carte via FlexPay), retrouve ses billets QR et ses commandes. Il ne voit que ses propres données. |
@@ -25,12 +42,12 @@ La page d'accueil du site est la **billetterie publique** ; le personnel se conn
 
 ## Version prête à lancer (le plus simple)
 
-Dans les [Releases](https://github.com/kams77/KolaPos/releases), la version **KolaPass vX.Y.Z** contient :
+Dans les [Releases](https://github.com/kams77/KolaPos/releases), la version **Ticket Nde Biso vX.Y.Z** contient :
 
-- `KolaPass-serveur-vX.Y.Z.zip` : le serveur **prêt à lancer**. L'application web est déjà compilée, il n'y a rien à installer à part **Node.js 20+**. Décompressez, puis double-cliquez sur `demarrer-windows.bat` (ou `./demarrer.sh` sous Linux/macOS) ;
-- `KolaPassScan-vX.Y.Z.apk` : l'application Android des agents.
+- `TicketNdeBiso-serveur-vX.Y.Z.zip` : le serveur **prêt à lancer**. L'application web est déjà compilée, il n'y a rien à installer à part **Node.js 20+**. Décompressez, puis double-cliquez sur `demarrer-windows.bat` (ou `./demarrer.sh` sous Linux/macOS) ;
+- `TicketNdeBiso-Scan-vX.Y.Z.apk` : l'application Android des agents.
 
-Prenez bien **`KolaPass-serveur-vX.Y.Z.zip`**, et non « Source code (zip) ». Si vous partez quand même du code source, lancez `demarrer-windows.bat` à la racine du dossier : au premier lancement, il installe et compile l'application (connexion Internet requise, quelques minutes).
+Prenez bien **`TicketNdeBiso-serveur-vX.Y.Z.zip`**, et non « Source code (zip) ». Si vous partez quand même du code source, lancez `demarrer-windows.bat` à la racine du dossier : au premier lancement, il installe et compile l'application (connexion Internet requise, quelques minutes).
 
 ## Lancer sur un PC depuis les sources (Windows, macOS, Linux)
 
@@ -53,7 +70,7 @@ Les autres postes du même réseau ouvrent `http://IP-DU-PC:3000`. Les données 
 
 Mode développement (rechargement à chaud) : `npm run dev`.
 
-## Application Android des agents (« KolaPass Scan »)
+## Application Android des agents (« Ticket Nde Biso (agents) »)
 
 Le dossier `android/` contient l'application native des agents de contrôle (portiques, quais). Elle permet :
 
@@ -94,10 +111,13 @@ La lecture automatique des QR fonctionne avec **Chrome sur Android**. Sur les au
 ```bash
 npm run build
 SETUP_CODE=code-test npm start &
-BASE_URL=http://localhost:3000 SETUP_CODE=code-test npm run test:api       # 76 vérifications sur une base vierge
+BASE_URL=http://localhost:3000 SETUP_CODE=code-test npm run test:api       # 83 vérifications sur une base vierge
 # (sur une autre base vierge) contrat d'API de l'application Android :
 BASE_URL=http://localhost:3001 SETUP_CODE=code-test npm run test:android   # 23 vérifications
 npm run test:online    # vente en ligne : 72 vérifications (serveurs en mémoire + faux FlexPay, autonome)
+node server/tests/security.test.mjs   # sécurité : 19 vérifications (2FA, débit, mode exploitation)
+# MySQL (base MySQL 8 nécessaire, lancé automatiquement par GitHub Actions) :
+MYSQL_URL=mysql://u:p@127.0.0.1/tnb MYSQL_URL_IMPORT=mysql://u:p@127.0.0.1/tnb2 node server/tests/mysql.test.mjs
 ```
 
 Le plan de la phase de test se trouve dans [docs/PHASE_TEST.md](docs/PHASE_TEST.md).

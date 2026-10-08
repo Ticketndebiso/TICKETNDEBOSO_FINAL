@@ -1,11 +1,11 @@
-# Déploiement client-serveur de KolaPass
+# Déploiement client-serveur de Ticket Nde Biso
 
-Ce guide installe KolaPass de bout en bout :
+Ce guide installe Ticket Nde Biso de bout en bout :
 
 - le **serveur**, qui garde toutes les données ;
 - la **billetterie en ligne**, où les clients créent leur compte, achètent et paient (FlexPay : Mobile Money ou carte) ;
 - les **postes web** des guichets, des organisateurs et de l'administrateur ;
-- l'**application Android « KolaPass Scan »** des agents de contrôle (portiques, quais).
+- l'**application Android « Ticket Nde Biso (agents) »** des agents de contrôle (portiques, quais).
 
 ---
 
@@ -16,7 +16,7 @@ Ce guide installe KolaPass de bout en bout :
    https://billets.…/  ── achat, paiement ──┐       ┌── Mobile Money / carte
    « Mes billets » (QR)                     │       │   (confirmations vérifiées)
                     ┌───────────────────────▼───────▼──────────┐
-                    │  SERVEUR KolaPass (un seul)              │
+                    │  SERVEUR Ticket Nde Biso (un seul)              │
                     │  Node.js · port 3000 · data/kolapass.json│
                     │  (+ Caddy en HTTPS sur 443, conseillé)   │
                     └───────────────▲──────────────────────────┘
@@ -24,7 +24,7 @@ Ce guide installe KolaPass de bout en bout :
           ┌─────────────────────────┼─────────────────────────────┐
           │                         │                             │
   Navigateur  …/pro          Navigateur  …/pro           Téléphones Android
-  Guichet / organisateur     Administrateur              « KolaPass Scan »
+  Guichet / organisateur     Administrateur              « Ticket Nde Biso (agents) »
   vente, plages, ventes      comptes, clients,           agents : scan des QR
   en ligne, reversements     paramètres, sauvegardes     (fonctionne aussi hors ligne)
 ```
@@ -56,7 +56,7 @@ Côté matériel :
 
 ### A. PC Windows ou Linux (réseau local)
 
-> **Le plus simple :** téléchargez `KolaPass-serveur-vX.Y.Z.zip` dans les [Releases](https://github.com/kams77/KolaPos/releases), décompressez-le (par exemple dans `C:\KolaPass`), installez Node.js 20+ et double-cliquez sur **`demarrer-windows.bat`**. Il n'y a ni `npm install` ni compilation. Passez ensuite directement à l'étape 5 ci-dessous.
+> **Le plus simple :** téléchargez `TicketNdeBiso-serveur-vX.Y.Z.zip` dans les [Releases](https://github.com/kams77/KolaPos/releases), décompressez-le (par exemple dans `C:\Ticket Nde Biso`), installez Node.js 20+ et double-cliquez sur **`demarrer-windows.bat`**. Il n'y a ni `npm install` ni compilation. Passez ensuite directement à l'étape 5 ci-dessous.
 >
 > Les étapes 1 à 4 servent à installer **depuis les sources** (développeurs).
 
@@ -122,7 +122,7 @@ nano .env            # DOMAINE, EMAIL, SETUP_CODE
 # 3. Pare-feu : seuls SSH, HTTP et HTTPS sont ouverts
 ufw allow OpenSSH && ufw allow 80/tcp && ufw allow 443/tcp && ufw enable
 
-# 4. Démarrage (KolaPass + Caddy, certificat Let's Encrypt obtenu tout seul)
+# 4. Démarrage (Ticket Nde Biso + Caddy, certificat Let's Encrypt obtenu tout seul)
 docker compose -f docker-compose.https.yml up -d --build
 docker compose -f docker-compose.https.yml logs -f      # Ctrl+C pour quitter
 ```
@@ -242,14 +242,14 @@ Sans configuration FlexPay, le site est en **MODE TEST** : un bandeau jaune l'an
 
 ---
 
-## 7. Application Android « KolaPass Scan » (agents)
+## 7. Application Android « Ticket Nde Biso (agents) » (agents)
 
 ### Récupérer l'APK
 
 Chaque modification du dossier `android/` déclenche GitHub Actions, qui compile l'application et publie l'APK. Pour la récupérer :
 
 - ouvrez <https://github.com/kams77/KolaPos/releases> ;
-- téléchargez le fichier `KolaPassScan-1.0.X.apk` de la version la plus récente.
+- téléchargez le fichier `TicketNdeBiso-Scan-1.0.X.apk` de la version la plus récente.
 
 L'application fonctionne sur **Android 7.0 ou plus récent**. Elle n'a pas besoin de Google Play : le lecteur de QR est intégré.
 
@@ -257,7 +257,7 @@ L'application fonctionne sur **Android 7.0 ou plus récent**. Elle n'a pas besoi
 
 1. Ouvrez le lien de l'APK **sur le téléphone**. Vous pouvez aussi le copier par câble USB ou l'envoyer par WhatsApp.
 2. Android demande d'autoriser l'installation depuis cette source (Chrome, Fichiers…) : acceptez.
-3. Ouvrez **KolaPass Scan** et autorisez la **caméra**.
+3. Ouvrez **Ticket Nde Biso (agents)** et autorisez la **caméra**.
 
 ### Configurer (une fois par téléphone)
 
@@ -316,7 +316,7 @@ Installez le nouvel APK par-dessus l'ancien.
    - `KEYSTORE_BASE64` : le texte base64 ;
    - `KEYSTORE_PASSWORD` : le mot de passe de la clé ;
    - `KEY_ALIAS` : `kolapass` (facultatif, c'est la valeur par défaut).
-4. Relancez la compilation : *Actions → Android (KolaPass Scan) → Run workflow*. Vous pouvez aussi pousser une modification.
+4. Relancez la compilation : *Actions → Android (Ticket Nde Biso (agents)) → Run workflow*. Vous pouvez aussi pousser une modification.
 
 ### Compiler soi-même (facultatif)
 
@@ -375,7 +375,7 @@ Les données (`data/`) sont conservées. Faites une **sauvegarde manuelle** avan
 |---|---|---|
 | Android : « Serveur injoignable » | Mauvaise adresse, téléphone sur un autre réseau, pare-feu | Ouvrez l'adresse dans Chrome sur le téléphone : la page de connexion doit s'afficher. Vérifiez le port 3000 ou 443. |
 | Android : « Redirection : vérifiez l'adresse » | `http://` saisi alors que le site est en HTTPS | Saisissez `https://…` |
-| « Réponse inattendue : est-ce bien un serveur KolaPass ? » | Adresse d'une autre page, ou portail Wi-Fi captif | Corrigez l'adresse, connectez-vous au Wi-Fi |
+| « Réponse inattendue : est-ce bien un serveur Ticket Nde Biso ? » | Adresse d'une autre page, ou portail Wi-Fi captif | Corrigez l'adresse, connectez-vous au Wi-Fi |
 | « Compte bloqué » | 5 mots de passe erronés | Attendez 15 minutes, ou faites débloquer le compte dans **Administration → Comptes** |
 | « Session expirée » | Compte désactivé, mot de passe réinitialisé ou session de plus de 24 h | Reconnectez-vous |
 | Le QR ne se lit pas | Écran du client trop sombre, reflet, QR abîmé | Faites monter la luminosité, allumez la lampe, ou utilisez **Saisir un code** |

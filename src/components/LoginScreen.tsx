@@ -13,7 +13,7 @@ const inputClass =
   'w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-slate-800 focus:outline-none';
 
 export const LoginScreen: React.FC<Props> = ({ pendingUser, notice, onAuthenticated }) => {
-  const [status, setStatus] = useState<{ initialized: boolean; organizationName: string } | null>(null);
+  const [status, setStatus] = useState<{ initialized: boolean; organizationName: string; brand?: { brandName: string; logoText: string } } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -33,7 +33,7 @@ export const LoginScreen: React.FC<Props> = ({ pendingUser, notice, onAuthentica
   const [next, setNext] = useState('');
 
   useEffect(() => {
-    api<{ initialized: boolean; organizationName: string }>('GET', '/api/public/status')
+    api<{ initialized: boolean; organizationName: string; brand?: { brandName: string; logoText: string } }>('GET', '/api/public/status')
       .then(setStatus)
       .catch(e => setError(e instanceof ApiError ? e.message : 'Serveur injoignable.'));
   }, []);
@@ -47,13 +47,14 @@ export const LoginScreen: React.FC<Props> = ({ pendingUser, notice, onAuthentica
     } finally { setBusy(false); }
   };
 
-  const title = status?.organizationName || 'KolaPass';
+  const title = status?.brand?.brandName || 'Ticket Nde Biso';
+  useEffect(() => { document.title = `${title} — Espace professionnel`; }, [title]);
 
   const card = (heading: string, sub: string, body: React.ReactNode) => (
     <div className="min-h-screen flex items-center justify-center bg-linear-to-b from-sky-50 via-sky-100/30 to-blue-50/50 p-4">
       <div className="w-full max-w-md rounded-2xl border-2 border-sky-300 bg-white p-6 shadow-xl space-y-5">
         <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-600 bg-rose-700 font-mono text-sm font-bold text-white">KP</span>
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-600 bg-rose-700 font-mono text-xs font-bold text-white">{status?.brand?.logoText || 'TNB'}</span>
           <div>
             <h1 className="text-lg font-black text-slate-950">{heading}</h1>
             <p className="text-xs text-slate-500">{sub}</p>
@@ -99,7 +100,7 @@ export const LoginScreen: React.FC<Props> = ({ pendingUser, notice, onAuthentica
   if (!status) return card(title, 'Connexion au serveur…', <p className="text-xs text-slate-500">{error ? 'Vérifiez que le serveur est démarré.' : 'Chargement…'}</p>);
 
   if (!status.initialized) {
-    return card('Installation de KolaPass', 'Premier démarrage : créez le compte administrateur.', (
+    return card(`Installation de ${title}`, 'Premier démarrage : créez le compte administrateur.', (
       <form
         className="space-y-3"
         onSubmit={e => {
@@ -115,7 +116,7 @@ export const LoginScreen: React.FC<Props> = ({ pendingUser, notice, onAuthentica
           <input id="setup-code" required value={setupCode} onChange={e => setSetupCode(e.target.value)} className={inputClass} />
         </label>
         <label className="block text-xs font-bold text-slate-700">Nom de l'organisation
-          <input id="setup-org" required value={orgName} onChange={e => setOrgName(e.target.value)} className={inputClass} placeholder="Ex. KolaPass Kinshasa" />
+          <input id="setup-org" required value={orgName} onChange={e => setOrgName(e.target.value)} className={inputClass} placeholder="Ex. Société organisatrice (facultatif)" />
         </label>
         <label className="block text-xs font-bold text-slate-700">Nom de l'administrateur
           <input id="setup-name" required value={adminName} onChange={e => setAdminName(e.target.value)} className={inputClass} />

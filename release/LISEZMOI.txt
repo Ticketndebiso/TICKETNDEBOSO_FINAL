@@ -1,8 +1,8 @@
-KolaPass — serveur prêt à lancer (aucune installation de paquets, aucune compilation)
+Ticket Nde Biso — serveur prêt à lancer (aucune installation de paquets, aucune compilation)
 ====================================================================================
 
 1. Installez Node.js 20 ou plus récent : https://nodejs.org (version « LTS »).
-2. Décompressez ce dossier où vous voulez (ex. C:\KolaPass).
+2. Décompressez ce dossier où vous voulez (ex. C:\Ticket Nde Biso).
 3. Lancez :
    - Windows : double-cliquez sur « demarrer-windows.bat »
    - Linux / macOS : ./demarrer.sh
@@ -18,5 +18,6 @@ Adresses
 Données : dossier « data » (copie automatique chaque jour dans data\sauvegardes).
 Vente en ligne : MODE TEST (paiements simulés) tant que FlexPay n'est pas configuré.
 
-Mise en production (HTTPS, FlexPay, sauvegardes, Docker) : docs\DEPLOIEMENT.md
+Essais et réseau local : docs\DEPLOIEMENT.md
+Mise en production réelle (hébergement, MySQL, HTTPS, clés FlexPay, sécurité) : docs\PRODUCTION.md
 Plan de test : docs\PHASE_TEST.md

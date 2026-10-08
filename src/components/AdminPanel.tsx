@@ -52,6 +52,14 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
     gates: (s.gates || []).join('\n'),
     CDF: String(s.rates.CDF), XOF: String(s.rates.XOF), EUR: String(s.rates.EUR),
   });
+  const [brand, setBrand] = useState({
+    brandName: s.brandName || 'Ticket Nde Biso', logoText: s.logoText || 'TNB',
+    homeTitle: s.homeTitle || '', homeSubtitle: s.homeSubtitle || '', footerText: s.footerText || '',
+  });
+  const saveBrand = (e: React.FormEvent) => {
+    e.preventDefault();
+    run(() => op('PUT', '/api/settings', brand), 'Personnalisation enregistrée : visible tout de suite sur le site.');
+  };
   const [promos, setPromos] = useState<PromoCode[]>(s.promoCodes || []);
   // Recharge les codes uniquement quand ils changent vraiment (pas à chaque actualisation des données),
   // pour ne pas effacer une saisie en cours.
@@ -228,6 +236,29 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
             ))}
           </ul>
         )}
+      </section>
+
+      {/* PERSONNALISATION (titres et textes du site) */}
+      <section className={box}>
+        <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Settings className="h-4 w-4 text-sky-700" /> Personnalisation du site (titres et textes)</h2>
+        <form onSubmit={saveBrand} className="grid gap-3 sm:grid-cols-2 text-xs">
+          <label className="font-bold text-slate-700">Nom de la plateforme (en-tête, onglet du navigateur, billets)
+            <input aria-label="Nom de la plateforme" required maxLength={60} value={brand.brandName} onChange={e => setBrand({ ...brand, brandName: e.target.value })} className={`${input} w-full`} />
+          </label>
+          <label className="font-bold text-slate-700">Sigle du logo (4 caractères max.)
+            <input aria-label="Sigle du logo" maxLength={4} value={brand.logoText} onChange={e => setBrand({ ...brand, logoText: e.target.value.toUpperCase() })} className={`${input} w-full font-mono`} />
+          </label>
+          <label className="font-bold text-slate-700 sm:col-span-2">Titre de la page d'accueil (billetterie)
+            <input aria-label="Titre de la page d'accueil" maxLength={120} value={brand.homeTitle} onChange={e => setBrand({ ...brand, homeTitle: e.target.value })} className={`${input} w-full`} />
+          </label>
+          <label className="font-bold text-slate-700 sm:col-span-2">Texte sous le titre
+            <textarea aria-label="Texte sous le titre" rows={2} maxLength={400} value={brand.homeSubtitle} onChange={e => setBrand({ ...brand, homeSubtitle: e.target.value })} className={`${input} w-full`} />
+          </label>
+          <label className="font-bold text-slate-700 sm:col-span-2">Texte du bas de page (facultatif : slogan, adresse, horaires…)
+            <input aria-label="Texte du bas de page" maxLength={200} value={brand.footerText} onChange={e => setBrand({ ...brand, footerText: e.target.value })} className={`${input} w-full`} />
+          </label>
+          <div className="sm:col-span-2"><button disabled={busy} className={`${btn} border-slate-800 bg-slate-800 text-white`}>Enregistrer la personnalisation</button></div>
+        </form>
       </section>
 
       {/* PARAMÈTRES */}

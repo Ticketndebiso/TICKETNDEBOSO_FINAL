@@ -4,6 +4,7 @@ import { formatDateTime } from '../utils/format';
 
 interface TicketView {
   organizationName: string;
+  brand?: { brandName: string };
   passCode: string;
   eventTitle: string;
   eventDate: string;
@@ -27,7 +28,7 @@ export const PublicTicket: React.FC = () => {
         if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || 'Billet introuvable.');
         return r.json();
       })
-      .then(setTicket)
+      .then(t => { setTicket(t); document.title = `Billet — ${t.eventTitle}`; })
       .catch(e => setError(e.message || 'Billet introuvable.'));
   }, []);
 
@@ -45,7 +46,7 @@ export const PublicTicket: React.FC = () => {
         {!error && !ticket && <p className="text-sm text-slate-500">Chargement du billet…</p>}
         {ticket && (
           <>
-            <p className="text-xs font-bold uppercase tracking-wider text-rose-800">{ticket.organizationName || 'KolaPass'}</p>
+            <p className="text-xs font-bold uppercase tracking-wider text-rose-800">{ticket.brand?.brandName || 'Ticket Nde Biso'}</p>
             <h1 className="text-lg font-black text-slate-950">{ticket.eventTitle}</h1>
             <p className="text-xs text-slate-600">{ticket.venue} — {formatDateTime(ticket.eventDate)}</p>
             <div className="flex justify-center">

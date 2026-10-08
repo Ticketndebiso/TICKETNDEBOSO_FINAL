@@ -218,6 +218,23 @@ r = await admin('GET', '/api/state');
 ok(r.json.logs.length >= 7 && r.json.audit.length > 5, 'journal des scans et journal d\'administration remplis');
 ok(r.json.batches[0].scannedCount === 1, 'compteur de la plage mis à jour');
 
+// Personnalisation et modification d'un événement
+r = await (await fetch(BASE + '/api/public/status')).json();
+ok(r.brand?.brandName === 'Ticket Nde Biso' && r.brand.logoText === 'TNB', 'nom par défaut : Ticket Nde Biso');
+r = await admin('PUT', '/api/settings', { brandName: 'Ticket Nde Biso RDC', homeTitle: 'Bienvenue', logoText: 'tnb' });
+ok(r.status === 200, 'administrateur : personnalise le nom et les titres');
+r = await (await fetch(BASE + '/api/public/events')).json();
+ok(r.brand.brandName === 'Ticket Nde Biso RDC' && r.brand.homeTitle === 'Bienvenue' && r.brand.logoText === 'TNB', 'titres personnalisés visibles sur la billetterie publique');
+r = await orga('PUT', '/api/settings', { brandName: 'Pirate' });
+ok(r.status === 403, 'organisateur : ne change pas la personnalisation');
+r = await orga('PATCH', `/api/events/${ev.id}`, { title: 'Concert Test — Nouvelle date', venue: 'Stade des Martyrs', eventDate: '2026-12-27T19:00:00Z' });
+ok(r.status === 200 && r.json.result.title === 'Concert Test — Nouvelle date', 'organisateur : modifie le titre, le lieu et la date');
+r = await orga('GET', '/api/state');
+const edited = r.json.passes.filter(p => p.eventId === ev.id);
+ok(edited.length > 0 && edited.every(p => p.eventTitle === 'Concert Test — Nouvelle date' && p.venue === 'Stade des Martyrs'), 'billets déjà émis mis à jour (titre, lieu)');
+r = await orga('PATCH', `/api/events/${ev.id}`, { title: '' });
+ok(r.status === 400, 'titre vide refusé');
+
 // Robustesse : requêtes malformées sans arrêter le serveur
 {
   const net = await import('node:net');

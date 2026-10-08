@@ -1,4 +1,4 @@
-// src/KolaPassApp.tsx — application KolaPass reliée au serveur (données partagées entre postes).
+// src/KolaPassApp.tsx — application Ticket Nde Biso reliée au serveur (données partagées entre postes).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CurrencyCode, EventTicketPass, OfflineScanItem, StoreSettings, TicketBatchRange, TicketingEvent, UserSession } from './types';
 import { api, ApiError, op, SESSION_EXPIRED_EVENT, withQrPayload, type ServerState, type ServerUser } from './lib/api';
@@ -67,6 +67,7 @@ export const KolaPassApp: React.FC = () => {
   }, []);
 
   const ready = !!user && !user.mustChangePassword && user.role !== 'client';
+  useEffect(() => { if (state?.settings.brandName) document.title = `${state.settings.brandName} — Espace professionnel`; }, [state?.settings.brandName]);
 
   // Chargement + actualisation automatique (toutes les 5 s, ou au retour sur l'onglet).
   const refresh = useCallback(async (force = false) => {
@@ -125,7 +126,7 @@ export const KolaPassApp: React.FC = () => {
   } : undefined, [user]);
 
   const storeSettings: StoreSettings | null = useMemo(() => state ? ({
-    storeName: state.settings.organizationName || 'KolaPass',
+    storeName: state.settings.brandName || 'Ticket Nde Biso',
     address: '', phone: state.settings.phone || '', taxId: '', cashierName: user?.name || '',
     receiptFooter: '', defaultCurrency: 'USD', taxRatePercent: 0, adminPassword: '',
     rates: state.settings.rates, sector: 'pharmacy', availableStylists: [],
@@ -151,8 +152,9 @@ export const KolaPassApp: React.FC = () => {
     <div className="min-h-screen flex flex-col bg-linear-to-b from-sky-50 via-sky-100/30 to-blue-50/50 text-slate-900">
       <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b-2 border-sky-300 bg-white/95 backdrop-blur-xs px-4 sm:px-6 py-3 shadow-2xs">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-600 bg-rose-700 text-white font-mono text-sm font-bold">KP</span>
-          <span className="text-lg font-black text-slate-950">{state.settings.organizationName || 'KolaPass'}</span>
+          <span className="flex h-8 min-w-8 px-1 items-center justify-center rounded-lg border border-rose-600 bg-rose-700 text-white font-mono text-xs font-bold">{state.settings.logoText || 'TNB'}</span>
+          <span className="text-lg font-black text-slate-950">{state.settings.brandName || 'Ticket Nde Biso'}</span>
+          {state.settings.organizationName && <span className="hidden md:inline text-xs font-semibold text-slate-500">· {state.settings.organizationName}</span>}
           <span className={`hidden sm:inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold ${online ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-amber-400 bg-amber-50 text-amber-900'}`}>
             <span className={`h-2 w-2 rounded-full ${online ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`} />
             {online ? 'Connecté au serveur' : 'Serveur injoignable'}
@@ -217,6 +219,7 @@ export const KolaPassApp: React.FC = () => {
               refresh();
               return r;
             }}
+            onUpdateEvent={(id, data) => mutate(() => op('PATCH', `/api/events/${id}`, data), 'Événement modifié.')}
             onSetOnlineSale={(id, open) => { mutate(() => op('PATCH', `/api/events/${id}`, { onlineSale: open }), open ? 'Vente en ligne ouverte.' : 'Vente en ligne fermée.').catch(() => {}); }}
             onSetEventStatus={(id, status) => { mutate(() => op('PATCH', `/api/events/${id}`, { status }), status === 'completed' ? 'Événement clôturé.' : 'Événement rouvert.').catch(() => {}); }}
             onRequestOrganizerPayout={payload => { mutate(() => op('POST', '/api/payouts', payload), 'Demande de reversement envoyée à l\'administrateur.').catch(() => {}); }}

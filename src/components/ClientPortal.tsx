@@ -1,7 +1,7 @@
 // Billetterie en ligne : vitrine publique (visiteurs) et espace du client connecté.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Calendar, KeyRound, Loader2, Lock, MapPin, Search, Share2, Ticket, User, UserPlus } from 'lucide-react';
-import { api, ApiError, withQrPayload, type OnlineOrder, type PublicCatalog, type PublicEvent, type PublicTier, type ServerUser } from '../lib/api';
+import { api, ApiError, DEFAULT_BRAND, withQrPayload, type OnlineOrder, type PublicCatalog, type PublicEvent, type PublicTier, type ServerUser } from '../lib/api';
 import type { EventTicketPass } from '../types';
 import { SvgQrCode } from './SvgQrCode';
 import { formatDateTime } from '../utils/format';
@@ -90,14 +90,16 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
     .filter(e => !q || `${e.title} ${e.venue} ${e.city} ${e.organizerName} ${e.category}`.toLowerCase().includes(q));
   const rate = catalog?.rates.CDF || 0;
   const pendingOrders = mine.orders.filter(o => o.status === 'pending');
-  const orgName = catalog?.organizationName || 'KolaPass';
+  const brand = { ...DEFAULT_BRAND, ...(catalog?.brand || {}) };
+  const orgName = brand.brandName;
+  useEffect(() => { document.title = `${brand.brandName} — Billetterie en ligne`; }, [brand.brandName]);
 
   return (
     <div className="min-h-screen flex flex-col bg-linear-to-b from-sky-50 via-white to-blue-50/60 text-slate-900">
       <header className="sticky top-0 z-30 border-b-2 border-sky-200 bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
           <button type="button" onClick={() => setView('events')} className="flex items-center gap-2.5 text-left">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-600 bg-rose-700 font-mono text-sm font-bold text-white">KP</span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-600 bg-rose-700 font-mono text-xs font-bold text-white">{brand.logoText}</span>
             <span>
               <span className="block text-base font-black leading-tight text-slate-950">{orgName}</span>
               <span className="block text-[11px] font-semibold text-slate-500">Billetterie en ligne</span>
@@ -137,8 +139,8 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
         {view === 'events' && (
           <section aria-label="Événements à venir" className="space-y-5">
             <div className="rounded-3xl border-2 border-sky-200 bg-white p-5 shadow-sm">
-              <h1 className="text-2xl font-black text-slate-950">Vos billets en quelques minutes</h1>
-              <p className="mt-1 text-sm text-slate-600">Choisissez un événement, payez par Mobile Money ou par carte, et recevez aussitôt votre billet avec QR code, à présenter à l'entrée depuis votre téléphone.</p>
+              <h1 className="text-2xl font-black text-slate-950">{brand.homeTitle}</h1>
+              {brand.homeSubtitle && <p className="mt-1 text-sm text-slate-600">{brand.homeSubtitle}</p>}
               <div className="mt-4 flex flex-wrap gap-2">
                 <label className="relative min-w-56 flex-1">
                   <span className="sr-only">Rechercher un événement</span>
@@ -266,7 +268,8 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
       </main>
 
       <footer className="border-t-2 border-sky-100 bg-white px-4 py-4 text-center text-[11px] text-slate-500">
-        {orgName}{catalog?.phone ? ` · Assistance : ${catalog.phone}` : ''} · Paiement sécurisé{catalog?.payment.provider === 'flexpay' ? ' par FlexPay' : ''} · Billets à QR code signé
+        {brand.footerText && <span className="block pb-1 font-semibold text-slate-600">{brand.footerText}</span>}
+        {orgName}{brand.organizationName ? ` · ${brand.organizationName}` : ''}{catalog?.phone ? ` · Assistance : ${catalog.phone}` : ''} · Paiement sécurisé{catalog?.payment.provider === 'flexpay' ? ' par FlexPay' : ''} · Billets à QR code signé
         {!user && <> · <a className="font-bold underline" href="/pro">Espace professionnel</a></>}
       </footer>
 

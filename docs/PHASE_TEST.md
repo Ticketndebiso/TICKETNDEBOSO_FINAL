@@ -1,6 +1,6 @@
-# Phase de test KolaPass — données saisies par l'administrateur
+# Phase de test Ticket Nde Biso — données saisies par l'administrateur
 
-Le but est de vérifier, avec de vraies personnes et de vrais téléphones, que KolaPass fait trois choses :
+Le but est de vérifier, avec de vraies personnes et de vrais téléphones, que Ticket Nde Biso fait trois choses :
 
 - il vend et imprime des billets justes ;
 - il refuse toute deuxième entrée ;
@@ -65,7 +65,7 @@ Cochez chaque ligne et notez tout écart dans le tableau de la section 3.
 - [ ] Ne rechargez pas la page tant que le réseau est coupé : l'application a besoin du serveur pour s'ouvrir. Si cela arrive, rien n'est perdu : la file des scans hors-ligne réapparaît dès que le serveur répond.
 - [ ] Rétablir le réseau → **Synchroniser maintenant**. Le serveur rejoue les scans, et un billet déjà entré à une autre porte apparaît comme doublon dans le journal.
 
-### E bis. Application Android « KolaPass Scan » (agents)
+### E bis. Application Android « Ticket Nde Biso (agents) » (agents)
 Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-android-kolapass-scan-agents).
 - [ ] Première connexion avec le mot de passe provisoire → l'appli demande d'en choisir un nouveau.
 - [ ] Le nom de l'organisation, les événements et les portes s'affichent.

@@ -1,4 +1,4 @@
-// src/lib/api.ts — appels au serveur KolaPass (session par cookie sécurisé).
+// src/lib/api.ts — appels au serveur Ticket Nde Biso (session par cookie sécurisé).
 import type { AccessLogEntry, EventTicketPass, OrganizerPayout, TicketBatchRange, TicketingEvent, UserRole } from '../types';
 
 export interface ServerUser {
@@ -20,7 +20,14 @@ export interface ServerUser {
 
 export interface PromoCode { code: string; percent: number; active?: boolean; /** utilisable sur la billetterie en ligne */ online?: boolean }
 
-export interface ServerSettings {
+/** Textes personnalisables (Administration → Personnalisation). */
+export interface Brand {
+  brandName: string; logoText: string; homeTitle: string; homeSubtitle: string; footerText: string;
+  organizationName?: string; phone?: string;
+}
+export const DEFAULT_BRAND: Brand = { brandName: 'Ticket Nde Biso', logoText: 'TNB', homeTitle: 'Vos billets en quelques minutes', homeSubtitle: '', footerText: '' };
+
+export interface ServerSettings extends Partial<Brand> {
   organizationName: string;
   phone?: string;
   defaultCommissionPercent?: number;
@@ -40,7 +47,7 @@ export interface PublicEvent {
   venue: string; city: string; eventDate: string; organizerName: string; tiers: PublicTier[];
 }
 export interface PaymentInfo { provider: 'simulation' | 'flexpay' | 'off'; label: string; testMode: boolean; methods: Array<'mobile' | 'card'>; available: boolean }
-export interface PublicCatalog { organizationName: string; phone: string; rates: { CDF: number }; payment: PaymentInfo; events: PublicEvent[] }
+export interface PublicCatalog { organizationName: string; phone: string; brand?: Brand; rates: { CDF: number }; payment: PaymentInfo; events: PublicEvent[] }
 
 export type OrderStatus = 'pending' | 'paid' | 'failed' | 'expired' | 'refund_required';
 export interface OnlineOrder {

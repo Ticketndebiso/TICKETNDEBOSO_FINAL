@@ -76,6 +76,7 @@ import { SvgQrCode } from './SvgQrCode';
 import { TicketPassDetailModal } from './TicketPassDetailModal';
 import { TicketBatchModal } from './TicketBatchModal';
 import { TicketBatchPrintModal } from './TicketBatchPrintModal';
+import { EventEditModal, type EventEdit } from './EventEditModal';
 import { INITIAL_USER_SESSIONS } from '../data/initialData';
 
 export type SubTab =
@@ -162,6 +163,8 @@ interface TicketingProjectViewProps {
   onSetEventStatus?: (eventId: string, status: 'upcoming' | 'completed') => void;
   /** Ouvre / ferme la vente en ligne d'un événement. */
   onSetOnlineSale?: (eventId: string, open: boolean) => void;
+  /** Modification d'un événement (titre, lieu, date…). */
+  onUpdateEvent?: (eventId: string, data: EventEdit) => Promise<unknown>;
   /** Solde reversable par événement (calculé par le serveur). */
   balances?: Record<string, number>;
   /** Commission par défaut de la plateforme (paramètres). */
@@ -250,6 +253,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   onSetOnlineSale,
   balances,
   defaultCommissionPercent = 10,
+  onUpdateEvent,
   promoCodes = [],
   maxDiscountPercent = 0,
   gates: configuredGates = ['Entrée principale'],
@@ -405,6 +409,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   const [promoCodeInput, setPromoCodeInput] = useState('');
   // Affichage progressif des longues listes (fluide même avec des dizaines de milliers de billets).
   const [passLimit, setPassLimit] = useState(200);
+  const [editingEvent, setEditingEvent] = useState<TicketingEvent | null>(null);
   const [logLimit, setLogLimit] = useState(200);
   const [appliedPromoPercent, setAppliedPromoPercent] = useState(0);
   const [promoMessage, setPromoMessage] = useState('');
@@ -772,7 +777,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-rose-800 tracking-wide uppercase">
               <span className="rounded-md border border-rose-300 bg-rose-50 px-2 py-0.5">
-                KolaPass Pro
+                {settings.storeName}
               </span>
               <span aria-hidden="true">·</span>
               <span>Billets signés HMAC-SHA256</span>
@@ -978,7 +983,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
 
         <div className="rounded-2xl border-2 border-rose-300 bg-white p-5 shadow-xs">
           <span className="text-xs font-bold uppercase tracking-wider text-rose-800">
-            Commission KolaPass
+            Commission plateforme
           </span>
           <div className="mt-1 text-2xl font-black text-rose-700 font-mono tabular-nums">
             +{formatMoney(metrics.totalCommissionUSD, displayCurrency, settings.rates)}
@@ -1153,6 +1158,15 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                         className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
                       >
                         {ev.status === 'completed' ? 'Rouvrir l\'événement' : 'Clôturer l\'événement'}
+                      </button>
+                    )}
+                    {canManage && onUpdateEvent && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingEvent(ev)}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                      >
+                        ✏️ Modifier (titre, lieu, date, présentation)
                       </button>
                     )}
                     {canManage && onSetOnlineSale && ev.status !== 'completed' && (
@@ -2201,7 +2215,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
         <div className="rounded-2xl border-2 border-sky-300 bg-white p-6 shadow-xs space-y-6">
           <div className="border-b-2 border-sky-100 pb-4">
             <h2 className="text-base font-extrabold text-slate-900">
-              Modèle Économique & Rentabilité KolaPass (Commission par Défaut : {defaultCommissionPercent}%)
+              Modèle économique & rentabilité (Commission par Défaut : {defaultCommissionPercent}%)
             </h2>
             <p className="text-xs text-slate-500">
               Chaque billet émis génère par défaut 10,0% de marge brute (configurable librement lors de la création de chaque événement) directement prélevée lors de la transaction Mobile Money.
@@ -2240,6 +2254,10 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {editingEvent && onUpdateEvent && (
+        <EventEditModal event={editingEvent} onClose={() => setEditingEvent(null)} onSave={data => onUpdateEvent(editingEvent.id, data)} />
       )}
 
       {/* MODAL 2: TICKET PASS DETAIL MODAL (ANTI-SCREENSHOT DYNAMIC QR, WHATSAPP, EMAIL, SMS & BLACKLIST) */}
@@ -2457,12 +2475,12 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 </div>
               </div>
 
-              {/* Configuration du Taux de Commission KolaPass (Par défaut 10%) */}
+              {/* Configuration du Taux de Commission plateforme (Par défaut 10%) */}
               <div className="rounded-xl border-2 border-rose-200 bg-rose-50/60 p-3.5 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-slate-900 uppercase text-[11px] flex items-center gap-1.5">
                     <Coins className="h-4 w-4 text-rose-700" />
-                    <span>Commission Plateforme KolaPass</span>
+                    <span>Commission de la plateforme</span>
                   </span>
                   <span className="text-[10px] font-mono font-bold text-rose-800 bg-rose-100 border border-rose-300 px-2 py-0.5 rounded-md">
                     Par défaut : 10,0%
@@ -2509,7 +2527,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                     <div className="rounded-xl border border-rose-200 bg-white p-3 space-y-2 animate-in fade-in">
                       <div className="flex items-center justify-between gap-3">
                         <label className="text-[11px] font-bold text-slate-800">
-                          Pourcentage prélevé par KolaPass :
+                          Pourcentage prélevé par la plateforme :
                         </label>
                         <div className="flex items-center">
                           <input
@@ -2548,7 +2566,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                   {/* Real-time split preview */}
                   <div className="flex items-center justify-between rounded-lg bg-white/80 p-2 text-[11px] font-mono border border-rose-200/80">
                     <span className="text-rose-900 font-bold">
-                      Part KolaPass : {evtCommissionType === 'default' ? defaultCommissionPercent : evtCustomCommission}%
+                      Part plateforme : {evtCommissionType === 'default' ? defaultCommissionPercent : evtCustomCommission}%
                     </span>
                     <span className="text-emerald-800 font-bold">
                       Part Promoteur : {(100 - (evtCommissionType === 'default' ? defaultCommissionPercent : (parseFloat(evtCustomCommission) || defaultCommissionPercent))).toFixed(1)}%

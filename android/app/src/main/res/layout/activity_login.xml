@@ -17,9 +17,9 @@
             android:layout_marginTop="16dp"
             android:background="@color/rose"
             android:gravity="center"
-            android:text="KP"
+            android:text="TNB"
             android:textColor="@color/white"
-            android:textSize="24sp"
+            android:textSize="20sp"
             android:textStyle="bold" />
 
         <TextView
@@ -27,7 +27,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:gravity="center"
-            android:text="KolaPass Scan"
+            android:text="Ticket Nde Biso"
             android:textColor="@color/slate"
             android:textSize="24sp"
             android:textStyle="bold" />

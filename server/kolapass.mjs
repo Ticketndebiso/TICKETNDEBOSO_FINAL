@@ -38,6 +38,20 @@ export function nextReference(prefix, existing, width = 3) {
   return `${prefix}-${year}-${String(max + 1).padStart(width, '0')}`;
 }
 
+/** Textes de la marque (avec valeurs par défaut pour les bases créées avant la personnalisation). */
+export const BRAND_DEFAULTS = {
+  brandName: 'Ticket Nde Biso',
+  logoText: 'TNB',
+  homeTitle: 'Vos billets en quelques minutes',
+  homeSubtitle: 'Choisissez un événement, payez par Mobile Money ou par carte, et recevez aussitôt votre billet avec QR code, à présenter à l\'entrée depuis votre téléphone.',
+  footerText: '',
+};
+export function brandOf(settings = {}) {
+  const b = {};
+  for (const [k, v] of Object.entries(BRAND_DEFAULTS)) b[k] = typeof settings[k] === 'string' && (settings[k] || k === 'footerText') ? settings[k] : v;
+  return { ...b, organizationName: settings.organizationName || '', phone: settings.phone || '' };
+}
+
 export function publicUser(u) {
   const { passwordHash, failedAttempts, totpSecret, totpPending, totpLastCounter, ...rest } = u;
   return rest;
@@ -68,7 +82,7 @@ function findEvent(db, id) {
 // Vue des données selon le rôle
 // ---------------------------------------------------------------------------
 export function stateFor(db, u) {
-  const settings = { ...db.settings };
+  const settings = { ...db.settings, ...brandOf(db.settings) };
   if (!isAdmin(u)) settings.promoCodes = (settings.promoCodes || []).filter(p => p.active).map(({ code, percent }) => ({ code, percent }));
   const orders = db.orders || [];
   // Le contenu du QR (qrPayload) se déduit du code et de la signature : on ne l'envoie pas en double.
@@ -99,7 +113,7 @@ export function stateFor(db, u) {
     // Client : uniquement ses commandes et ses billets.
     return {
       version: db.version,
-      settings: { organizationName: settings.organizationName, phone: settings.phone, rates: settings.rates },
+      settings: { ...brandOf(settings), rates: settings.rates },
       events: [], batches: [], logs: [], payouts: [], users: [], audit: [],
       passes: db.passes.filter(p => p.buyerUserId === u.id).map(({ platformFeeUSD, netOrganizerUSD, soldById, qrPayload, ...p }) => p),
       orders: orders.filter(o => o.userId === u.id).slice(0, 200),
@@ -110,7 +124,7 @@ export function stateFor(db, u) {
   const active = new Set(db.events.filter(e => e.status !== 'completed').map(e => e.id));
   return {
     version: db.version,
-    settings: { organizationName: settings.organizationName, gates: settings.gates, rates: settings.rates },
+    settings: { ...brandOf(settings), gates: settings.gates, rates: settings.rates },
     events: db.events.filter(e => active.has(e.id)),
     batches: [],
     // Juste ce qu'il faut pour contrôler (même hors ligne) : ni téléphone, ni montant, ni signature
@@ -183,12 +197,37 @@ export function updateEvent(db, u, id, body) {
   const ev = findEvent(db, id);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Seul l\'organisateur de l\'événement ou l\'administrateur peut le modifier.');
   const changes = [];
+  // Titre, lieu, ville, date, catégorie : validés d'abord, puis appliqués (et recopiés sur les billets
+  // et commandes déjà émis ; la signature des billets ne dépend pas de ces textes).
+  const next = {};
+  if (body.title !== undefined) { next.title = str(body.title, 120); if (!next.title) throw new HttpError(400, 'Titre obligatoire.'); }
+  if (body.venue !== undefined) { next.venue = str(body.venue, 120); if (!next.venue) throw new HttpError(400, 'Lieu obligatoire.'); }
+  if (body.city !== undefined) next.city = str(body.city, 80);
+  if (body.category !== undefined) { if (!CATEGORIES.includes(body.category)) throw new HttpError(400, 'Catégorie invalide.'); next.category = body.category; }
+  if (body.eventDate !== undefined) {
+    const d = new Date(body.eventDate);
+    if (Number.isNaN(d.getTime())) throw new HttpError(400, 'Date de l\'événement invalide.');
+    next.eventDate = d.toISOString();
+  }
+  if (body.status !== undefined && !['upcoming', 'completed'].includes(body.status)) throw new HttpError(400, 'Statut invalide.');
   if (body.status !== undefined) {
-    if (!['upcoming', 'completed'].includes(body.status)) throw new HttpError(400, 'Statut invalide.');
     ev.status = body.status; changes.push(`statut → ${body.status}`);
   }
   if (body.onlineSale !== undefined) { ev.onlineSale = !!body.onlineSale; changes.push(`vente en ligne → ${ev.onlineSale ? 'ouverte' : 'fermée'}`); }
   if (body.description !== undefined) { ev.description = str(body.description, 1500); changes.push('description'); }
+  if (Object.keys(next).length) {
+    Object.assign(ev, next);
+    changes.push(...Object.keys(next).map(k => ({ title: 'titre', venue: 'lieu', city: 'ville', category: 'catégorie', eventDate: 'date' })[k]));
+    const copy = {};
+    if (next.title) copy.eventTitle = next.title;
+    if (next.venue) copy.venue = next.venue;
+    if (next.eventDate) copy.eventDate = next.eventDate;
+    if (Object.keys(copy).length) {
+      for (const p of db.passes) if (p.eventId === ev.id) Object.assign(p, copy);
+      for (const o of db.orders || []) if (o.eventId === ev.id) Object.assign(o, copy);
+      if (copy.eventTitle) for (const b of db.batches) if (b.eventId === ev.id) b.eventTitle = copy.eventTitle;
+    }
+  }
   if (!changes.length) throw new HttpError(400, 'Aucune modification.');
   audit(db, u, 'Événement modifié', `${ev.code} : ${changes.join(', ')}`);
   return ev;
@@ -683,6 +722,11 @@ export function updateSettings(db, u, body) {
   // Tout est validé sur une copie, puis appliqué d'un coup (pas de réglage à moitié enregistré).
   const s = structuredClone(db.settings);
   if (body.organizationName !== undefined) s.organizationName = str(body.organizationName, 120);
+  if (body.brandName !== undefined) s.brandName = str(body.brandName, 60) || BRAND_DEFAULTS.brandName;
+  if (body.logoText !== undefined) s.logoText = str(body.logoText, 4).toUpperCase() || BRAND_DEFAULTS.logoText;
+  if (body.homeTitle !== undefined) s.homeTitle = str(body.homeTitle, 120) || BRAND_DEFAULTS.homeTitle;
+  if (body.homeSubtitle !== undefined) s.homeSubtitle = str(body.homeSubtitle, 400);
+  if (body.footerText !== undefined) s.footerText = str(body.footerText, 200);
   if (body.phone !== undefined) s.phone = str(body.phone, 40);
   if (body.defaultCommissionPercent !== undefined) {
     const c = num(body.defaultCommissionPercent);

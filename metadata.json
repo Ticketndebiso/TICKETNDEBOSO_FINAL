@@ -1,6 +1,6 @@
 {
-  "name": "CKaisse POS — Caisse Pharmacie & Salon de Coiffure",
-  "description": "Logiciel de caisse (POS) et gestion de stock spécialisé exclusivement pour les Pharmacies / Dépôts Pharmaceutiques et Salons de Coiffure (Haut de Gamme & Simple).",
+  "name": "Ticket Nde Biso — Billetterie en ligne",
+  "description": "Billetterie en ligne et contrôle d'accès : billets QR signés, paiement Mobile Money et carte (FlexPay), application Android des agents.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

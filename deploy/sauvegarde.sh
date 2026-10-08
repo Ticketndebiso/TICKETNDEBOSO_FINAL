@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copie de sécurité du fichier de données KolaPass vers un autre dossier/disque.
+# Copie de sécurité du fichier de données Ticket Nde Biso vers un autre dossier/disque.
 # Usage : ./sauvegarde.sh /chemin/vers/dossier-de-sauvegarde   (à mettre dans cron, ex. toutes les heures)
 set -eu
 SRC="$(dirname "$0")/data/kolapass.json"

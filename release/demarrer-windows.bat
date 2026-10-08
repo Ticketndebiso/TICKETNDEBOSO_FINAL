@@ -1,6 +1,6 @@
 @echo off
-REM KolaPass - demarrage du serveur sous Windows (Node.js 20 ou plus requis).
-REM Fonctionne depuis le paquet "KolaPass-serveur" (pret a lancer) comme depuis le code source
+REM Ticket Nde Biso - demarrage du serveur sous Windows (Node.js 20 ou plus requis).
+REM Fonctionne depuis le paquet "TicketNdeBiso-serveur" (pret a lancer) comme depuis le code source
 REM (zip "Source code" ou git clone) : dans ce cas, l'application est compilee au premier lancement.
 setlocal
 cd /d "%~dp0"
@@ -33,7 +33,7 @@ exit /b 0
 
 :introuvable
 echo Fichiers du serveur introuvables a cote de ce script.
-echo Telechargez "KolaPass-serveur-vX.Y.Z.zip" dans les Releases GitHub, decompressez-le,
+echo Telechargez "TicketNdeBiso-serveur-vX.Y.Z.zip" dans les Releases GitHub, decompressez-le,
 echo puis lancez demarrer-windows.bat depuis le dossier decompresse.
 pause
 exit /b 1
@@ -46,6 +46,6 @@ exit /b 1
 :echec
 echo.
 echo La compilation a echoue. Verifiez la connexion Internet, ou utilisez plutot le paquet
-echo "KolaPass-serveur-vX.Y.Z.zip" des Releases GitHub, deja compile.
+echo "TicketNdeBiso-serveur-vX.Y.Z.zip" des Releases GitHub, deja compile.
 pause
 exit /b 1

@@ -364,7 +364,7 @@ class ScanActivity : AppCompatActivity() {
     private fun applyState() {
         val state = store.state() ?: JSONObject()
         val settings = state.optJSONObject("settings") ?: JSONObject()
-        findViewById<TextView>(R.id.orgName).text = settings.optString("organizationName").ifBlank { "KolaPass" }
+        findViewById<TextView>(R.id.orgName).text = settings.optString("brandName").ifBlank { "Ticket Nde Biso" }
 
         val events = state.optJSONArray("events") ?: JSONArray()
         val evList = (0 until events.length()).mapNotNull { events.optJSONObject(it) }.sortedBy { it.optString("eventDate") }

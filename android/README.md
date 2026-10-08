@@ -1,6 +1,6 @@
-# KolaPass Scan (Android)
+# Ticket Nde Biso (agents) (Android)
 
-Application des agents de contrôle : scan des QR code des billets KolaPass au portique, avec mode hors ligne.
+Application des agents de contrôle : scan des QR code des billets Ticket Nde Biso au portique, avec mode hors ligne.
 
 - APK prêt à installer : onglet **Releases** du dépôt (compilé par GitHub Actions, `.github/workflows/android.yml`).
 - Installation et configuration : [docs/DEPLOIEMENT.md](../docs/DEPLOIEMENT.md#6-application-android-kolapass-scan-agents).

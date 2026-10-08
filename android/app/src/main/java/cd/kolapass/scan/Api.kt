@@ -5,14 +5,14 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Réponse HTTP du serveur KolaPass. */
+/** Réponse HTTP du serveur Ticket Nde Biso. */
 data class ApiResponse(val code: Int, val body: JSONObject) {
     val ok get() = code in 200..299
     val error: String get() = body.optString("error").ifBlank { "Erreur serveur ($code)" }
 }
 
 /**
- * Client minimal de l'API KolaPass (aucune dépendance) : cookie de session conservé
+ * Client minimal de l'API Ticket Nde Biso (aucune dépendance) : cookie de session conservé
  * dans les préférences, en-tête anti-CSRF ajouté à chaque requête.
  * Les appels sont bloquants : à lancer sur Dispatchers.IO.
  */
@@ -30,7 +30,7 @@ class Api(private val store: Store) {
             instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json")
             setRequestProperty("X-Requested-With", "kolapass")
-            setRequestProperty("User-Agent", "KolaPassScan/Android")
+            setRequestProperty("User-Agent", "TicketNdeBiso/Android")
             store.cookie?.let { setRequestProperty("Cookie", "kp_session=$it") }
         }
         try {
@@ -50,7 +50,7 @@ class Api(private val store: Store) {
                 if (text.isBlank()) JSONObject() else JSONObject(text)
             } catch (e: Exception) {
                 if (code in 300..399) JSONObject().put("error", "Redirection : vérifiez l'adresse (https:// ?)")
-                else JSONObject().put("error", "Réponse inattendue : est-ce bien un serveur KolaPass ?")
+                else JSONObject().put("error", "Réponse inattendue : est-ce bien un serveur Ticket Nde Biso ?")
             }
             return ApiResponse(code, json)
         } finally {

@@ -1,4 +1,4 @@
-# KolaPass derrière Caddy (HTTPS automatique Let's Encrypt) — serveur Linux / VPS.
+# Ticket Nde Biso derrière Caddy (HTTPS automatique Let's Encrypt) — serveur Linux / VPS.
 #
 # Prérequis : un nom de domaine (ex. billets.mondomaine.cd) qui pointe vers l'IP publique
 # du serveur, ports 80 et 443 ouverts.
