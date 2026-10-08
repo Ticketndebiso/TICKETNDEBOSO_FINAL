@@ -79,17 +79,18 @@ try {
   await conn.end();
 
   // Module Sauvegardes sur MySQL : sauvegarde, modification, restauration, puis redémarrage
+  const orgBefore = st.settings.organizationName;
   let b = await api('POST', '/api/backups', { note: 'test MySQL' });
   ok(b.status === 201 && b.json.backup.storage === 'MySQL', 'sauvegarde créée depuis MySQL', b.json);
-  const target = st.passes.find(p => p.status === 'valid' && p.passCode !== JSON.parse(sig).code);
-  await api('POST', '/api/scan', { code: target.passCode, gate: 'Quai 1' });
+  const changed = await api('PUT', '/api/settings', { organizationName: 'Modifié après sauvegarde' });
+  ok(changed.status === 200, 'modification après la sauvegarde', changed.json);
   b = await api('POST', `/api/backups/${b.json.backup.name}/restore`);
-  ok(b.status === 200, 'restauration d\'une sauvegarde dans MySQL');
+  ok(b.status === 200, 'restauration d\'une sauvegarde dans MySQL', b.json);
   await stop(s);
   s = await start(3301, { MYSQL_URL: URL1, DATA_DIR: tmp('tnb-c') });
   api = await login(3301);
   st = (await api('GET', '/api/state')).json;
-  ok(st.passes.find(p => p.passCode === target.passCode).status === 'valid', 'après restauration et redémarrage : MySQL contient bien l\'état restauré');
+  ok(st.settings.organizationName === orgBefore, 'après restauration et redémarrage : MySQL contient bien l\'état restauré', st.settings.organizationName);
   await stop(s);
 
   // 2. Import automatique d'une base JSON (phase de test) dans une base MySQL vide
@@ -107,7 +108,7 @@ try {
   ok(st.passes.length === jsonPasses, `import : ${jsonPasses} billets et les comptes repris (connexion admin OK)`);
   await stop(s);
 } catch (e) {
-  console.error(e.message);
+  console.error(`✗ Erreur : ${e.stack || e.message}`);
   process.exit(1);
 }
 console.log(`\n${passed} vérifications réussies (MySQL).`);
