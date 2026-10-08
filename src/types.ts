@@ -382,6 +382,7 @@ export interface AccessLogEntry {
   id: string;
   timestamp: string;
   passCode: string;
+  eventId?: string;
   holderName: string;
   eventTitle: string;
   tierName: string;

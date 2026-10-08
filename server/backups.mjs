@@ -1,0 +1,205 @@
+// server/backups.mjs — module Sauvegardes : copies complètes de la base (MySQL ou fichier),
+// automatiques (planifiées) ou manuelles, compressées, vérifiées (empreinte SHA-256),
+// téléchargeables et restaurables depuis l'Administration.
+//
+// Chaque sauvegarde = 2 fichiers dans BACKUP_DIR :
+//   tnb-20261008-143000-auto.json.gz        les données (JSON compressé gzip, sans les sessions)
+//   tnb-20261008-143000-auto.json.gz.meta   description : date, type, auteur, nombre d'éléments, empreinte
+// Le fichier .json.gz se décompresse avec n'importe quel outil (gzip, 7-Zip) et se réimporte tel quel.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import zlib from 'node:zlib';
+
+const gzip = promisify(zlib.gzip);
+const gunzip = promisify(zlib.gunzip);
+
+export const BACKUP_KINDS = ['auto', 'manuel', 'avant-restauration'];
+export const BACKUP_DEFAULTS = { enabled: true, intervalHours: 24, keep: 30 };
+const NAME_RE = /^tnb-\d{8}-\d{6}-(auto|manuel|avant-restauration)(-\d+)?\.json\.gz$/;
+const KEEP_PRE_RESTORE = 10;
+
+export class BackupError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+/** Réglages effectifs (valeurs par défaut si l'administrateur n'a rien changé). */
+export function backupSettings(settings) {
+  const b = settings?.backup || {};
+  return {
+    enabled: b.enabled !== undefined ? b.enabled !== false : BACKUP_DEFAULTS.enabled,
+    intervalHours: Number(b.intervalHours) > 0 ? Number(b.intervalHours) : BACKUP_DEFAULTS.intervalHours,
+    keep: Number(b.keep) > 0 ? Number(b.keep) : BACKUP_DEFAULTS.keep,
+  };
+}
+
+/** Contrôle d'une base à restaurer : format attendu et au moins un administrateur actif. */
+export function validBackupData(data) {
+  return !!data && typeof data === 'object' && data.schema === 1 && Array.isArray(data.users)
+    && data.users.some(u => u.role === 'admin' && u.active) && Array.isArray(data.events) && Array.isArray(data.passes);
+}
+
+const stamp = d => d.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+const counts = db => ({
+  events: db.events?.length || 0, passes: db.passes?.length || 0, logs: db.logs?.length || 0,
+  users: db.users?.length || 0, orders: db.orders?.length || 0, payouts: db.payouts?.length || 0,
+});
+
+/**
+ * @param {{ store: any, dir: string, mirrorDir?: string, log?: (msg: string) => void, now?: () => number }} opts
+ */
+export function createBackupManager({ store, dir, mirrorDir, log = m => console.log(m), now = Date.now }) {
+  fs.mkdirSync(dir, { recursive: true });
+  if (mirrorDir) fs.mkdirSync(mirrorDir, { recursive: true });
+  let running = null; // une sauvegarde à la fois
+  let lastError = null;
+  let timer = null;
+
+  const fileOf = name => {
+    if (typeof name !== 'string' || !NAME_RE.test(name)) throw new BackupError(400, 'Nom de sauvegarde invalide.');
+    const f = path.join(dir, name);
+    if (!fs.existsSync(f)) throw new BackupError(404, 'Sauvegarde introuvable.');
+    return f;
+  };
+  const readMeta = name => {
+    try { return JSON.parse(fs.readFileSync(path.join(dir, `${name}.meta`), 'utf8')); } catch { return null; }
+  };
+
+  /** Liste, de la plus récente à la plus ancienne. */
+  function list() {
+    return fs.readdirSync(dir).filter(f => NAME_RE.test(f)).sort().reverse().map(name => {
+      const st = fs.statSync(path.join(dir, name));
+      const meta = readMeta(name) || {};
+      return {
+        name, size: st.size, createdAt: meta.createdAt || st.mtime.toISOString(),
+        kind: meta.kind || NAME_RE.exec(name)[1], by: meta.by || null, note: meta.note || '',
+        counts: meta.counts || null, sha256: meta.sha256 || null, storage: meta.storage || null, dataVersion: meta.dataVersion ?? null,
+      };
+    });
+  }
+
+  function prune() {
+    const { keep } = backupSettings(store.read().settings);
+    const all = list();
+    const drop = [
+      ...all.filter(b => b.kind === 'auto').slice(keep),
+      ...all.filter(b => b.kind === 'avant-restauration').slice(KEEP_PRE_RESTORE),
+    ];
+    for (const b of drop) {
+      for (const f of [b.name, `${b.name}.meta`]) fs.rmSync(path.join(dir, f), { force: true });
+    }
+    return drop.length;
+  }
+
+  /** Crée une sauvegarde de l'état actuel (cohérent : copie prise en une seule fois). */
+  async function create(kind = 'manuel', by = null, note = '') {
+    if (!BACKUP_KINDS.includes(kind)) throw new BackupError(400, 'Type de sauvegarde inconnu.');
+    while (running) await running.catch(() => {});
+    const job = (async () => {
+      const { sessions, ...data } = store.read();
+      const json = JSON.stringify(data); // instantané synchrone : aucune écriture ne peut s'intercaler
+      const meta = {
+        createdAt: new Date(now()).toISOString(), kind, by, note: String(note || '').slice(0, 200),
+        counts: counts(data), dataVersion: data.version || 0, storage: store.file === 'MySQL' ? 'MySQL' : 'fichier',
+        sha256: crypto.createHash('sha256').update(json).digest('hex'), bytes: Buffer.byteLength(json),
+      };
+      const gz = await gzip(json, { level: 6 });
+      let name = `tnb-${stamp(new Date(now()))}-${kind}.json.gz`;
+      for (let i = 2; fs.existsSync(path.join(dir, name)); i++) name = `tnb-${stamp(new Date(now()))}-${kind}-${i}.json.gz`;
+      const tmp = path.join(dir, `.${name}.tmp`);
+      fs.writeFileSync(tmp, gz);
+      fs.renameSync(tmp, path.join(dir, name));
+      fs.writeFileSync(path.join(dir, `${name}.meta`), JSON.stringify(meta));
+      if (mirrorDir) {
+        try {
+          fs.copyFileSync(path.join(dir, name), path.join(mirrorDir, name));
+          fs.copyFileSync(path.join(dir, `${name}.meta`), path.join(mirrorDir, `${name}.meta`));
+        } catch (e) { log(`Sauvegarde : copie vers ${mirrorDir} impossible (${e.message})`); }
+      }
+      prune();
+      lastError = null;
+      return { name, size: gz.length, ...meta };
+    })();
+    running = job;
+    try { return await job; } catch (e) { lastError = { at: new Date(now()).toISOString(), message: e.message }; throw e; } finally { running = null; }
+  }
+
+  /** Lit et vérifie une sauvegarde (empreinte SHA-256 et format). */
+  async function load(name) {
+    const raw = (await gunzip(fs.readFileSync(fileOf(name)))).toString('utf8');
+    const meta = readMeta(name);
+    if (meta?.sha256 && crypto.createHash('sha256').update(raw).digest('hex') !== meta.sha256) {
+      throw new BackupError(422, 'Sauvegarde endommagée (empreinte différente) : restauration refusée.');
+    }
+    let data;
+    try { data = JSON.parse(raw); } catch { throw new BackupError(422, 'Sauvegarde illisible.'); }
+    if (!validBackupData(data)) throw new BackupError(422, 'Sauvegarde invalide (aucun administrateur actif).');
+    return data;
+  }
+
+  /**
+   * Remplace toute la base par `data`. Une sauvegarde « avant-restauration » de l'état actuel
+   * est créée d'abord : une restauration se défait toujours.
+   */
+  async function restoreData(data, by, note) {
+    if (!validBackupData(data)) throw new BackupError(400, 'Fichier de sauvegarde invalide.');
+    const safety = await create('avant-restauration', by, note);
+    // La version repart au-dessus de l'actuelle : les postes connectés rechargent tout.
+    const version = Math.max(store.read().version || 0, data.version || 0) + 1;
+    await store.replace({ ...data, version, sessions: [] });
+    await store.flush?.();
+    log(`Sauvegarde restaurée (${note}) — état précédent conservé dans ${safety.name}`);
+    return { safety: safety.name };
+  }
+  async function restore(name, by) {
+    const data = await load(name);
+    return restoreData(data, by, `restauration de ${name}`);
+  }
+
+  function remove(name) {
+    const f = fileOf(name);
+    fs.rmSync(f, { force: true });
+    fs.rmSync(`${f}.meta`, { force: true });
+  }
+
+  function status() {
+    const cfg = backupSettings(store.read().settings);
+    const all = list();
+    const lastAuto = all.find(b => b.kind === 'auto');
+    const last = all[0];
+    let free = null;
+    try { const s = fs.statfsSync(dir); free = s.bavail * s.bsize; } catch { /* non disponible */ }
+    const nextAt = cfg.enabled ? new Date((lastAuto ? Date.parse(lastAuto.createdAt) : now()) + cfg.intervalHours * 3600_000).toISOString() : null;
+    return {
+      ...cfg, dir, mirrorDir: mirrorDir || null, count: all.length, totalBytes: all.reduce((s, b) => s + b.size, 0), freeBytes: free,
+      lastAt: last?.createdAt || null, lastAutoAt: lastAuto?.createdAt || null, nextAt, lastError,
+      storage: store.file === 'MySQL' ? 'MySQL' : 'fichier',
+    };
+  }
+
+  /** Planificateur : vérifie chaque minute s'il faut faire la sauvegarde automatique. */
+  async function tick() {
+    const cfg = backupSettings(store.read().settings);
+    if (!cfg.enabled || running || !store.read().users?.length) return null;
+    const lastAuto = list().find(b => b.kind === 'auto');
+    if (lastAuto && now() - Date.parse(lastAuto.createdAt) < cfg.intervalHours * 3600_000 - 30_000) return null;
+    try {
+      const b = await create('auto', null, 'sauvegarde planifiée');
+      log(`Sauvegarde automatique : ${b.name} (${Math.round(b.size / 1024)} Ko)`);
+      return b;
+    } catch (e) {
+      log(`Sauvegarde automatique impossible : ${e.message}`);
+      return null;
+    }
+  }
+  function start(everyMs = 60_000) {
+    if (timer) return;
+    setTimeout(() => tick(), 15_000).unref?.();
+    timer = setInterval(() => tick(), everyMs);
+    timer.unref?.();
+  }
+  function stop() { if (timer) clearInterval(timer); timer = null; }
+
+  return { dir, list, create, load, restore, restoreData, remove, status, tick, start, stop, fileOf, prune };
+}

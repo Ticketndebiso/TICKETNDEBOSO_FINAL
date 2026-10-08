@@ -14,6 +14,7 @@ import {
   scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
 } from './kolapass.mjs';
 import { PaymentError, createPaymentProvider, normalizePhone } from './payments.mjs';
+import { BackupError, validBackupData } from './backups.mjs';
 
 const COOKIE = 'kp_session';
 const MAX_BODY = 2 * 1024 * 1024;
@@ -33,7 +34,7 @@ const MIME = {
   '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
 
-export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider() }) {
+export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider(), backups = null }) {
   // Tentatives de connexion par adresse IP (limite anti-force brute).
   const ipAttempts = new Map();
   // Inscriptions de clients par adresse IP (anti-création de comptes en masse).
@@ -612,23 +613,61 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     }
 
     // Sauvegarde / restauration (administrateur)
-    if (p === '/api/backup' && m === 'GET') {
+    const requireAdmin = async () => {
       const { user } = await requireUser(req);
       if (user.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
+      return user;
+    };
+    const asHttp = e => (e instanceof BackupError ? new HttpError(e.status, e.message) : e);
+    if (p === '/api/backup' && m === 'GET') {
+      await requireAdmin();
       const { sessions, ...data } = store.read();
       const day = new Date().toISOString().slice(0, 10);
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="kolapass-sauvegarde-${day}.json"`, 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="ticketndebiso-sauvegarde-${day}.json"`, 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
       return res.end(JSON.stringify(data));
     }
     if (p === '/api/restore' && m === 'POST') {
-      const { user } = await requireUser(req);
-      if (user.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
+      const user = await requireAdmin();
       const body = await readBody(req, 300 * 1024 * 1024);
-      if (!body || body.schema !== 1 || !Array.isArray(body.users) || !body.users.some(x => x.role === 'admin' && x.active)) {
-        throw new HttpError(400, 'Fichier de sauvegarde invalide.');
+      if (!validBackupData(body)) throw new HttpError(400, 'Fichier de sauvegarde invalide.');
+      if (backups) {
+        try { await backups.restoreData(body, user.login, 'import d\'un fichier'); } catch (e) { throw asHttp(e); }
+      } else {
+        await store.replace({ ...body, version: Math.max(store.read().version || 0, body.version || 0) + 1, sessions: [] });
       }
-      await store.replace({ ...body, sessions: [] });
       return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
+    }
+    if (p === '/api/backups' || p.startsWith('/api/backups/')) {
+      const user = await requireAdmin();
+      if (!backups) throw new HttpError(503, 'Module de sauvegarde non configuré sur ce serveur.');
+      try {
+        if (p === '/api/backups' && m === 'GET') return send(res, 200, { backups: backups.list(), status: backups.status() });
+        if (p === '/api/backups' && m === 'POST') {
+          const body = await readBody(req);
+          const b = await backups.create('manuel', user.login, body.note);
+          await store.write(d => { audit(d, user, 'Sauvegarde créée', b.name); });
+          return send(res, 201, { backup: b, status: backups.status() });
+        }
+        const match = /^\/api\/backups\/([^/]+)(\/restore)?$/.exec(p);
+        if (match) {
+          const name = decodeURIComponent(match[1]);
+          if (match[2] && m === 'POST') {
+            const r = await backups.restore(name, user.login);
+            await store.write(d => { audit(d, user, 'Sauvegarde restaurée', `${name} (état précédent : ${r.safety})`); });
+            return send(res, 200, { ok: true, ...r }, { 'Set-Cookie': clearCookie() });
+          }
+          if (!match[2] && m === 'GET') {
+            const f = backups.fileOf(name);
+            res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': fs.statSync(f).size, 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+            return fs.createReadStream(f).on('error', () => res.destroy()).pipe(res);
+          }
+          if (!match[2] && m === 'DELETE') {
+            backups.remove(name);
+            await store.write(d => { audit(d, user, 'Sauvegarde supprimée', name); });
+            return send(res, 200, { ok: true, status: backups.status() });
+          }
+        }
+      } catch (e) { throw asHttp(e); }
     }
 
     throw new HttpError(404, 'Route inconnue.');

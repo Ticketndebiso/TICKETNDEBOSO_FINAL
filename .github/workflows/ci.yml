@@ -30,6 +30,8 @@ jobs:
         run: node server/tests/online.test.mjs
       - name: Sécurité (double authentification, débit, mode exploitation)
         run: node server/tests/security.test.mjs
+      - name: Sauvegardes (création, restauration, planification, intégrité)
+        run: node server/tests/backup.test.mjs
       - name: Contrat de l'application Android (base vierge)
         run: |
           NODE_ENV=production SETUP_CODE=code-and PORT=3101 DATA_DIR=/tmp/kp-and node server/index.mjs &

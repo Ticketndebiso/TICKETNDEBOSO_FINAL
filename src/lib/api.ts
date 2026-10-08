@@ -36,6 +36,7 @@ export interface ServerSettings extends Partial<Brand> {
   gates?: string[];
   rates: { USD: number; CDF: number; XOF: number; EUR: number };
   ratesUpdatedAt?: string | null;
+  backup?: { enabled?: boolean; intervalHours?: number; keep?: number };
 }
 
 export interface AuditEntry { id: string; at: string; userName: string; action: string; details: string }

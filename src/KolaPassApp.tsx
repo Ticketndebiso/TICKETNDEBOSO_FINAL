@@ -8,8 +8,9 @@ import { SubTab, TicketingProjectView } from './components/TicketingProjectView'
 import { ClientPortal } from './components/ClientPortal';
 import { SvgQrCode } from './components/SvgQrCode';
 import { OnlineOrdersView } from './components/OnlineOrdersView';
+import { DashboardView } from './components/DashboardView';
 
-type Tab = SubTab | 'admin' | 'orders';
+type Tab = SubTab | 'admin' | 'orders' | 'dashboard';
 type StaffRole = Exclude<ServerUser['role'], 'client'>;
 
 const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de contrôle' } as const;
@@ -17,6 +18,7 @@ const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 
 /** Onglets visibles selon le rôle. */
 function tabsFor(role: StaffRole, counts: { batches: number; passes: number; logs: number; orders?: number }) {
   const all: Array<{ id: Tab; label: string; roles: StaffRole[] }> = [
+    { id: 'dashboard', label: 'Tableau de bord', roles: ['admin', 'organizer'] },
     { id: 'events', label: 'Événements & Vente', roles: ['admin', 'organizer'] },
     { id: 'orders', label: `Ventes en ligne${counts.orders ? ` (${counts.orders})` : ''}`, roles: ['admin', 'organizer'] },
     { id: 'batches', label: `Plages (${counts.batches})`, roles: ['admin', 'organizer'] },
@@ -38,7 +40,7 @@ export const KolaPassApp: React.FC = () => {
   const [notice, setNotice] = useState<string | null>(null);
   const [state, setState] = useState<ServerState | null>(null);
   const [online, setOnline] = useState(true);
-  const [tab, setTab] = useState<Tab>('events');
+  const [tab, setTab] = useState<Tab>('dashboard');
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -183,7 +185,14 @@ export const KolaPassApp: React.FC = () => {
       </nav>
 
       <main className="flex-1 mx-auto w-full max-w-[1400px] px-3 sm:px-6 py-6">
-        {tab === 'admin' ? (
+        {tab === 'dashboard' ? (
+          <DashboardView
+            events={state.events} passes={state.passes} logs={state.logs} orders={state.orders || []}
+            orderStats={state.orderStats} payouts={state.payouts} balances={state.balances}
+            isAdmin={user.role === 'admin'} displayCurrency={currency} settings={storeSettings}
+            onOpen={t => setTab(t)}
+          />
+        ) : tab === 'admin' ? (
           <AdminPanel state={state} currentUser={user} onChanged={() => refresh(true)} onNotify={notify} />
         ) : tab === 'orders' ? (
           <OnlineOrdersView orders={state.orders || []} stats={state.orderStats} events={state.events} onCheck={id => {

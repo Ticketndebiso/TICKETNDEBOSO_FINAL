@@ -77,6 +77,19 @@ try {
   const [[{ k }]] = await conn.query("SELECT COUNT(*) AS k FROM tnb_logs WHERE result = 'granted'");
   ok(Number(k) >= 2, 'journal des scans interrogeable en SQL');
   await conn.end();
+
+  // Module Sauvegardes sur MySQL : sauvegarde, modification, restauration, puis redémarrage
+  let b = await api('POST', '/api/backups', { note: 'test MySQL' });
+  ok(b.status === 201 && b.json.backup.storage === 'MySQL', 'sauvegarde créée depuis MySQL', b.json);
+  const target = st.passes.find(p => p.status === 'valid' && p.passCode !== JSON.parse(sig).code);
+  await api('POST', '/api/scan', { code: target.passCode, gate: 'Quai 1' });
+  b = await api('POST', `/api/backups/${b.json.backup.name}/restore`);
+  ok(b.status === 200, 'restauration d\'une sauvegarde dans MySQL');
+  await stop(s);
+  s = await start(3301, { MYSQL_URL: URL1, DATA_DIR: tmp('tnb-c') });
+  api = await login(3301);
+  st = (await api('GET', '/api/state')).json;
+  ok(st.passes.find(p => p.passCode === target.passCode).status === 'valid', 'après restauration et redémarrage : MySQL contient bien l\'état restauré');
   await stop(s);
 
   // 2. Import automatique d'une base JSON (phase de test) dans une base MySQL vide

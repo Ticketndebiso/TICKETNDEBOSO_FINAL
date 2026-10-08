@@ -34,6 +34,7 @@ jobs:
           BASE_URL=http://localhost:3100 SETUP_CODE=c1 node server/tests/api.test.mjs
           BASE_URL=http://localhost:3101 SETUP_CODE=c2 node server/tests/android.test.mjs
           node server/tests/online.test.mjs
+          node server/tests/backup.test.mjs
       - name: Paquet « serveur prêt à lancer »
         run: |
           NAME="TicketNdeBiso-serveur-${TAG}"

@@ -11,6 +11,8 @@
 //   TRUST_PROXY=true    si un reverse proxy (Caddy, Synology, Nginx) est devant le serveur
 //   PAYMENT_PROVIDER    simulation (défaut) | flexpay | off — voir server/payments.mjs et docs/PRODUCTION.md
 //   PUBLIC_URL          adresse publique https du site (obligatoire avec FlexPay)
+//   BACKUP_DIR          dossier des sauvegardes (défaut DATA_DIR/sauvegardes) — fréquence et durée : Administration → Sauvegardes
+//   BACKUP_MIRROR_DIR   second dossier (autre disque, partage réseau) où chaque sauvegarde est aussi copiée
 //
 // Commande de secours : node server/index.mjs --reset-2fa <identifiant>
 //   désactive la double authentification d'un compte (téléphone perdu), puis s'arrête.
@@ -20,6 +22,7 @@ import path from 'node:path';
 import { createApp, randomSetupCode } from './app.mjs';
 import { createPaymentProvider } from './payments.mjs';
 import { createFileStore } from './store.mjs';
+import { createBackupManager } from './backups.mjs';
 
 const env = process.env;
 const PROD = env.NODE_ENV === 'production' || process.argv.includes('--production');
@@ -92,9 +95,22 @@ if (!PROD) {
 }
 
 const payment = createPaymentProvider(env);
+// ----- Sauvegardes automatiques (planifiées) et manuelles -----
+let backups = null;
+try {
+  backups = createBackupManager({
+    store,
+    dir: path.resolve(env.BACKUP_DIR || path.join(DATA_DIR, 'sauvegardes')),
+    mirrorDir: env.BACKUP_MIRROR_DIR ? path.resolve(env.BACKUP_MIRROR_DIR) : undefined,
+  });
+  backups.start();
+} catch (e) {
+  console.error(`Module de sauvegarde désactivé : ${e.message}`);
+}
 const handler = createApp({
   store,
   payment,
+  backups,
   setupCode,
   distDir: PROD ? path.resolve(env.DIST_DIR || 'dist') : null,
   secureCookies: env.COOKIE_SECURE === 'true',
@@ -112,6 +128,7 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`Ticket Nde Biso prêt sur http://0.0.0.0:${PORT} (données : ${store.file === 'MySQL' ? 'MySQL' : store.file})${STRICT ? ' — mode EXPLOITATION' : ''}`);
   if (payment.name === 'simulation') console.warn('⚠ Vente en ligne en MODE TEST (paiements simulés, aucun argent encaissé). En production : PAYMENT_PROVIDER=flexpay ou off.');
   else console.log(`Vente en ligne : ${payment.label}${payment.configProblem ? ` — À CORRIGER : ${payment.configProblem}` : ''}`);
+  if (backups) console.log(`Sauvegardes : ${backups.dir}`);
   if (store.read().users.length === 0) {
     console.log(env.SETUP_CODE ? 'Premier démarrage : créez le compte administrateur avec votre SETUP_CODE.' : `Premier démarrage : code d'installation = ${setupCode}`);
   }

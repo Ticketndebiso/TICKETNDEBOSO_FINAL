@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Download, KeyRound, Plus, Save, Settings, ShieldCheck, Upload, Users, Wallet } from 'lucide-react';
+import { KeyRound, Plus, Save, Settings, Users, Wallet } from 'lucide-react';
 import { api, ApiError, op, type ServerState, type ServerUser, type PromoCode } from '../lib/api';
 import type { UserRole } from '../types';
+import { BackupPanel } from './BackupPanel';
 
 interface Props {
   state: ServerState;
@@ -92,15 +93,6 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
     if (!value) return;
     run(() => op('PATCH', `/api/payouts/${id}`, status === 'completed' ? { status, reference: value } : { status, reason: value }),
       status === 'completed' ? 'Reversement marqué payé.' : 'Reversement refusé.');
-  };
-
-  // ----- Sauvegarde -----
-  const restore = (file: File) => {
-    if (!window.confirm('Restaurer cette sauvegarde remplacera TOUTES les données actuelles. Continuer ?')) return;
-    file.text().then(text => run(async () => {
-      await api('POST', '/api/restore', JSON.parse(text));
-      window.location.reload();
-    }, 'Sauvegarde restaurée.')).catch(() => onNotify('error', 'Fichier illisible.'));
   };
 
   const now = Date.now();
@@ -241,7 +233,7 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
       {/* PERSONNALISATION (titres et textes du site) */}
       <section className={box}>
         <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Settings className="h-4 w-4 text-sky-700" /> Personnalisation du site (titres et textes)</h2>
-        <form onSubmit={saveBrand} className="grid gap-3 sm:grid-cols-2 text-xs">
+        <form onSubmit={saveBrand} className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
           <label className="font-bold text-slate-700">Nom de la plateforme (en-tête, onglet du navigateur, billets)
             <input aria-label="Nom de la plateforme" required maxLength={60} value={brand.brandName} onChange={e => setBrand({ ...brand, brandName: e.target.value })} className={`${input} w-full`} />
           </label>
@@ -264,7 +256,7 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
       {/* PARAMÈTRES */}
       <section className={box}>
         <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Settings className="h-4 w-4 text-sky-700" /> Paramètres</h2>
-        <form onSubmit={saveSettings} className="grid gap-4 md:grid-cols-2 text-xs">
+        <form onSubmit={saveSettings} className="grid grid-cols-1 gap-4 md:grid-cols-2 text-xs">
           <label className="space-y-1 font-bold text-slate-700">Nom de l'organisation
             <input value={form.organizationName} onChange={e => setForm({ ...form, organizationName: e.target.value })} className={`${input} w-full`} />
           </label>
@@ -277,9 +269,9 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
           <label className="space-y-1 font-bold text-slate-700">Remise manuelle maximale pour les organisateurs (%)
             <input inputMode="decimal" value={form.maxDiscountPercent} onChange={e => setForm({ ...form, maxDiscountPercent: e.target.value })} className={`${input} w-full`} />
           </label>
-          <fieldset className="space-y-1 font-bold text-slate-700">
+          <fieldset className="min-w-0 space-y-1 font-bold text-slate-700">
             <legend>Taux de change (pour 1 USD){s.ratesUpdatedAt ? ` — mis à jour le ${new Date(s.ratesUpdatedAt).toLocaleDateString('fr-FR')}` : ' — à confirmer'}</legend>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {(['CDF', 'XOF', 'EUR'] as const).map(k => (
                 <label key={k} className="flex items-center gap-1 font-mono">{k}
                   <input aria-label={`Taux ${k}`} inputMode="decimal" value={form[k]} onChange={e => setForm({ ...form, [k]: e.target.value })} className={`${input} w-24`} />
@@ -290,10 +282,10 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
           <label className="space-y-1 font-bold text-slate-700">Portiques / entrées (un par ligne)
             <textarea rows={3} value={form.gates} onChange={e => setForm({ ...form, gates: e.target.value })} className={`${input} w-full`} />
           </label>
-          <fieldset className="md:col-span-2 space-y-2">
+          <fieldset className="min-w-0 md:col-span-2 space-y-2">
             <legend className="font-bold text-slate-700">Codes promotionnels</legend>
             {promos.map((p, i) => (
-              <div key={i} className="flex items-center gap-2">
+              <div key={i} className="flex flex-wrap items-center gap-2">
                 <input aria-label="Code promo" placeholder="CODE" value={p.code} onChange={e => setPromos(promos.map((x, j) => (j === i ? { ...x, code: e.target.value.toUpperCase() } : x)))} className={`${input} w-40 font-mono`} />
                 <input aria-label="Remise du code (%)" inputMode="decimal" value={String(p.percent)} onChange={e => setPromos(promos.map((x, j) => (j === i ? { ...x, percent: Number(e.target.value) || 0 } : x)))} className={`${input} w-20`} />
                 <span>%</span>
@@ -310,18 +302,8 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
         </form>
       </section>
 
-      {/* SAUVEGARDE */}
-      <section className={box}>
-        <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><ShieldCheck className="h-4 w-4 text-sky-700" /> Sauvegarde des données</h2>
-        <p className="text-xs text-slate-600">Le serveur garde aussi une copie automatique par jour (14 derniers jours) dans son dossier de données.</p>
-        <div className="flex flex-wrap gap-2">
-          <a href="/api/backup" className={`${btn} border-slate-800 bg-slate-800 text-white`}><Download className="h-3.5 w-3.5" /> Télécharger une sauvegarde</a>
-          <label className={`${btn} border-rose-400 text-rose-800 cursor-pointer`}>
-            <Upload className="h-3.5 w-3.5" /> Restaurer…
-            <input type="file" accept="application/json" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) restore(f); e.target.value = ''; }} />
-          </label>
-        </div>
-      </section>
+      {/* SAUVEGARDES */}
+      <BackupPanel onNotify={onNotify} />
 
       {/* JOURNAL D'ADMINISTRATION */}
       <section className={box}>

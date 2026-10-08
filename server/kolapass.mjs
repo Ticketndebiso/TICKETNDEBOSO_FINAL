@@ -757,6 +757,21 @@ export function updateSettings(db, u, body) {
     s.rates = r;
     s.ratesUpdatedAt = nowIso();
   }
+  if (body.backup && typeof body.backup === 'object') {
+    const b = { ...(s.backup || {}) };
+    if (body.backup.enabled !== undefined) b.enabled = body.backup.enabled !== false;
+    if (body.backup.intervalHours !== undefined) {
+      const h = num(body.backup.intervalHours);
+      if (!(h >= 1 && h <= 168)) throw new HttpError(400, 'Fréquence des sauvegardes : entre 1 et 168 heures.');
+      b.intervalHours = h;
+    }
+    if (body.backup.keep !== undefined) {
+      const k = Math.round(num(body.backup.keep));
+      if (!(k >= 1 && k <= 365)) throw new HttpError(400, 'Nombre de sauvegardes conservées : entre 1 et 365.');
+      b.keep = k;
+    }
+    s.backup = b;
+  }
   db.settings = s;
   audit(db, u, 'Paramètres modifiés', Object.keys(body).join(', '));
   return s;
