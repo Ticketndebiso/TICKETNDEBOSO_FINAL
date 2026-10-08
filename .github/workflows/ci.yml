@@ -131,6 +131,8 @@ jobs:
         run: |
           trap 'echo "::error::Échec : $BASH_COMMAND"; sudo journalctl -u ticketndebiso --no-pager | tail -25 | while read -r l; do echo "::error::$l"; done' ERR
           npm install --no-audit --no-fund >/dev/null 2>&1 && npm run build
+          # Node.js de l'exécuteur CI ailleurs que /usr/bin (sur un vrai serveur, NodeSource l'installe là)
+          [ -x /usr/bin/node ] || sudo ln -s "$(command -v node)" /usr/bin/node
           sudo useradd --system --home /var/lib/ticketndebiso --shell /usr/sbin/nologin tnb
           sudo install -d -m 750 -o tnb -g tnb /var/lib/ticketndebiso
           sudo mkdir -p /opt/ticketndebiso/app /etc/ticketndebiso
