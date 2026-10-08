@@ -129,6 +129,7 @@ jobs:
           echo "Route B (votre base hors Docker) — OK"
       - name: "Route C : sans Docker (service systemd durci + votre base)"
         run: |
+          trap 'echo "::error::Échec : $BASH_COMMAND"; sudo journalctl -u ticketndebiso --no-pager | tail -25 | while read -r l; do echo "::error::$l"; done' ERR
           npm install --no-audit --no-fund >/dev/null 2>&1 && npm run build
           sudo useradd --system --home /var/lib/ticketndebiso --shell /usr/sbin/nologin tnb
           sudo install -d -m 750 -o tnb -g tnb /var/lib/ticketndebiso
