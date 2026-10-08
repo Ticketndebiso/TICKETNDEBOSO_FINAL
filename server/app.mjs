@@ -200,7 +200,11 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     const p = url.pathname;
     const m = req.method;
 
-    if (p === '/api/health' && m === 'GET') return send(res, 200, { ok: true });
+    if (p === '/api/health' && m === 'GET') {
+      // 503 si la base (MySQL) n'accepte plus les enregistrements : visible par la supervision.
+      const healthy = store.healthy ? store.healthy() : true;
+      return send(res, healthy ? 200 : 503, { ok: healthy });
+    }
 
     // Page publique d'un billet (lien envoyé à l'acheteur) : accessible seulement avec la signature.
     if (p === '/api/public/ticket' && m === 'GET') {

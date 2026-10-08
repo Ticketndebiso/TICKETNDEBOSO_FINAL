@@ -1,0 +1,100 @@
+// Stockage MySQL : persistance réelle, redémarrage, import d'une base JSON de la phase de test.
+// Nécessite un MySQL 8 et deux bases vides :
+//   MYSQL_URL=mysql://u:p@127.0.0.1:3306/tnb  MYSQL_URL_IMPORT=mysql://u:p@127.0.0.1:3306/tnb2  node server/tests/mysql.test.mjs
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const URL1 = process.env.MYSQL_URL;
+const URL2 = process.env.MYSQL_URL_IMPORT;
+if (!URL1 || !URL2) { console.error('MYSQL_URL et MYSQL_URL_IMPORT requis'); process.exit(2); }
+let passed = 0;
+const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 400) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
+const tmp = name => fs.mkdtempSync(path.join(os.tmpdir(), name));
+
+function start(port, extraEnv) {
+  const p = spawn(process.execPath, ['server/index.mjs', '--production'], { env: { ...process.env, PORT: String(port), SETUP_CODE: 'code-mysql', ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
+  p.log = () => out;
+  return new Promise((resolve, reject) => {
+    const t0 = Date.now();
+    const tick = async () => {
+      try { const r = await fetch(`http://127.0.0.1:${port}/api/health`); if (r.ok) return resolve(p); } catch { /* pas encore prêt */ }
+      if (p.exitCode !== null || Date.now() - t0 > 60000) return reject(new Error(`serveur non démarré :\n${out}`));
+      setTimeout(tick, 300);
+    };
+    tick();
+  });
+}
+const stop = p => new Promise(r => { p.on('exit', r); p.kill('SIGTERM'); });
+const run = (script, port) => new Promise((resolve, reject) => {
+  const c = spawn(process.execPath, [script], { env: { ...process.env, BASE_URL: `http://127.0.0.1:${port}`, SETUP_CODE: 'code-mysql' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  let out = ''; c.stdout.on('data', d => { out += d; });
+  c.on('exit', code => (code === 0 ? resolve(out) : reject(new Error(`${script} a échoué :\n${out}`))));
+});
+async function login(port) {
+  const r = await fetch(`http://127.0.0.1:${port}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'kolapass' }, body: JSON.stringify({ login: 'chef', password: 'Gombe-Kin-2026' }) });
+  const cookie = (r.headers.get('set-cookie') || '').split(';')[0];
+  return async (method, url, body) => {
+    const res = await fetch(`http://127.0.0.1:${port}${url}`, { method, headers: { Cookie: cookie, 'X-Requested-With': 'kolapass', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, json: await res.json().catch(() => null) };
+  };
+}
+
+try {
+  // 1. Données réelles dans MySQL, puis redémarrage
+  let s = await start(3301, { MYSQL_URL: URL1, DATA_DIR: tmp('tnb-a') });
+  ok(/données : MySQL/.test(s.log()), 'serveur démarré sur MySQL');
+  await run('server/tests/android.test.mjs', 3301);
+  ok(true, 'contrat complet (connexion, scans, synchro hors ligne) exécuté sur MySQL');
+  let api = await login(3301);
+  let st = (await api('GET', '/api/state')).json;
+  const before = { passes: st.passes.length, logs: st.logs.length, events: st.events.length, users: st.users.length, used: st.passes.filter(p => p.status === 'used').length };
+  const sample = st.passes.find(p => p.status === 'used');
+  await stop(s);
+
+  s = await start(3301, { MYSQL_URL: URL1, DATA_DIR: tmp('tnb-b') });
+  api = await login(3301);
+  st = (await api('GET', '/api/state')).json;
+  const after = { passes: st.passes.length, logs: st.logs.length, events: st.events.length, users: st.users.length, used: st.passes.filter(p => p.status === 'used').length };
+  ok(JSON.stringify(after) === JSON.stringify(before), 'après redémarrage : toutes les données relues depuis MySQL', { before, after });
+  const r = await api('POST', '/api/scan', { code: sample.passCode, gate: 'Quai 1' });
+  ok(r.json.result.outcome === 'fraud_duplicate', 'après redémarrage : un billet déjà entré reste refusé');
+  const sig = JSON.stringify({ v: 2, code: st.passes.find(p => p.status === 'valid').passCode, sig: st.passes.find(p => p.status === 'valid').qrSignature.replace('HMAC-SHA256:', '') });
+  const r2 = await api('POST', '/api/scan', { code: sig, gate: 'Quai 1' });
+  ok(r2.json.result.outcome === 'valid_entry', 'après redémarrage : la clé de signature des billets est conservée');
+  await new Promise(res => setTimeout(res, 1500)); // enregistrement (1 s)
+
+  // Lecture SQL directe : vraies tables et colonnes indexées
+  const mysql = await import('mysql2/promise');
+  const conn = await mysql.createConnection(URL1);
+  const [[{ n }]] = await conn.query('SELECT COUNT(*) AS n FROM tnb_passes');
+  ok(Number(n) === before.passes, `table tnb_passes : ${n} billets`);
+  const [[row]] = await conn.query("SELECT pass_code, status FROM tnb_passes WHERE pass_code = ?", [sample.passCode]);
+  ok(row && row.status === 'used', 'colonnes SQL indexées (code du billet, statut) renseignées');
+  const [[{ k }]] = await conn.query("SELECT COUNT(*) AS k FROM tnb_logs WHERE result = 'granted'");
+  ok(Number(k) >= 2, 'journal des scans interrogeable en SQL');
+  await conn.end();
+  await stop(s);
+
+  // 2. Import automatique d'une base JSON (phase de test) dans une base MySQL vide
+  const dataDir = tmp('tnb-json');
+  s = await start(3302, { DATA_DIR: dataDir, MYSQL_URL: '' });
+  await run('server/tests/android.test.mjs', 3302);
+  api = await login(3302);
+  const jsonPasses = (await api('GET', '/api/state')).json.passes.length;
+  await stop(s);
+  ok(fs.existsSync(path.join(dataDir, 'kolapass.json')), 'base JSON de test enregistrée');
+  s = await start(3303, { DATA_DIR: dataDir, MYSQL_URL: URL2 });
+  ok(/import des données existantes/.test(s.log()), 'MySQL vide : import automatique annoncé');
+  api = await login(3303);
+  st = (await api('GET', '/api/state')).json;
+  ok(st.passes.length === jsonPasses, `import : ${jsonPasses} billets et les comptes repris (connexion admin OK)`);
+  await stop(s);
+} catch (e) {
+  console.error(e.message);
+  process.exit(1);
+}
+console.log(`\n${passed} vérifications réussies (MySQL).`);

@@ -1,25 +1,48 @@
-// server/index.mjs — démarrage du serveur KolaPass.
+// server/index.mjs — démarrage du serveur Ticket Nde Biso.
 //
-// Variables d'environnement :
-//   PORT        port HTTP (défaut 3000)
-//   DATA_DIR    dossier du fichier de données (défaut ./data)
-//   SETUP_CODE  code demandé à la création du compte administrateur (sinon : code aléatoire affiché au démarrage)
+// Variables d'environnement (toutes facultatives en phase de test) :
+//   APP_ENV=production  mode exploitation : refuse de démarrer si un réglage est dangereux (voir plus bas)
+//   PORT                port HTTP (défaut 3000)
+//   MYSQL_URL           mysql://utilisateur:motdepasse@hôte:3306/base — données dans MySQL (production)
+//   DATA_DIR            dossier du fichier de données sans MySQL (défaut ./data)
+//   SETUP_CODE          code demandé à la création du compte administrateur (sinon : code aléatoire affiché au démarrage)
 //   NODE_ENV=production ou option --production : sert l'application compilée (dist/) ; sinon mode développement (Vite)
-//   COOKIE_SECURE=true  si le site est servi en HTTPS (reverse proxy du Synology)
+//   COOKIE_SECURE=true  si le site est servi en HTTPS
 //   TRUST_PROXY=true    si un reverse proxy (Caddy, Synology, Nginx) est devant le serveur
-//   PAYMENT_PROVIDER    simulation (défaut) | flexpay | off — voir server/payments.mjs et docs/DEPLOIEMENT.md
+//   PAYMENT_PROVIDER    simulation (défaut) | flexpay | off — voir server/payments.mjs et docs/PRODUCTION.md
 //   PUBLIC_URL          adresse publique https du site (obligatoire avec FlexPay)
+//
+// Commande de secours : node server/index.mjs --reset-2fa <identifiant>
+//   désactive la double authentification d'un compte (téléphone perdu), puis s'arrête.
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { createApp, randomSetupCode } from './app.mjs';
 import { createPaymentProvider } from './payments.mjs';
 import { createFileStore } from './store.mjs';
 
-const PROD = process.env.NODE_ENV === 'production' || process.argv.includes('--production');
-const PORT = Number(process.env.PORT) || 3000;
-const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');
+const env = process.env;
+const PROD = env.NODE_ENV === 'production' || process.argv.includes('--production');
+const STRICT = env.APP_ENV === 'production';
+const PORT = Number(env.PORT) || 3000;
+const DATA_DIR = path.resolve(env.DATA_DIR || './data');
 
-let setupCode = process.env.SETUP_CODE || '';
+// ----- Garde-fous du mode exploitation -----
+if (STRICT) {
+  const problems = [];
+  if (!env.SETUP_CODE || env.SETUP_CODE.length < 12 || /^CHANGEZ|remplacez/i.test(env.SETUP_CODE)) problems.push('SETUP_CODE : choisissez un code secret d\'au moins 12 caractères.');
+  if (env.COOKIE_SECURE !== 'true') problems.push('COOKIE_SECURE=true est obligatoire (site en HTTPS).');
+  if (!/^https:\/\//.test(env.PUBLIC_URL || '')) problems.push('PUBLIC_URL doit être l\'adresse https du site (ex. https://billets.mondomaine.cd).');
+  if (!['flexpay', 'off'].includes(env.PAYMENT_PROVIDER)) problems.push('PAYMENT_PROVIDER doit valoir « flexpay » (paiement réel) ou « off » : la simulation est interdite en exploitation.');
+  if (env.PAYMENT_PROVIDER === 'flexpay' && env.FLEXPAY_ENV !== 'live') problems.push('FLEXPAY_ENV=live est obligatoire en exploitation (sandbox = argent fictif).');
+  if (!env.MYSQL_URL) problems.push('MYSQL_URL est obligatoire en exploitation (base MySQL).');
+  if (problems.length) {
+    console.error('Démarrage refusé (APP_ENV=production) :\n - ' + problems.join('\n - '));
+    process.exit(1);
+  }
+}
+
+let setupCode = env.SETUP_CODE || '';
 if (/^CHANGEZ/i.test(setupCode)) {
   console.error('SETUP_CODE contient encore la valeur d\'exemple : choisissez votre propre code.');
   process.exit(1);
@@ -28,7 +51,38 @@ if (/^CHANGEZ/i.test(setupCode)) {
 // par la personne qui a accès au serveur).
 if (!setupCode) setupCode = randomSetupCode();
 
-const store = createFileStore(DATA_DIR);
+// ----- Stockage : MySQL (production) ou fichier JSON (essais) -----
+let store;
+if (env.MYSQL_URL) {
+  const { createMysqlStore } = await import('./store-mysql.mjs');
+  // Première mise en service : les données de la phase de test (fichier JSON) sont importées.
+  const jsonFile = path.join(DATA_DIR, 'kolapass.json');
+  const seed = fs.existsSync(jsonFile) ? JSON.parse(fs.readFileSync(jsonFile, 'utf8')) : null;
+  try {
+    store = await createMysqlStore(env.MYSQL_URL, { seed });
+  } catch (e) {
+    console.error(e.message);
+    process.exit(1);
+  }
+} else {
+  store = createFileStore(DATA_DIR);
+}
+
+// ----- Commande de secours : désactiver la double authentification d'un compte -----
+const resetIdx = process.argv.indexOf('--reset-2fa');
+if (resetIdx > 0) {
+  const login = String(process.argv[resetIdx + 1] || '').trim().toLowerCase();
+  const ok = await store.write(d => {
+    const u = d.users.find(x => x.login === login);
+    if (!u) return false;
+    Object.assign(u, { totpSecret: undefined, totpEnabled: false, totpPending: undefined });
+    d.sessions = d.sessions.filter(s => s.userId !== u.id);
+    return true;
+  });
+  await store.flush();
+  console.log(ok ? `Double authentification désactivée pour « ${login} ». Reconnectez-vous avec le mot de passe seul.` : `Compte « ${login} » introuvable.`);
+  process.exit(ok ? 0 : 1);
+}
 
 let devMiddleware = null;
 if (!PROD) {
@@ -37,31 +91,40 @@ if (!PROD) {
   devMiddleware = vite.middlewares;
 }
 
-const payment = createPaymentProvider(process.env);
+const payment = createPaymentProvider(env);
 const handler = createApp({
   store,
   payment,
   setupCode,
-  distDir: PROD ? path.resolve(process.env.DIST_DIR || 'dist') : null,
-  secureCookies: process.env.COOKIE_SECURE === 'true',
-  trustProxy: process.env.TRUST_PROXY === 'true',
+  distDir: PROD ? path.resolve(env.DIST_DIR || 'dist') : null,
+  secureCookies: env.COOKIE_SECURE === 'true',
+  trustProxy: env.TRUST_PROXY === 'true',
   devMiddleware,
 });
 
 const server = http.createServer(handler);
+// Protection contre les connexions lentes (attaque « slowloris ») et les requêtes interminables.
+server.headersTimeout = 20_000;
+server.requestTimeout = 120_000;
+server.keepAliveTimeout = 10_000;
+server.maxHeadersCount = 100;
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`KolaPass prêt sur http://0.0.0.0:${PORT} (données : ${store.file})`);
+  console.log(`Ticket Nde Biso prêt sur http://0.0.0.0:${PORT} (données : ${store.file === 'MySQL' ? 'MySQL' : store.file})${STRICT ? ' — mode EXPLOITATION' : ''}`);
   if (payment.name === 'simulation') console.warn('⚠ Vente en ligne en MODE TEST (paiements simulés, aucun argent encaissé). En production : PAYMENT_PROVIDER=flexpay ou off.');
   else console.log(`Vente en ligne : ${payment.label}${payment.configProblem ? ` — À CORRIGER : ${payment.configProblem}` : ''}`);
   if (store.read().users.length === 0) {
-    console.log(process.env.SETUP_CODE ? 'Premier démarrage : créez le compte administrateur avec votre SETUP_CODE.' : `Premier démarrage : code d'installation = ${setupCode}`);
+    console.log(env.SETUP_CODE ? 'Premier démarrage : créez le compte administrateur avec votre SETUP_CODE.' : `Premier démarrage : code d'installation = ${setupCode}`);
   }
 });
 
+let stopping = false;
 for (const sig of ['SIGTERM', 'SIGINT']) {
-  process.on(sig, () => {
-    store.flush();
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 3000).unref();
+  process.on(sig, async () => {
+    if (stopping) return;
+    stopping = true;
+    setTimeout(() => process.exit(0), 8000).unref();
+    server.close();
+    try { await store.flush(); } catch (e) { console.error('Enregistrement final impossible :', e.message); }
+    process.exit(0);
   });
 }

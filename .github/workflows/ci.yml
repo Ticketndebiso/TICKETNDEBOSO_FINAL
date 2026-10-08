@@ -45,3 +45,35 @@ jobs:
           for i in $(seq 1 30); do curl -fs http://localhost:3200/api/health && break; sleep 1; done
           curl -fsS http://localhost:3200/api/public/status | grep -q '"initialized":false'
           docker logs kp
+
+  mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: racine-ci
+          MYSQL_DATABASE: tnb
+          MYSQL_USER: tnb
+          MYSQL_PASSWORD: tnb-ci-2026
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pracine-ci"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Installation
+        run: |
+          npm install --no-audit --no-fund 2>&1 | tee npm.log || true
+          if [ ! -d node_modules/mysql2 ]; then grep -E "ERR|error" npm.log | head -20 | while read -r l; do echo "::error::$l"; done; exit 1; fi
+      - name: Deuxième base (import)
+        run: |
+          mysql -h 127.0.0.1 -uroot -pracine-ci -e "CREATE DATABASE tnb2; GRANT ALL ON tnb2.* TO 'tnb'@'%';"
+      - name: Tests MySQL (persistance, redémarrage, import)
+        run: |
+          set -o pipefail
+          mkdir -p dist && echo '<!doctype html><div id="root"></div>' > dist/index.html
+          MYSQL_URL=mysql://tnb:tnb-ci-2026@127.0.0.1:3306/tnb MYSQL_URL_IMPORT=mysql://tnb:tnb-ci-2026@127.0.0.1:3306/tnb2 node server/tests/mysql.test.mjs 2>&1 | tee mysql.log || { grep -E "✗|Error|refus" mysql.log | head -20 | while read -r l; do echo "::error::$l"; done; exit 1; }
