@@ -1,0 +1,72 @@
+# Ticket Nde Biso — PRODUCTION avec VOTRE PROPRE BASE MySQL (pas de MySQL dans Docker).
+#
+# La base peut être :
+#   - un MySQL installé directement sur ce même serveur (hors Docker) ;
+#   - un autre serveur MySQL, ou une base MySQL « managée » de votre hébergeur.
+# Elle doit exister avant le démarrage (voir deploy/sans-docker/creer-base.sql et docs/DEPLOYER-SOI-MEME.md).
+#
+#   cd deploy
+#   ./install.sh                      # assistant : choisissez « 2. Ma propre base MySQL »
+#   # ou à la main :
+#   cp .env.production.example .env.production && nano .env.production   # renseignez MYSQL_URL
+#   docker compose --env-file .env.production -f docker-compose.externe.yml up -d --build
+name: ticketndebiso
+services:
+  app:
+    build: ..
+    image: ticketndebiso:latest
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      SETUP_CODE: ${SETUP_CODE:?SETUP_CODE manquant}
+      # Adresse complète de VOTRE base : mysql://utilisateur:motdepasse@hôte:3306/nom_de_la_base
+      # MySQL sur ce même serveur (hors Docker) : hôte = host.docker.internal
+      MYSQL_URL: ${MYSQL_URL:?MYSQL_URL manquant}
+      MYSQL_SSL: ${MYSQL_SSL:-}
+      MYSQL_SSL_CA: ${MYSQL_SSL_CA:-}
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "true"
+      PUBLIC_URL: https://${DOMAINE:?DOMAINE manquant}
+      BACKUP_DIR: /data/sauvegardes
+      BACKUP_MIRROR_DIR: ${BACKUP_MIRROR_DIR:-}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-flexpay}
+      FLEXPAY_ENV: ${FLEXPAY_ENV:-live}
+      FLEXPAY_MERCHANT: ${FLEXPAY_MERCHANT:-}
+      FLEXPAY_TOKEN: ${FLEXPAY_TOKEN:-}
+      FLEXPAY_API_URL: ${FLEXPAY_API_URL:-}
+      FLEXPAY_CHECK_URL: ${FLEXPAY_CHECK_URL:-}
+      FLEXPAY_CARD_URL: ${FLEXPAY_CARD_URL:-}
+    # Permet d'atteindre un MySQL installé sur le serveur lui-même (hors Docker).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data:/data            # sauvegardes de l'application (data/sauvegardes) + import éventuel d'une base JSON
+      - ./certs:/certs:ro       # certificat d'autorité de la base (MYSQL_SSL_CA=/certs/ca.pem), si votre hébergeur en fournit un
+    expose:
+      - "3000"
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAINE: ${DOMAINE}
+      EMAIL: ${EMAIL:-}
+    volumes:
+      - ./Caddyfile.production:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

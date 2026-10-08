@@ -99,3 +99,66 @@ jobs:
           docker compose --env-file .env.production -f docker-compose.production.yml exec -T app sh -c 'ps -o user,args | grep "server/index.mjs" | grep -v grep' | grep -q "^node"
           docker compose --env-file .env.production -f docker-compose.production.yml exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SHOW TABLES" ticketndebiso' | grep -q tnb_passes
           echo "Production : MySQL, mode exploitation, utilisateur non administrateur — OK"
+
+  # Déploiement avec VOTRE propre base MySQL : route B (Docker + MySQL hors Docker) et route C (sans Docker, systemd).
+  propre-base:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Votre base MySQL installée sur le serveur (creer-base.sql)
+        run: |
+          printf '[mysqld]\nbind-address=0.0.0.0\n' | sudo tee /etc/mysql/mysql.conf.d/zz-tnb.cnf
+          sudo systemctl restart mysql
+          sed 's/MOT_DE_PASSE_A_CHANGER/mdp-tnb-ci-2026/g' deploy/sans-docker/creer-base.sql | mysql -uroot -proot
+          mysql -utnb -pmdp-tnb-ci-2026 -h127.0.0.1 -e 'SELECT CURRENT_USER()' ticketndebiso
+      - name: "Route B : Docker + votre base (docker-compose.externe.yml)"
+        working-directory: deploy
+        run: |
+          cp .env.production.example .env.production
+          sed -i 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/; s/^DOMAINE=.*/DOMAINE=billets.exemple.cd/; s|^MYSQL_URL=.*|MYSQL_URL=mysql://tnb:mdp-tnb-ci-2026@host.docker.internal:3306/ticketndebiso|; s/^FLEXPAY_MERCHANT=.*/FLEXPAY_MERCHANT=TEST/; s/^FLEXPAY_TOKEN=.*/FLEXPAY_TOKEN=TEST/' .env.production
+          docker compose --env-file .env.production -f docker-compose.externe.yml up -d --build app
+          for i in $(seq 1 60); do docker compose --env-file .env.production -f docker-compose.externe.yml exec -T app wget -qO- http://127.0.0.1:3000/api/health && break; sleep 3; done
+          docker compose --env-file .env.production -f docker-compose.externe.yml logs app | tail -20
+          docker compose --env-file .env.production -f docker-compose.externe.yml logs app | grep -q "données : MySQL"
+          docker compose --env-file .env.production -f docker-compose.externe.yml logs app | grep -q "Sauvegardes : /data/sauvegardes"
+          mysql -uroot -proot -e "SHOW TABLES" ticketndebiso | grep -q tnb_passes
+          docker compose --env-file .env.production -f docker-compose.externe.yml down
+          echo "Route B (votre base hors Docker) — OK"
+      - name: "Route C : sans Docker (service systemd durci + votre base)"
+        run: |
+          npm install --no-audit --no-fund >/dev/null 2>&1 && npm run build
+          sudo useradd --system --home /var/lib/ticketndebiso --shell /usr/sbin/nologin tnb
+          sudo install -d -m 750 -o tnb -g tnb /var/lib/ticketndebiso
+          sudo mkdir -p /opt/ticketndebiso/app /etc/ticketndebiso
+          sudo cp -r dist server package.json deploy /opt/ticketndebiso/app/
+          sudo rm -rf /opt/ticketndebiso/app/server/tests
+          (cd /opt/ticketndebiso/app/server && sudo npm init -y >/dev/null && sudo npm install --no-audit --no-fund mysql2@^3.11.0 >/dev/null)
+          sudo chown -R root:tnb /opt/ticketndebiso/app && sudo chmod -R o-rwx /opt/ticketndebiso/app
+          sed -e 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/' -e 's|^MYSQL_URL=.*|MYSQL_URL=mysql://tnb:mdp-tnb-ci-2026@127.0.0.1:3306/ticketndebiso|' -e 's/^PAYMENT_PROVIDER=.*/PAYMENT_PROVIDER=off/' deploy/sans-docker/ticketndebiso.env.example | sudo tee /etc/ticketndebiso/ticketndebiso.env >/dev/null
+          sudo chown root:tnb /etc/ticketndebiso/ticketndebiso.env && sudo chmod 640 /etc/ticketndebiso/ticketndebiso.env
+          sudo cp deploy/sans-docker/ticketndebiso.service /etc/systemd/system/
+          sudo systemctl daemon-reload && sudo systemctl start ticketndebiso
+          for i in $(seq 1 40); do curl -fsS http://127.0.0.1:3000/api/health && break; sleep 1; done
+          sudo journalctl -u ticketndebiso --no-pager | tail -15
+          sudo journalctl -u ticketndebiso --no-pager | grep -q "mode EXPLOITATION"
+          ps -o user= -C node | grep -q tnb
+          node --input-type=module -e '
+            const B = "http://127.0.0.1:3000", H = { "Content-Type": "application/json", "X-Requested-With": "kolapass", "X-Forwarded-Proto": "https" };
+            let r = await fetch(B + "/api/setup", { method: "POST", headers: H, body: JSON.stringify({ setupCode: "code-production-ci-2026", name: "Admin", login: "chef", password: "Gombe-Kin-2026", organizationName: "CI" }) });
+            if (r.status !== 201) throw new Error("setup " + r.status + " " + await r.text());
+            const c = r.headers.get("set-cookie").split(";")[0];
+            r = await fetch(B + "/api/backups", { method: "POST", headers: { ...H, Cookie: c }, body: "{}" });
+            const j = await r.json();
+            if (r.status !== 201 || j.backup.storage !== "MySQL") throw new Error("sauvegarde " + JSON.stringify(j));
+            console.log("Sauvegarde de l application :", j.backup.name);
+          '
+          sudo ls -la /var/lib/ticketndebiso/sauvegardes | grep -q "manuel.json.gz"
+          printf '[client]\nuser=tnb\npassword=mdp-tnb-ci-2026\nhost=127.0.0.1\n' | sudo tee /etc/ticketndebiso/mysql-sauvegarde.cnf >/dev/null
+          sudo chmod 600 /etc/ticketndebiso/mysql-sauvegarde.cnf
+          sudo sh deploy/sans-docker/sauvegarde-mysql.sh
+          sudo sh -c 'gunzip -c /var/backups/ticketndebiso/*.sql.gz | grep -q "CREATE TABLE \`tnb_passes\`"'
+          sudo systemctl stop ticketndebiso
+          echo "Route C (sans Docker, systemd, sauvegardes appli + SQL) — OK"

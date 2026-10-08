@@ -1,0 +1,33 @@
+# /etc/systemd/system/ticketndebiso.service — Ticket Nde Biso sans Docker (route C).
+#   sudo cp ticketndebiso.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now ticketndebiso
+#   journalctl -u ticketndebiso -f        # journal en direct
+[Unit]
+Description=Ticket Nde Biso (billetterie)
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tnb
+Group=tnb
+WorkingDirectory=/opt/ticketndebiso/app
+EnvironmentFile=/etc/ticketndebiso/ticketndebiso.env
+ExecStart=/usr/bin/node server/index.mjs --production
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+# Durcissement : le service ne peut écrire que dans son dossier de données.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/ticketndebiso
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

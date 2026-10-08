@@ -12,12 +12,32 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 - la sécurité (double authentification, limitation de débit, mode exploitation) ;
 - la modification des titres.
 
-Démarrage en production :
+**Déployer vous-même avec votre propre base MySQL** : guide détaillé **[docs/DEPLOYER-SOI-MEME.md](docs/DEPLOYER-SOI-MEME.md)**. Il propose trois routes :
 
-```bash
-cd deploy && cp .env.production.example .env.production   # puis remplissez-le
-docker compose --env-file .env.production -f docker-compose.production.yml up -d --build
-```
+| Route | Base de données | Installation |
+|---|---|---|
+| A | MySQL fourni dans Docker | `sudo bash deploy/install.sh`, choix A |
+| B | **votre MySQL** (même serveur, autre serveur, base managée) + Docker | `sudo bash deploy/install.sh`, choix B |
+| C | **votre MySQL**, **sans Docker** (Node + systemd + Caddy) | `sudo bash deploy/sans-docker/installer-sans-docker.sh` |
+
+## Nouveautés 2.1
+
+- **Tableau de bord**, premier onglet pour les administrateurs et les organisateurs :
+  - chiffres clés avec évolution sur la période précédente ;
+  - recettes par jour et entrées au portique par heure ;
+  - ventes par canal et remplissage par catégorie ;
+  - tableau des événements ;
+  - alertes : remboursements, reversements en attente, faible remplissage ;
+  - derniers scans et dernières commandes ;
+  - filtres par période (7 j, 30 j, 90 j, 12 mois) et par événement.
+- **Module Sauvegardes**, dans Administration :
+  - sauvegardes automatiques planifiées et manuelles ;
+  - téléchargement ;
+  - restauration en un clic, précédée d'une sauvegarde de sécurité automatique ;
+  - import d'un fichier ;
+  - contrôle d'intégrité SHA-256 ;
+  - copie miroir.
+- **Votre propre base MySQL** : connexion chiffrée (`MYSQL_SSL`, `MYSQL_SSL_CA`), assistant d'installation et installation sans Docker.
 
 > Les anciens écrans caisse pharmacie/salon, stock et KolaPay (`src/App.tsx`) restent dans le dépôt mais ne sont pas utilisés.
 
@@ -116,6 +136,7 @@ BASE_URL=http://localhost:3000 SETUP_CODE=code-test npm run test:api       # 83 
 BASE_URL=http://localhost:3001 SETUP_CODE=code-test npm run test:android   # 23 vérifications
 npm run test:online    # vente en ligne : 72 vérifications (serveurs en mémoire + faux FlexPay, autonome)
 node server/tests/security.test.mjs   # sécurité : 19 vérifications (2FA, débit, mode exploitation)
+npm run test:backup    # sauvegardes : 81 vérifications (création, restauration, planification, intégrité)
 # MySQL (base MySQL 8 nécessaire, lancé automatiquement par GitHub Actions) :
 MYSQL_URL=mysql://u:p@127.0.0.1/tnb MYSQL_URL_IMPORT=mysql://u:p@127.0.0.1/tnb2 node server/tests/mysql.test.mjs
 ```

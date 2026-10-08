@@ -1,5 +1,7 @@
 # Ticket Nde Biso — mise en production réelle
 
+> **Vous voulez utiliser votre propre base MySQL, ou installer sans Docker ?** Suivez le guide pas à pas [DEPLOYER-SOI-MEME.md](DEPLOYER-SOI-MEME.md) (assistant `deploy/install.sh`, installateur `deploy/sans-docker/installer-sans-docker.sh`).
+
 Ce guide met **Ticket Nde Biso** en ligne pour le public. La plateforme comprend :
 
 - la billetterie en ligne et le paiement FlexPay ;
@@ -209,7 +211,7 @@ docker compose --env-file .env.production -f docker-compose.production.yml exec 
 
 - **Automatique** : le service `backup` écrit chaque nuit `deploy/sauvegardes/ticketndebiso-AAAAMMJJ-HHMM.sql.gz` et garde 30 jours.
 - **Copie hors du serveur (indispensable)** : récupérez régulièrement ce dossier, avec `rsync` vers un autre serveur ou le stockage objet de l'hébergeur.
-- **Copie manuelle** : **Administration → Télécharger une sauvegarde** (fichier JSON).
+- **Module Sauvegardes de l'application** (**Administration → Sauvegardes**) : sauvegardes automatiques planifiées (fréquence et nombre conservé réglables), manuelles, téléchargement, restauration en un clic (avec sauvegarde de sécurité préalable), import d'un fichier. Fichiers dans `deploy/data/sauvegardes/`. Détails : [DEPLOYER-SOI-MEME.md § 9](DEPLOYER-SOI-MEME.md#9-sauvegardes-et-restauration).
 
 Pour restaurer une sauvegarde MySQL :
 

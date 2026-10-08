@@ -4,6 +4,7 @@
 //   APP_ENV=production  mode exploitation : refuse de démarrer si un réglage est dangereux (voir plus bas)
 //   PORT                port HTTP (défaut 3000)
 //   MYSQL_URL           mysql://utilisateur:motdepasse@hôte:3306/base — données dans MySQL (production)
+//   MYSQL_SSL / MYSQL_SSL_CA  connexion chiffrée à une base distante (voir server/store-mysql.mjs)
 //   DATA_DIR            dossier du fichier de données sans MySQL (défaut ./data)
 //   SETUP_CODE          code demandé à la création du compte administrateur (sinon : code aléatoire affiché au démarrage)
 //   NODE_ENV=production ou option --production : sert l'application compilée (dist/) ; sinon mode développement (Vite)
@@ -57,12 +58,12 @@ if (!setupCode) setupCode = randomSetupCode();
 // ----- Stockage : MySQL (production) ou fichier JSON (essais) -----
 let store;
 if (env.MYSQL_URL) {
-  const { createMysqlStore } = await import('./store-mysql.mjs');
+  const { createMysqlStore, mysqlSslOptions } = await import('./store-mysql.mjs');
   // Première mise en service : les données de la phase de test (fichier JSON) sont importées.
   const jsonFile = path.join(DATA_DIR, 'kolapass.json');
   const seed = fs.existsSync(jsonFile) ? JSON.parse(fs.readFileSync(jsonFile, 'utf8')) : null;
   try {
-    store = await createMysqlStore(env.MYSQL_URL, { seed });
+    store = await createMysqlStore(env.MYSQL_URL, { seed, ssl: mysqlSslOptions(env) });
   } catch (e) {
     console.error(e.message);
     process.exit(1);

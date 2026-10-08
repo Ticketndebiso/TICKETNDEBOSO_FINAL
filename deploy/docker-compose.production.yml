@@ -22,6 +22,8 @@ services:
       COOKIE_SECURE: "true"
       TRUST_PROXY: "true"
       PUBLIC_URL: https://${DOMAINE:?DOMAINE manquant}
+      BACKUP_DIR: /data/sauvegardes
+      BACKUP_MIRROR_DIR: ${BACKUP_MIRROR_DIR:-}
       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-flexpay}
       FLEXPAY_ENV: ${FLEXPAY_ENV:-live}
       FLEXPAY_MERCHANT: ${FLEXPAY_MERCHANT:-}
@@ -30,7 +32,7 @@ services:
       FLEXPAY_CHECK_URL: ${FLEXPAY_CHECK_URL:-}
       FLEXPAY_CARD_URL: ${FLEXPAY_CARD_URL:-}
     volumes:
-      - ./data:/data            # seulement pour importer une ancienne base JSON (phase de test)
+      - ./data:/data            # sauvegardes de l'application (data/sauvegardes) + import éventuel d'une base JSON
     expose:
       - "3000"
     security_opt:

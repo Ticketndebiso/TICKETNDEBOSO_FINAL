@@ -11,6 +11,7 @@
 // événement, statut, dates…).
 //
 // Un seul serveur Ticket Nde Biso doit utiliser une même base (le serveur garde la base en mémoire).
+import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { EMPTY_DB } from './store.mjs';
 
@@ -187,8 +188,22 @@ export async function createMysqlStoreFromPool(pool, { seed = null, log = consol
   };
 }
 
+/**
+ * Options TLS pour une base distante (hébergeur, MySQL managé) :
+ *   MYSQL_SSL=true          connexion chiffrée, certificat du serveur vérifié (autorités publiques)
+ *   MYSQL_SSL_CA=/chemin.pem certificat d'autorité fourni par l'hébergeur (implique MYSQL_SSL=true)
+ *   MYSQL_SSL=insecure      chiffrée sans vérification du certificat (dépannage uniquement)
+ */
+export function mysqlSslOptions(env = process.env) {
+  const mode = String(env.MYSQL_SSL || '').toLowerCase();
+  if (env.MYSQL_SSL_CA) return { ca: fs.readFileSync(env.MYSQL_SSL_CA, 'utf8'), rejectUnauthorized: true };
+  if (['true', '1', 'required', 'oui'].includes(mode)) return { rejectUnauthorized: true };
+  if (mode === 'insecure') return { rejectUnauthorized: false };
+  return undefined;
+}
+
 /** Connexion à partir de MYSQL_URL (mysql://utilisateur:motdepasse@hôte:3306/base). */
-export async function createMysqlStore(url, opts) {
+export async function createMysqlStore(url, opts = {}) {
   let mysql;
   try { mysql = await import('mysql2/promise'); } catch {
     throw new Error('Le module « mysql2 » est absent : lancez « npm install » (ou utilisez le paquet serveur / l\'image Docker, qui l\'incluent).');
@@ -196,11 +211,12 @@ export async function createMysqlStore(url, opts) {
   const pool = mysql.createPool({
     uri: url, connectionLimit: 4, waitForConnections: true, charset: 'utf8mb4',
     supportBigNumbers: true, bigNumberStrings: false, dateStrings: true, enableKeepAlive: true,
+    ...(opts.ssl ? { ssl: opts.ssl } : {}),
   });
   // Attente de MySQL au démarrage (conteneur MySQL encore en initialisation).
   for (let attempt = 1; ; attempt++) {
     try { await pool.query('SELECT 1'); break; } catch (e) {
-      if (attempt >= 30) throw new Error(`MySQL injoignable (${e.code || e.message}). Vérifiez MYSQL_URL.`);
+      if (attempt >= 30) throw new Error(`MySQL injoignable (${e.code || e.message}). Vérifiez MYSQL_URL${opts.ssl ? ', MYSQL_SSL' : ''} et que le serveur MySQL accepte cette adresse.`);
       await new Promise(r => setTimeout(r, 2000));
     }
   }
