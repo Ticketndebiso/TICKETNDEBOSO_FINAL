@@ -46,7 +46,7 @@ Le serveur ne garde rien d'irremplaçable en dehors de la base : avec la base et
 | Votre base | créée automatiquement dans un conteneur | sur ce serveur hors Docker, sur un autre serveur, ou managée | sur ce serveur ou ailleurs |
 | Installation | `sudo bash deploy/install.sh`, choix **A** | `sudo bash deploy/install.sh`, choix **B** | `sudo bash deploy/sans-docker/installer-sans-docker.sh` |
 | Pour qui | démarrage rapide | vous gérez déjà vos bases MySQL, ou vous voulez une base managée | vous ne voulez pas de Docker, ou vous avez un serveur déjà configuré |
-| Mise à jour | `git pull` + 1 commande | `git pull` + 1 commande | 1 commande, avec retour arrière automatique |
+| Mise à jour | copie du nouveau code + 1 commande | copie du nouveau code + 1 commande | copie du nouveau paquet + 1 commande, avec retour arrière automatique |
 
 > **Conseil.** Si vous voulez « ma propre base, que je contrôle », la **route C avec MySQL sur le serveur** est la plus simple à comprendre : MySQL s'installe comme n'importe quel logiciel, et vous y accédez avec les outils habituels (`mysql`, phpMyAdmin, DBeaver…).
 > Pour une base sur un autre serveur ou managée, choisissez la **route B** ou **C**.

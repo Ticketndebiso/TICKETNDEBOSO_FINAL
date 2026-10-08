@@ -197,5 +197,5 @@ cat <<EOF
    Commandes (depuis le dossier deploy) :
      docker compose --env-file $ENV_FILE -f $COMPOSE_FILE ps          état
      docker compose --env-file $ENV_FILE -f $COMPOSE_FILE logs -f app journal
-     git pull && docker compose --env-file $ENV_FILE -f $COMPOSE_FILE up -d --build   mise à jour
+     docker compose --env-file $ENV_FILE -f $COMPOSE_FILE up -d --build   après avoir copié le nouveau code (mise à jour)
 EOF
