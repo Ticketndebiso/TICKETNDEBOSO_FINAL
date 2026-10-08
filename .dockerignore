@@ -4,3 +4,7 @@ data
 .git
 *.log
 android
+deploy/.env*
+deploy/sauvegardes
+deploy/data
+!deploy/.env.production.example

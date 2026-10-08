@@ -347,10 +347,15 @@ const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; onClose
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [otp, setOtp] = useState('');
+  const [needOtp, setNeedOtp] = useState(false);
 
   const run = async (fn: () => Promise<ServerUser>) => {
     setBusy(true); setError(null);
-    try { onAuthenticated(await fn()); } catch (e) { setError(e instanceof ApiError ? e.message : 'Erreur inattendue.'); } finally { setBusy(false); }
+    try { onAuthenticated(await fn()); } catch (e) {
+      if (e instanceof ApiError && e.needOtp) setNeedOtp(true);
+      setError(e instanceof ApiError ? e.message : 'Erreur inattendue.');
+    } finally { setBusy(false); }
   };
 
   return (
@@ -363,13 +368,18 @@ const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; onClose
       {error && <p role="alert" className="mb-3 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{error}</p>}
 
       {mode === 'login' ? (
-        <form className="space-y-3" onSubmit={e => { e.preventDefault(); run(async () => (await api<{ user: ServerUser }>('POST', '/api/auth/login', { login, password })).user); }}>
+        <form className="space-y-3" onSubmit={e => { e.preventDefault(); run(async () => (await api<{ user: ServerUser }>('POST', '/api/auth/login', { login, password, otp: needOtp ? otp : undefined })).user); }}>
           <label className="block text-xs font-bold text-slate-700"><span className="flex items-center gap-1.5"><User className="h-3.5 w-3.5" /> Téléphone ou identifiant</span>
             <input id="auth-login" required autoComplete="username" value={login} onChange={e => setLogin(e.target.value)} className={input} placeholder="0812345678" />
           </label>
           <label className="block text-xs font-bold text-slate-700"><span className="flex items-center gap-1.5"><Lock className="h-3.5 w-3.5" /> Mot de passe</span>
             <input id="auth-password" type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} className={input} />
           </label>
+          {needOtp && (
+            <label className="block text-xs font-bold text-slate-700">Code de double authentification (6 chiffres)
+              <input id="auth-otp" inputMode="numeric" autoComplete="one-time-code" autoFocus required maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ''))} className={`${input} font-mono tracking-[0.4em]`} placeholder="000000" />
+            </label>
+          )}
           <button disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-slate-800 bg-slate-800 py-3 text-sm font-bold text-white disabled:opacity-60"><KeyRound className="h-4 w-4" /> {busy ? 'Connexion…' : 'Se connecter'}</button>
           <p className="text-[11px] text-slate-500">Mot de passe oublié : contactez l'assistance de la billetterie, qui vous donnera un mot de passe provisoire.</p>
         </form>

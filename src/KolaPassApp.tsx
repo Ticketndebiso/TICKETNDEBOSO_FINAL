@@ -6,6 +6,7 @@ import { LoginScreen } from './components/LoginScreen';
 import { AdminPanel } from './components/AdminPanel';
 import { SubTab, TicketingProjectView } from './components/TicketingProjectView';
 import { ClientPortal } from './components/ClientPortal';
+import { SvgQrCode } from './components/SvgQrCode';
 import { OnlineOrdersView } from './components/OnlineOrdersView';
 
 type Tab = SubTab | 'admin' | 'orders';
@@ -165,7 +166,7 @@ export const KolaPassApp: React.FC = () => {
             <button type="button" onClick={() => setAccountOpen(o => !o)} className="rounded-lg border-2 border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:border-slate-800">
               {user.name} · <span className="text-rose-800">{ROLE_LABEL[user.role]}</span>
             </button>
-            {accountOpen && <AccountMenu onLogout={logout} onClose={() => setAccountOpen(false)} notify={notify} />}
+            {accountOpen && <AccountMenu user={user} onUserChange={setUser} onLogout={logout} onClose={() => setAccountOpen(false)} notify={notify} />}
           </div>
         </div>
       </header>
@@ -242,12 +243,12 @@ export const KolaPassApp: React.FC = () => {
 };
 
 /** Menu du compte : changement de mot de passe, déconnexion. */
-const AccountMenu: React.FC<{ onLogout: () => void; onClose: () => void; notify: (t: 'success' | 'error', m: string) => void }> = ({ onLogout, onClose, notify }) => {
+const AccountMenu: React.FC<{ user: ServerUser; onUserChange: (u: ServerUser) => void; onLogout: () => void; onClose: () => void; notify: (t: 'success' | 'error', m: string) => void }> = ({ user, onUserChange, onLogout, onClose, notify }) => {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [busy, setBusy] = useState(false);
   return (
-    <div className="absolute right-0 mt-2 w-72 rounded-xl border-2 border-slate-300 bg-white p-4 shadow-xl z-40 space-y-3 text-xs">
+    <div className="absolute right-0 mt-2 w-72 max-h-[80vh] overflow-y-auto rounded-xl border-2 border-slate-300 bg-white p-4 shadow-xl z-40 space-y-3 text-xs">
       <form className="space-y-2" onSubmit={async e => {
         e.preventDefault();
         setBusy(true);
@@ -262,7 +263,56 @@ const AccountMenu: React.FC<{ onLogout: () => void; onClose: () => void; notify:
         <input type="password" aria-label="Nouveau mot de passe" placeholder="Nouveau (10 caractères min.)" required value={next} onChange={e => setNext(e.target.value)} className="w-full rounded-lg border-2 border-slate-300 px-2 py-1.5" />
         <button disabled={busy} className="w-full rounded-lg border-2 border-slate-800 bg-slate-800 py-1.5 font-bold text-white disabled:opacity-50">Enregistrer</button>
       </form>
+      {(user.role === 'admin' || user.role === 'organizer') && <TwoFactorBox user={user} onUserChange={onUserChange} notify={notify} />}
       <button type="button" onClick={onLogout} className="w-full rounded-lg border-2 border-rose-400 py-1.5 font-bold text-rose-800 hover:bg-rose-50">Se déconnecter</button>
     </div>
+  );
+};
+
+/** Double authentification : activation (QR à scanner) ou désactivation (mot de passe + code). */
+const TwoFactorBox: React.FC<{ user: ServerUser; onUserChange: (u: ServerUser) => void; notify: (t: 'success' | 'error', m: string) => void }> = ({ user, onUserChange, notify }) => {
+  const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
+  const [code, setCode] = useState('');
+  const [pwd, setPwd] = useState('');
+  const [busy, setBusy] = useState(false);
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try { await fn(); } catch (e) { notify('error', e instanceof ApiError ? e.message : 'Erreur.'); } finally { setBusy(false); }
+  };
+  const box = 'space-y-2 border-t border-slate-200 pt-3';
+  if (user.totpEnabled) {
+    return (
+      <form className={box} onSubmit={e => { e.preventDefault(); run(async () => {
+        const r = await api<{ user: ServerUser }>('POST', '/api/auth/2fa/disable', { password: pwd, code });
+        onUserChange(r.user); setPwd(''); setCode(''); notify('success', 'Double authentification désactivée.');
+      }); }}>
+        <p className="font-bold text-emerald-800">Double authentification : activée ✓</p>
+        <input type="password" aria-label="Mot de passe" placeholder="Mot de passe" required value={pwd} onChange={e => setPwd(e.target.value)} className="w-full rounded-lg border-2 border-slate-300 px-2 py-1.5" />
+        <input inputMode="numeric" aria-label="Code à 6 chiffres" placeholder="Code à 6 chiffres" required maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} className="w-full rounded-lg border-2 border-slate-300 px-2 py-1.5 font-mono" />
+        <button disabled={busy} className="w-full rounded-lg border-2 border-slate-300 py-1.5 font-bold text-slate-700 disabled:opacity-50">Désactiver</button>
+      </form>
+    );
+  }
+  if (!setup) {
+    return (
+      <div className={box}>
+        <p className="font-bold text-slate-800">Double authentification</p>
+        <p className="text-slate-500">Recommandé : en plus du mot de passe, un code à 6 chiffres de votre téléphone (Google Authenticator, Microsoft Authenticator…).</p>
+        <button type="button" disabled={busy} onClick={() => run(async () => setSetup(await api('POST', '/api/auth/2fa/setup')))} className="w-full rounded-lg border-2 border-emerald-700 bg-emerald-700 py-1.5 font-bold text-white disabled:opacity-50">Activer</button>
+      </div>
+    );
+  }
+  return (
+    <form className={box} onSubmit={e => { e.preventDefault(); run(async () => {
+      const r = await api<{ user: ServerUser }>('POST', '/api/auth/2fa/enable', { code });
+      onUserChange(r.user); setSetup(null); setCode(''); notify('success', 'Double authentification activée : le code sera demandé à chaque connexion.');
+    }); }}>
+      <p className="font-bold text-slate-800">1. Scannez ce QR avec l'application</p>
+      <div className="flex justify-center"><SvgQrCode value={setup.uri} size={180} /></div>
+      <p className="break-all text-center font-mono text-[10px] text-slate-500">{setup.secret}</p>
+      <p className="font-bold text-slate-800">2. Saisissez le code affiché</p>
+      <input inputMode="numeric" aria-label="Code à 6 chiffres" placeholder="000000" required maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} className="w-full rounded-lg border-2 border-slate-300 px-2 py-1.5 font-mono tracking-[0.3em]" />
+      <button disabled={busy} className="w-full rounded-lg border-2 border-emerald-700 bg-emerald-700 py-1.5 font-bold text-white disabled:opacity-50">Confirmer l'activation</button>
+    </form>
   );
 };

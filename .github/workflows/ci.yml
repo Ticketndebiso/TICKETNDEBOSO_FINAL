@@ -28,6 +28,8 @@ jobs:
           curl -fsS http://localhost:3100/ | grep -q '<div id="root">'
       - name: Vente en ligne (rôle Client, paiement simulé, faux FlexPay)
         run: node server/tests/online.test.mjs
+      - name: Sécurité (double authentification, débit, mode exploitation)
+        run: node server/tests/security.test.mjs
       - name: Contrat de l'application Android (base vierge)
         run: |
           NODE_ENV=production SETUP_CODE=code-and PORT=3101 DATA_DIR=/tmp/kp-and node server/index.mjs &
@@ -77,3 +79,21 @@ jobs:
           set -o pipefail
           mkdir -p dist && echo '<!doctype html><div id="root"></div>' > dist/index.html
           MYSQL_URL=mysql://tnb:tnb-ci-2026@127.0.0.1:3306/tnb MYSQL_URL_IMPORT=mysql://tnb:tnb-ci-2026@127.0.0.1:3306/tnb2 node server/tests/mysql.test.mjs 2>&1 | tee mysql.log || { grep -E "✗|Error|refus" mysql.log | head -20 | while read -r l; do echo "::error::$l"; done; exit 1; }
+
+  production-compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Pile de production (application + MySQL) en mode exploitation
+        working-directory: deploy
+        run: |
+          cp .env.production.example .env.production
+          sed -i 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/; s/^MYSQL_PASSWORD=.*/MYSQL_PASSWORD=mdp-app-ci-2026/; s/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=mdp-root-ci-2026/; s/^DOMAINE=.*/DOMAINE=billets.exemple.cd/; s/^FLEXPAY_MERCHANT=.*/FLEXPAY_MERCHANT=TEST/; s/^FLEXPAY_TOKEN=.*/FLEXPAY_TOKEN=TEST/' .env.production
+          docker compose --env-file .env.production -f docker-compose.production.yml up -d --build app mysql
+          for i in $(seq 1 60); do docker compose --env-file .env.production -f docker-compose.production.yml exec -T app wget -qO- http://127.0.0.1:3000/api/health && break; sleep 3; done
+          docker compose --env-file .env.production -f docker-compose.production.yml logs app | tail -20
+          docker compose --env-file .env.production -f docker-compose.production.yml logs app | grep -q "données : MySQL"
+          docker compose --env-file .env.production -f docker-compose.production.yml logs app | grep -q "mode EXPLOITATION"
+          docker compose --env-file .env.production -f docker-compose.production.yml exec -T app sh -c 'ps -o user,args | grep "server/index.mjs" | grep -v grep' | grep -q "^node"
+          docker compose --env-file .env.production -f docker-compose.production.yml exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SHOW TABLES" ticketndebiso' | grep -q tnb_passes
+          echo "Production : MySQL, mode exploitation, utilisateur non administrateur — OK"

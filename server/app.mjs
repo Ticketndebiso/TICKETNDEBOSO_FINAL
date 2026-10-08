@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import {
-  verifyPassSignature,
+  verifyPassSignature, newTotpSecret, otpauthUri, verifyTotp,
   LOCK_MINUTES, MAX_FAILED_ATTEMPTS, SESSION_IDLE_MS, SESSION_MAX_MS,
   burnTime, hashPassword, hashToken, newToken, passwordProblem, safeEqual, temporaryPassword, verifyPassword,
 } from './auth.mjs';
@@ -38,6 +38,19 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   const ipAttempts = new Map();
   // Inscriptions de clients par adresse IP (anti-création de comptes en masse).
   const ipSignups = new Map();
+  // Limitation de débit par adresse IP (anti-saturation) : fenêtres d'une minute.
+  const ipRate = new Map();
+  const RATE = { api: 1200, sensitive: 40 }; // un portique entier derrière une même box reste sous 1 200/min
+  function rateLimited(req, kind) {
+    const ip = clientIp(req);
+    if (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') return false; // le serveur lui-même (tests, supervision)
+    const key = `${kind}|${ip}`;
+    const now = Date.now();
+    let e = ipRate.get(key);
+    if (!e || now - e.t > 60_000) { e = { n: 0, t: now }; ipRate.set(key, e); }
+    e.n++;
+    return e.n > RATE[kind];
+  }
   const lastCheck = new Map();
   const stateCache = new Map();
   let checksInFlight = 0;
@@ -73,7 +86,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     try {
       const db = store.read();
       const now = Date.now();
-      for (const m of [lastCheck, ipSignups, ipAttempts]) for (const [k, v] of m) if (now - (typeof v === 'number' ? v : v.t) > 3600_000) m.delete(k);
+      for (const m of [lastCheck, ipSignups, ipAttempts, ipRate]) for (const [k, v] of m) if (now - (typeof v === 'number' ? v : v.t) > 3600_000) m.delete(k);
       // Toutes les 5 min environ : l'activité des sessions est recopiée dans la base (survit à un redémarrage).
       if (seen.size && Math.floor(now / 30_000) % 10 === 0) {
         await store.quiet(d => { for (const s of d.sessions) { const t = seen.get(s.tokenHash); if (t && t > (s.lastSeen || 0)) s.lastSeen = t; } });
@@ -404,6 +417,20 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
           ? `Compte bloqué ${LOCK_MINUTES} minutes après ${MAX_FAILED_ATTEMPTS} essais.`
           : `Identifiant ou mot de passe incorrect. Il reste ${left} essai(s).`);
       }
+      // Double authentification : mot de passe correct, il faut encore le code à 6 chiffres.
+      if (u.totpEnabled) {
+        if (!body.otp) throw Object.assign(new HttpError(401, 'Code de double authentification requis (application d\'authentification).'), { extra: { needOtp: true } });
+        const counter = verifyTotp(u.totpSecret, body.otp);
+        if (counter === null || counter <= (u.totpLastCounter || 0)) {
+          await store.write(d => {
+            const x = d.users.find(y => y.id === u.id);
+            x.failedAttempts = (x.failedAttempts || 0) + 1;
+            if (x.failedAttempts >= MAX_FAILED_ATTEMPTS) { x.lockedUntil = Date.now() + LOCK_MINUTES * 60_000; x.failedAttempts = 0; audit(d, x, 'Compte bloqué', `codes de double authentification erronés (${ip})`); }
+          });
+          throw Object.assign(new HttpError(401, 'Code de double authentification incorrect ou déjà utilisé.'), { extra: { needOtp: true } });
+        }
+        await store.write(d => { d.users.find(y => y.id === u.id).totpLastCounter = counter; });
+      }
       ipAttempts.delete(ip);
       await store.write(d => {
         const x = d.users.find(y => y.id === u.id);
@@ -440,6 +467,42 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         audit(d, x, 'Mot de passe changé', x.login);
       });
       return send(res, 200, { user: publicUser(store.read().users.find(x => x.id === s.user.id)) });
+    }
+
+    // ----- Double authentification (administrateurs et organisateurs) -----
+    if (p === '/api/auth/2fa/setup' && m === 'POST') {
+      const { user } = await requireUser(req);
+      if (!['admin', 'organizer'].includes(user.role)) throw new HttpError(403, 'Double authentification réservée aux administrateurs et organisateurs.');
+      const secret = newTotpSecret();
+      await store.write(d => { d.users.find(x => x.id === user.id).totpPending = secret; });
+      const issuer = store.read().settings.brandName || 'Ticket Nde Biso';
+      return send(res, 200, { secret, uri: otpauthUri(secret, user.login, issuer) });
+    }
+    if (p === '/api/auth/2fa/enable' && m === 'POST') {
+      const { user } = await requireUser(req);
+      const body = await readBody(req);
+      const counter = verifyTotp(user.totpPending, body.code);
+      if (counter === null) throw new HttpError(400, 'Code incorrect : vérifiez l\'heure du téléphone et réessayez.');
+      const u = await store.write(d => {
+        const x = d.users.find(y => y.id === user.id);
+        Object.assign(x, { totpSecret: x.totpPending, totpPending: undefined, totpEnabled: true, totpLastCounter: counter });
+        audit(d, x, 'Double authentification activée', x.login);
+        return x;
+      });
+      return send(res, 200, { user: publicUser(u) });
+    }
+    if (p === '/api/auth/2fa/disable' && m === 'POST') {
+      const { user } = await requireUser(req);
+      const body = await readBody(req);
+      if (!(await verifyPassword(body.password, user.passwordHash))) throw new HttpError(401, 'Mot de passe incorrect.');
+      if (verifyTotp(user.totpSecret, body.code) === null) throw new HttpError(400, 'Code de double authentification incorrect.');
+      const u = await store.write(d => {
+        const x = d.users.find(y => y.id === user.id);
+        Object.assign(x, { totpSecret: undefined, totpPending: undefined, totpEnabled: false });
+        audit(d, x, 'Double authentification désactivée', x.login);
+        return x;
+      });
+      return send(res, 200, { user: publicUser(u) });
     }
 
     // ----- Données (toutes protégées) -----
@@ -509,6 +572,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
           if (!x.active) d.sessions = d.sessions.filter(s => s.userId !== x.id);
         }
         if (body.unlock) { x.lockedUntil = undefined; x.failedAttempts = 0; }
+        if (body.resetTotp) { Object.assign(x, { totpSecret: undefined, totpPending: undefined, totpEnabled: false }); d.sessions = d.sessions.filter(s => s.userId !== x.id); }
         if (tempHash) {
           x.passwordHash = tempHash; x.mustChangePassword = true; x.lockedUntil = undefined; x.failedAttempts = 0;
           d.sessions = d.sessions.filter(s => s.userId !== x.id);
@@ -589,8 +653,14 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     // Aucune requête, même malformée, ne doit pouvoir arrêter le serveur.
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400); return res.end(); }
+    if (secureCookies) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     if (url.pathname.startsWith('/api/')) {
       try {
+        if (rateLimited(req, 'api')) throw new HttpError(429, 'Trop de requêtes depuis cette connexion : patientez une minute.');
+        // Actions sensibles (connexion, inscription, commandes, paiement) : limite plus stricte.
+        if (req.method === 'POST' && /^\/api\/(auth\/login|setup|public\/register|orders$|auth\/2fa|auth\/password)/.test(url.pathname) && rateLimited(req, 'sensitive')) {
+          throw new HttpError(429, 'Trop de tentatives depuis cette connexion : patientez une minute.');
+        }
         // Anti-CSRF : toute écriture (y compris connexion et inscription) vient de l'application.
         if (req.method !== 'GET' && !url.pathname.startsWith('/api/payments/') && req.headers['x-requested-with'] !== 'kolapass') {
           throw new HttpError(403, 'Requête refusée.');
@@ -598,7 +668,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         await handleApi(req, res, url);
       } catch (err) {
         if (res.headersSent) return;
-        if (err instanceof HttpError) return send(res, err.status, { error: err.message });
+        if (err instanceof HttpError) return send(res, err.status, { error: err.message, ...(err.extra || {}) });
         console.error(err);
         send(res, 500, { error: 'Erreur interne du serveur.' });
       }

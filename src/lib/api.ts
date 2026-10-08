@@ -7,6 +7,8 @@ export interface ServerUser {
   login: string;
   phone: string;
   email?: string;
+  /** Double authentification activée (administrateurs, organisateurs). */
+  totpEnabled?: boolean;
   /** « client » : acheteur inscrit en ligne ; les autres rôles sont le personnel. */
   role: UserRole | 'client';
   active: boolean;
@@ -93,7 +95,9 @@ export function waNumber(phone: string): string {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public data: any = null) { super(message); }
+  /** Le serveur attend le code de double authentification. */
+  get needOtp() { return !!this.data?.needOtp; }
 }
 
 export const SESSION_EXPIRED_EVENT = 'kolapass:session-expired';
@@ -117,7 +121,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown):
   try { json = await res.json(); } catch { /* réponse vide */ }
   if (!res.ok) {
     if (res.status === 401 && !url.startsWith('/api/auth/')) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
-    throw new ApiError(res.status, json?.error || `Erreur ${res.status}`);
+    throw new ApiError(res.status, json?.error || `Erreur ${res.status}`, json);
   }
   return json as T;
 }

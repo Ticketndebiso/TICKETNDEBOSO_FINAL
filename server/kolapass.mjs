@@ -39,7 +39,7 @@ export function nextReference(prefix, existing, width = 3) {
 }
 
 export function publicUser(u) {
-  const { passwordHash, failedAttempts, ...rest } = u;
+  const { passwordHash, failedAttempts, totpSecret, totpPending, totpLastCounter, ...rest } = u;
   return rest;
 }
 

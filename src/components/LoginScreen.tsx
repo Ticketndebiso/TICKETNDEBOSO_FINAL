@@ -20,6 +20,8 @@ export const LoginScreen: React.FC<Props> = ({ pendingUser, notice, onAuthentica
   // Connexion
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
+  const [otp, setOtp] = useState('');
+  const [needOtp, setNeedOtp] = useState(false);
   // Installation
   const [setupCode, setSetupCode] = useState('');
   const [orgName, setOrgName] = useState('');
@@ -39,7 +41,10 @@ export const LoginScreen: React.FC<Props> = ({ pendingUser, notice, onAuthentica
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError(null);
-    try { await fn(); } catch (e) { setError(e instanceof ApiError ? e.message : 'Erreur inattendue.'); } finally { setBusy(false); }
+    try { await fn(); } catch (e) {
+      if (e instanceof ApiError && e.needOtp) setNeedOtp(true);
+      setError(e instanceof ApiError ? e.message : 'Erreur inattendue.');
+    } finally { setBusy(false); }
   };
 
   const title = status?.organizationName || 'KolaPass';
@@ -142,8 +147,8 @@ export const LoginScreen: React.FC<Props> = ({ pendingUser, notice, onAuthentica
       onSubmit={e => {
         e.preventDefault();
         run(async () => {
-          const r = await api<{ user: ServerUser }>('POST', '/api/auth/login', { login, password });
-          setPassword('');
+          const r = await api<{ user: ServerUser }>('POST', '/api/auth/login', { login, password, otp: needOtp ? otp : undefined });
+          setPassword(''); setOtp('');
           onAuthenticated(r.user);
         });
       }}
@@ -156,6 +161,13 @@ export const LoginScreen: React.FC<Props> = ({ pendingUser, notice, onAuthentica
         <span className="flex items-center gap-1.5"><Lock className="h-3.5 w-3.5" /> Mot de passe</span>
         <input id="login-password" type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} className={inputClass} />
       </label>
+      {needOtp && (
+        <label className="block text-xs font-bold text-slate-700">
+          <span className="flex items-center gap-1.5"><ShieldCheck className="h-3.5 w-3.5" /> Code de double authentification (6 chiffres)</span>
+          <input id="login-otp" inputMode="numeric" autoComplete="one-time-code" autoFocus required maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ''))} className={`${inputClass} font-mono tracking-[0.4em]`} placeholder="000000" />
+          <span className="font-normal text-slate-500">Ouvrez votre application d'authentification (Google Authenticator…).</span>
+        </label>
+      )}
       <button disabled={busy} className="w-full rounded-xl border-2 border-slate-800 bg-slate-800 py-2.5 text-sm font-bold text-white hover:bg-slate-900 disabled:opacity-60 flex items-center justify-center gap-2">
         <KeyRound className="h-4 w-4" /> {busy ? 'Connexion…' : 'Se connecter'}
       </button>

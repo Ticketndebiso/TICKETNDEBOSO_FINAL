@@ -125,7 +125,7 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="text-left text-slate-500 border-b border-slate-200">
-              <tr><th className="py-2">Nom</th><th>Identifiant</th><th>Rôle</th><th>État</th><th>Dernière connexion</th><th className="text-right">Actions</th></tr>
+              <tr><th className="py-2">Nom</th><th>Identifiant</th><th>Rôle</th><th>État</th><th>2FA</th><th>Dernière connexion</th><th className="text-right">Actions</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {staff.map(u => {
@@ -146,9 +146,11 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
                         : u.mustChangePassword ? <span className="font-bold text-amber-700">Mot de passe provisoire</span>
                         : <span className="font-bold text-emerald-700">Actif</span>}
                     </td>
+                    <td>{u.totpEnabled ? <span className="font-bold text-emerald-700">activée</span> : <span className="text-slate-400">—</span>}</td>
                     <td>{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('fr-FR') : '—'}</td>
                     <td className="text-right space-x-1 whitespace-nowrap">
                       {locked && <button className={`${btn} border-rose-400 text-rose-800`} onClick={() => patchUser(u, { unlock: true }, 'Compte débloqué.')}>Débloquer</button>}
+                      {u.totpEnabled && !self && <button className={`${btn} border-amber-400 text-amber-900`} disabled={busy} onClick={() => { if (window.confirm(`Désactiver la double authentification de ${u.name} (téléphone perdu) ?`)) patchUser(u, { resetTotp: true }, 'Double authentification réinitialisée.'); }}>Réinit. 2FA</button>}
                       <button className={`${btn} border-slate-300 text-slate-700`} disabled={busy} onClick={() => { if (window.confirm(`Générer un nouveau mot de passe provisoire pour ${u.name} ?`)) patchUser(u, { resetPassword: true }, 'Mot de passe réinitialisé.'); }}>
                         <KeyRound className="h-3 w-3" /> Réinitialiser
                       </button>

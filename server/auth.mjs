@@ -81,3 +81,42 @@ export function signPass(secret, pass) {
 export function verifyPassSignature(secret, pass, signature) {
   return typeof signature === 'string' && safeEqual(signPass(secret, pass), signature.toLowerCase());
 }
+
+// ---------------------------------------------------------------------------
+// Double authentification (TOTP, RFC 6238) : codes à 6 chiffres de Google Authenticator,
+// Microsoft Authenticator, Authy… Compatible avec toutes ces applications.
+// ---------------------------------------------------------------------------
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+export function newTotpSecret() {
+  const bytes = crypto.randomBytes(20);
+  let bits = '';
+  for (const b of bytes) bits += b.toString(2).padStart(8, '0');
+  let out = '';
+  for (let i = 0; i + 5 <= bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5), 2)];
+  return out;
+}
+function base32Decode(s) {
+  let bits = '';
+  for (const ch of String(s).toUpperCase().replace(/[^A-Z2-7]/g, '')) bits += B32.indexOf(ch).toString(2).padStart(5, '0');
+  const bytes = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  return Buffer.from(bytes);
+}
+export function totpCode(secret, counter) {
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(counter));
+  const h = crypto.createHmac('sha1', base32Decode(secret)).update(msg).digest();
+  const o = h[h.length - 1] & 0xf;
+  const n = ((h[o] & 0x7f) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3];
+  return String(n % 1_000_000).padStart(6, '0');
+}
+/** Vérifie un code (±30 s de tolérance). Renvoie le compteur accepté, ou null. */
+export function verifyTotp(secret, code, now = Date.now()) {
+  const c = String(code ?? '').replace(/\s/g, '');
+  if (!/^\d{6}$/.test(c) || !secret) return null;
+  const counter = Math.floor(now / 30_000);
+  for (const d of [0, -1, 1]) if (safeEqual(totpCode(secret, counter + d), c)) return counter + d;
+  return null;
+}
+export const otpauthUri = (secret, account, issuer) =>
+  `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
