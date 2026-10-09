@@ -3,7 +3,9 @@ import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 
 const pbkdf2 = promisify(crypto.pbkdf2);
-const ITERATIONS = 150_000;
+// Recommandation OWASP (2023) pour PBKDF2-HMAC-SHA256 : 600 000 itérations. Les anciens hachages
+// (150 000) sont recalculés automatiquement à la connexion suivante (needsRehash).
+const ITERATIONS = 600_000;
 
 export const MIN_PASSWORD_LENGTH = 10;
 export const MAX_FAILED_ATTEMPTS = 5;
@@ -24,6 +26,90 @@ export async function verifyPassword(password, stored) {
   const got = await pbkdf2(password, Buffer.from(saltB64, 'base64'), Number(iter), expected.length, 'sha256');
   return got.length === expected.length && crypto.timingSafeEqual(got, expected);
 }
+
+/** Le hachage stocké utilise-t-il moins d'itérations que le réglage actuel ? */
+export function needsRehash(stored) {
+  const iter = Number(String(stored || '').split('$')[1]);
+  return !Number.isFinite(iter) || iter < ITERATIONS;
+}
+
+// ---------------------------------------------------------------------------
+// Clé de chiffrement des données (TNB_DATA_KEY) : protège la clé de signature des billets, les secrets
+// de double authentification et les sauvegardes. Sans elle, une copie volée de la base ou d'une
+// sauvegarde ne permet ni de fabriquer des billets, ni de générer les codes 2FA, ni de lire les données.
+// ---------------------------------------------------------------------------
+let DATA_KEY = null;
+export function setDataKey(raw) {
+  DATA_KEY = raw ? crypto.createHash('sha256').update(String(raw)).digest() : null;
+  openCache.clear();
+}
+export const hasDataKey = () => DATA_KEY !== null;
+const openCache = new Map();
+
+/** Chiffre une valeur courte (AES-256-GCM) : « enc1:… ». Sans clé, la valeur est laissée telle quelle. */
+export function sealSecret(value) {
+  if (!DATA_KEY || value === undefined || value === null || String(value).startsWith('enc1:')) return value;
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', DATA_KEY, iv);
+  const ct = Buffer.concat([c.update(String(value), 'utf8'), c.final()]);
+  return `enc1:${Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64url')}`;
+}
+/** Déchiffre une valeur « enc1:… » (les valeurs en clair sont rendues telles quelles). */
+export function openSecret(value) {
+  if (typeof value !== 'string' || !value.startsWith('enc1:')) return value;
+  const hit = openCache.get(value);
+  if (hit !== undefined) return hit;
+  if (!DATA_KEY) throw new Error('Donnée chiffrée : la variable TNB_DATA_KEY est absente.');
+  try {
+    const raw = Buffer.from(value.slice(5), 'base64url');
+    const d = crypto.createDecipheriv('aes-256-gcm', DATA_KEY, raw.subarray(0, 12));
+    d.setAuthTag(raw.subarray(12, 28));
+    const out = Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString('utf8');
+    if (openCache.size > 1000) openCache.clear();
+    openCache.set(value, out);
+    return out;
+  } catch {
+    throw new Error('Donnée chiffrée illisible : TNB_DATA_KEY ne correspond pas à la clé utilisée.');
+  }
+}
+/**
+ * Chiffre en place les secrets restés en clair (clé de signature des billets, secrets 2FA).
+ * Renvoie le nombre de valeurs chiffrées (0 sans TNB_DATA_KEY).
+ */
+export function sealDatabaseSecrets(d) {
+  if (!DATA_KEY || !d) return 0;
+  let n = 0;
+  if (d.secret && !String(d.secret).startsWith('enc1:')) { d.secret = sealSecret(d.secret); n++; }
+  for (const u of d.users || []) {
+    for (const k of ['totpSecret', 'totpPending']) {
+      if (u[k] && !String(u[k]).startsWith('enc1:')) { u[k] = sealSecret(u[k]); n++; }
+    }
+  }
+  return n;
+}
+const FILE_MAGIC = Buffer.from('TNBENC1\n');
+/** Chiffre un fichier entier (sauvegardes). */
+export function encryptBuffer(buf) {
+  if (!DATA_KEY) throw new Error('TNB_DATA_KEY absente.');
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', DATA_KEY, iv);
+  const ct = Buffer.concat([c.update(buf), c.final()]);
+  return Buffer.concat([FILE_MAGIC, iv, c.getAuthTag(), ct]);
+}
+export const isEncryptedBuffer = buf => Buffer.isBuffer(buf) && buf.subarray(0, FILE_MAGIC.length).equals(FILE_MAGIC);
+export function decryptBuffer(buf) {
+  if (!isEncryptedBuffer(buf)) return buf;
+  if (!DATA_KEY) throw new Error('Fichier chiffré : la variable TNB_DATA_KEY est absente sur ce serveur.');
+  try {
+    const o = FILE_MAGIC.length;
+    const d = crypto.createDecipheriv('aes-256-gcm', DATA_KEY, buf.subarray(o, o + 12));
+    d.setAuthTag(buf.subarray(o + 12, o + 28));
+    return Buffer.concat([d.update(buf.subarray(o + 28)), d.final()]);
+  } catch {
+    throw new Error('Fichier chiffré avec une autre clé (TNB_DATA_KEY différente) ou endommagé.');
+  }
+}
+setDataKey(process.env.TNB_DATA_KEY || '');
 
 let dummy;
 /** Même durée de calcul quand l'identifiant n'existe pas (on ne révèle pas les comptes existants). */
@@ -72,7 +158,7 @@ export function randomPassCode(prefix) {
 /** Signature HMAC-SHA256 d'un billet (code + événement + catégorie). */
 export function signPass(secret, pass) {
   return crypto
-    .createHmac('sha256', secret)
+    .createHmac('sha256', openSecret(secret))
     .update(`${pass.passCode}|${pass.eventId}|${pass.tierName}`)
     .digest('hex')
     .slice(0, 32);
@@ -114,6 +200,7 @@ export function totpCode(secret, counter) {
 export function verifyTotp(secret, code, now = Date.now()) {
   const c = String(code ?? '').replace(/\s/g, '');
   if (!/^\d{6}$/.test(c) || !secret) return null;
+  secret = openSecret(secret);
   const counter = Math.floor(now / 30_000);
   for (const d of [0, -1, 1]) if (safeEqual(totpCode(secret, counter + d), c)) return counter + d;
   return null;

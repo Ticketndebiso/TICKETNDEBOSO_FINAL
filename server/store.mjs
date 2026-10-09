@@ -50,8 +50,9 @@ export function createFileStore(dataDir) {
     db = { ...EMPTY_DB(), ...JSON.parse(fs.readFileSync(file, 'utf8')) };
   } else {
     db = EMPTY_DB();
-    fs.writeFileSync(file, JSON.stringify(db));
+    fs.writeFileSync(file, JSON.stringify(db), { mode: 0o600 });
   }
+  try { fs.chmodSync(file, 0o600); fs.chmodSync(backupDir, 0o700); } catch { /* Windows : sans effet */ }
 
   let queue = Promise.resolve();
   let lastBackupDay = '';
@@ -64,12 +65,14 @@ export function createFileStore(dataDir) {
 
   function persist() {
     const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(db));
+    fs.writeFileSync(tmp, JSON.stringify(db), { mode: 0o600 }); // lisible par le seul compte du serveur
     fs.renameSync(tmp, file);
     const day = new Date().toISOString().slice(0, 10);
     if (day !== lastBackupDay) {
       lastBackupDay = day;
-      fs.copyFileSync(file, path.join(backupDir, `kolapass-${day}.json`));
+      // Copie du jour sans les sessions de connexion (jetons), lisible par le seul compte du serveur.
+      const { sessions, ...copy } = db;
+      fs.writeFileSync(path.join(backupDir, `kolapass-${day}.json`), JSON.stringify(copy), { mode: 0o600 });
       const old = fs.readdirSync(backupDir).filter(f => f.startsWith('kolapass-')).sort();
       for (const f of old.slice(0, Math.max(0, old.length - 14))) fs.unlinkSync(path.join(backupDir, f));
     }

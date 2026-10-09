@@ -6,10 +6,10 @@ import zlib from 'node:zlib';
 import {
   verifyPassSignature, newTotpSecret, otpauthUri, verifyTotp,
   LOCK_MINUTES, MAX_FAILED_ATTEMPTS, SESSION_IDLE_MS, SESSION_MAX_MS,
-  burnTime, hashPassword, hashToken, newToken, passwordProblem, safeEqual, temporaryPassword, verifyPassword,
+  burnTime, encryptBuffer, hasDataKey, hashPassword, hashToken, needsRehash, newToken, passwordProblem, safeEqual, sealSecret, temporaryPassword, verifyPassword,
 } from './auth.mjs';
 import {
-  CLIENT, HttpError, ROLES, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
+  CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
   scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
 } from './kolapass.mjs';
@@ -17,6 +17,8 @@ import { PaymentError, createPaymentProvider, normalizePhone } from './payments.
 import { BackupError, validBackupData } from './backups.mjs';
 
 const COOKIE = 'kp_session';
+// Au-delà de ce nombre d'échecs (toutes adresses confondues), le compte est bloqué 15 minutes.
+const ACCOUNT_LOCK_THRESHOLD = 25;
 const MAX_BODY = 2 * 1024 * 1024;
 
 const SECURITY_HEADERS = {
@@ -34,9 +36,16 @@ const MIME = {
   '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
 
-export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider(), backups = null }) {
+export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider(), backups = null, require2fa = false }) {
+  // Double authentification obligatoire (réglage d'administration, ou REQUIRE_2FA=true au démarrage)
+  // pour les comptes qui voient des données personnelles et de l'argent : administrateurs et organisateurs.
+  const needs2fa = u => !!u && ['admin', 'organizer'].includes(u.role) && !u.totpEnabled
+    && (require2fa || store.read().settings.require2fa === true);
+  const selfView = u => ({ ...publicUser(u), mustSetup2fa: needs2fa(u) });
   // Tentatives de connexion par adresse IP (limite anti-force brute).
   const ipAttempts = new Map();
+  // Échecs de connexion par (identifiant, adresse IP) : verrou local qui ne bloque pas le titulaire ailleurs.
+  const loginFails = new Map();
   // Inscriptions de clients par adresse IP (anti-création de comptes en masse).
   const ipSignups = new Map();
   // Limitation de débit par adresse IP (anti-saturation) : fenêtres d'une minute.
@@ -81,6 +90,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
 
   // Tâche de fond : expiration des réservations + vérification des paiements dont le retour s'est perdu.
   let sweeping = false;
+  let lastRetention = 0;
   const sweeper = setInterval(async () => {
     if (sweeping) return;
     sweeping = true;
@@ -93,7 +103,13 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         await store.quiet(d => { for (const s of d.sessions) { const t = seen.get(s.tokenHash); if (t && t > (s.lastSeen || 0)) s.lastSeen = t; } });
         for (const [k, t] of seen) if (now - t > SESSION_IDLE_MS) seen.delete(k);
       }
+      for (const [k, v] of loginFails) if (v.until < now && now - (v.t || 0) > 3600_000) loginFails.delete(k);
       if ((db.orders || []).some(o => o.status === 'pending' && Date.parse(o.expiresAt) <= now)) await store.write(d => { expireOrders(d, now); });
+      // Une fois par heure : durée de conservation des données personnelles (Administration → Paramètres).
+      if (now - lastRetention > 3600_000) {
+        lastRetention = now;
+        if (db.users.length && retentionDue(db, now)) await store.write(d => applyRetention(d, now));
+      }
       const toCheck = (store.read().orders || [])
         .filter(o => o.provider === payment.name && payment.name !== 'simulation' && ['pending', 'expired'].includes(o.status)
           && now - Date.parse(o.createdAt) > 20_000 && now - Date.parse(o.expiresAt) < 24 * 3600_000)
@@ -115,7 +131,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     res.end(json);
   }
 
-  function readBody(req, max = MAX_BODY) {
+  function readBody(req, max = MAX_BODY, raw = false) {
     return new Promise((resolve, reject) => {
       let size = 0;
       let tooBig = false;
@@ -128,6 +144,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       });
       req.on('end', () => {
         if (tooBig) return reject(new HttpError(413, `Requête trop volumineuse (maximum ${Math.round(max / 1e6)} Mo).`));
+        if (raw) return resolve(Buffer.concat(chunks));
         if (!chunks.length) return resolve({});
         try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new HttpError(400, 'JSON invalide.')); }
       });
@@ -188,6 +205,9 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     const s = await sessionUser(req);
     if (!s) throw new HttpError(401, 'Session expirée : reconnectez-vous.');
     if (s.user.mustChangePassword && !allowPasswordChange) throw new HttpError(403, 'Changez d\'abord votre mot de passe provisoire.');
+    if (needs2fa(s.user) && !String(req.url || '').startsWith('/api/auth/')) {
+      throw Object.assign(new HttpError(403, 'Activez d\'abord la double authentification (obligatoire pour votre compte).'), { extra: { need2faSetup: true } });
+    }
     // Anti-CSRF : les écritures doivent venir de l'application (en-tête ajouté par fetch).
     if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'kolapass') throw new HttpError(403, 'Requête refusée.');
     return s;
@@ -266,11 +286,12 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Adresse e-mail invalide.');
       const problem = passwordProblem(body.password, phone);
       if (problem) throw new HttpError(400, problem);
+      if (body.acceptPrivacy !== true) throw new HttpError(400, 'Lisez et acceptez la politique de confidentialité pour créer votre compte.');
       a.n++; ipSignups.set(ip, a);
       const passwordHash = await hashPassword(body.password);
       const created = await store.write(d => {
         if (d.users.some(x => x.login === phone || normalizePhone(x.login) === phone)) throw new HttpError(409, 'Un compte existe déjà avec ce numéro : connectez-vous.');
-        const u = { id: newId('cli'), name, login: phone, phone: `+${phone}`, email: email || undefined, role: CLIENT, passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: new Date().toISOString() };
+        const u = { id: newId('cli'), name, login: phone, phone: `+${phone}`, email: email || undefined, role: CLIENT, passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: new Date().toISOString(), consentAt: new Date().toISOString(), privacyVersion: PRIVACY_VERSION };
         d.users.push(u);
         return u;
       });
@@ -290,9 +311,15 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const num = pickAny('ordernumber', 'order_number');
       let o = (store.read().orders || []).find(x => (ref && x.reference === ref) || (num && x.providerOrderNumber === num));
       if (o && payment.name === 'flexpay' && o.provider === 'flexpay') {
-        // Numéro FlexPay inconnu (réponse initiale perdue) : on l'adopte ; check() exigera que la référence corresponde.
+        // Numéro FlexPay inconnu (réponse initiale perdue) : adopté SEULEMENT si FlexPay confirme que ce numéro
+        // correspond bien à la référence de cette commande (un tiers ne peut pas « coller » un faux numéro).
         if (!o.providerOrderNumber && num && ref === o.reference) {
-          o = await store.write(d => { const x = d.orders.find(y => y.id === o.id); if (x && !x.providerOrderNumber) x.providerOrderNumber = num.slice(0, 80); return x; });
+          const candidate = num.slice(0, 80);
+          let verdict = 'pending';
+          try { verdict = await payment.check({ ...o, providerOrderNumber: candidate }); } catch { /* passerelle injoignable */ }
+          if (verdict !== 'pending') {
+            o = await store.write(d => { const x = d.orders.find(y => y.id === o.id); if (x && !x.providerOrderNumber) x.providerOrderNumber = candidate; return x; });
+          }
         }
         refreshOrder(o.id, { force: true }).catch(() => {});
       }
@@ -361,6 +388,23 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       }
     }
 
+    // ----- Vie privée : chaque utilisateur peut télécharger ses données ; un client peut supprimer son compte -----
+    if (p === '/api/me/donnees' && m === 'GET') {
+      const { user } = await requireUser(req);
+      const data = exportPersonalData(store.read(), user);
+      await store.write(d => { audit(d, user, 'Export de ses données personnelles', user.login); });
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="mes-donnees-ticketndebiso.json"', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+      return res.end(JSON.stringify(data, null, 2));
+    }
+    if (p === '/api/me/supprimer' && m === 'POST') {
+      const { user } = await requireUser(req);
+      if (user.role !== CLIENT) throw new HttpError(403, 'Seuls les comptes clients se suppriment eux-mêmes ; pour le personnel, voyez l\'administrateur.');
+      const body = await readBody(req);
+      if (!(await verifyPassword(body.password, user.passwordHash))) throw new HttpError(401, 'Mot de passe incorrect.');
+      await store.write(d => { anonymizeClient(d, d.users.find(x => x.id === user.id)); });
+      return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
+    }
+
     if (p === '/api/public/status' && m === 'GET') {
       const db = store.read();
       return send(res, 200, { initialized: db.users.length > 0, organizationName: db.settings.organizationName || '', brand: brandOf(db.settings) });
@@ -386,7 +430,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         return u;
       });
       const cookie = await createSession(res, admin.id);
-      return send(res, 201, { user: publicUser(admin) }, { 'Set-Cookie': cookie });
+      return send(res, 201, { user: selfView(admin) }, { 'Set-Cookie': cookie });
     }
 
     if (p === '/api/auth/login' && m === 'POST') {
@@ -402,48 +446,59 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const asPhone = normalizePhone(login);
       // Saisie au format téléphone : compte client correspondant d'abord.
       const u = (asPhone ? users.find(x => x.login === asPhone) : undefined) || users.find(x => x.login === login);
-      if (!u || !u.active) { await burnTime(body.password); throw new HttpError(401, 'Identifiant ou mot de passe incorrect.'); }
-      if (u.lockedUntil && Date.now() < u.lockedUntil) {
-        const min = Math.ceil((u.lockedUntil - Date.now()) / 60000);
-        throw new HttpError(423, `Compte bloqué après ${MAX_FAILED_ATTEMPTS} essais : réessayez dans ${min} min ou demandez à l'administrateur.`);
-      }
-      if (!(await verifyPassword(body.password, u.passwordHash))) {
-        const left = await store.write(d => {
-          const x = d.users.find(y => y.id === u.id);
-          x.failedAttempts = (x.failedAttempts || 0) + 1;
-          if (x.failedAttempts >= MAX_FAILED_ATTEMPTS) {
-            x.lockedUntil = Date.now() + LOCK_MINUTES * 60_000;
-            x.failedAttempts = 0;
-            audit(d, x, 'Compte bloqué', `${MAX_FAILED_ATTEMPTS} mots de passe erronés (${ip})`);
-            return 0;
-          }
-          return MAX_FAILED_ATTEMPTS - x.failedAttempts;
-        });
-        throw new HttpError(left === 0 ? 423 : 401, left === 0
-          ? `Compte bloqué ${LOCK_MINUTES} minutes après ${MAX_FAILED_ATTEMPTS} essais.`
-          : `Identifiant ou mot de passe incorrect. Il reste ${left} essai(s).`);
-      }
+      // Verrouillage par (compte, adresse) : un inconnu ne peut pas bloquer le vrai titulaire depuis une autre
+      // connexion ; et les messages sont identiques que le compte existe ou non (pas d'énumération).
+      const failKey = `${(u ? u.login : (asPhone || login)).slice(0, 80)}|${ip}`;
+      const f = loginFails.get(failKey);
+      const lockedMsg = () => new HttpError(423, `Trop d'essais : réessayez dans ${LOCK_MINUTES} minutes ou demandez à l'administrateur.`);
+      if ((f && f.until > Date.now()) || (u && u.lockedUntil && Date.now() < u.lockedUntil)) throw lockedMsg();
+      const fail = async () => {
+        const g = loginFails.get(failKey) || { n: 0, until: 0, t: 0 };
+        g.t = Date.now();
+        if (g.until && g.until <= Date.now()) g.until = 0; // blocage précédent terminé
+        g.n++;
+        if (g.n >= MAX_FAILED_ATTEMPTS) { g.until = Date.now() + LOCK_MINUTES * 60_000; g.n = 0; }
+        loginFails.set(failKey, g);
+        if (loginFails.size > 50_000) loginFails.clear();
+        if (u) {
+          // Garde-fou global : beaucoup d'échecs depuis des adresses différentes bloquent aussi le compte.
+          await store.write(d => {
+            const x = d.users.find(y => y.id === u.id);
+            x.failedAttempts = (x.failedAttempts || 0) + 1;
+            if (x.failedAttempts >= ACCOUNT_LOCK_THRESHOLD) {
+              x.lockedUntil = Date.now() + LOCK_MINUTES * 60_000;
+              x.failedAttempts = 0;
+              audit(d, x, 'Compte bloqué', `${ACCOUNT_LOCK_THRESHOLD} essais erronés (dernier : ${ip})`);
+            }
+          });
+          if (g.until > Date.now() && g.n === 0) await store.write(d => { audit(d, d.users.find(y => y.id === u.id), 'Connexion bloquée', `${MAX_FAILED_ATTEMPTS} essais erronés depuis ${ip}`); });
+        }
+        return g.until > Date.now() ? lockedMsg() : new HttpError(401, 'Identifiant ou mot de passe incorrect.');
+      };
+      if (!u || !u.active) { await burnTime(body.password); throw await fail(); }
+      if (!(await verifyPassword(body.password, u.passwordHash))) throw await fail();
       // Double authentification : mot de passe correct, il faut encore le code à 6 chiffres.
       if (u.totpEnabled) {
         if (!body.otp) throw Object.assign(new HttpError(401, 'Code de double authentification requis (application d\'authentification).'), { extra: { needOtp: true } });
         const counter = verifyTotp(u.totpSecret, body.otp);
         if (counter === null || counter <= (u.totpLastCounter || 0)) {
-          await store.write(d => {
-            const x = d.users.find(y => y.id === u.id);
-            x.failedAttempts = (x.failedAttempts || 0) + 1;
-            if (x.failedAttempts >= MAX_FAILED_ATTEMPTS) { x.lockedUntil = Date.now() + LOCK_MINUTES * 60_000; x.failedAttempts = 0; audit(d, x, 'Compte bloqué', `codes de double authentification erronés (${ip})`); }
-          });
+          const err = await fail();
+          if (err.status === 423) throw err;
           throw Object.assign(new HttpError(401, 'Code de double authentification incorrect ou déjà utilisé.'), { extra: { needOtp: true } });
         }
         await store.write(d => { d.users.find(y => y.id === u.id).totpLastCounter = counter; });
       }
       ipAttempts.delete(ip);
+      loginFails.delete(failKey);
+      // Ancien hachage (moins d'itérations) : recalculé maintenant que le mot de passe est connu.
+      const rehash = needsRehash(u.passwordHash) ? await hashPassword(body.password) : null;
       await store.write(d => {
         const x = d.users.find(y => y.id === u.id);
         Object.assign(x, { failedAttempts: 0, lockedUntil: undefined, lastLoginAt: new Date().toISOString() });
+        if (rehash) x.passwordHash = rehash;
       });
       const cookie = await createSession(res, u.id);
-      return send(res, 200, { user: publicUser(store.read().users.find(x => x.id === u.id)) }, { 'Set-Cookie': cookie });
+      return send(res, 200, { user: selfView(store.read().users.find(x => x.id === u.id)) }, { 'Set-Cookie': cookie });
     }
 
     if (p === '/api/auth/logout' && m === 'POST') {
@@ -455,7 +510,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (p === '/api/auth/me' && m === 'GET') {
       const s = await sessionUser(req);
       if (!s) throw new HttpError(401, 'Non connecté.');
-      return send(res, 200, { user: publicUser(s.user) });
+      return send(res, 200, { user: selfView(s.user) });
     }
 
     if (p === '/api/auth/password' && m === 'POST') {
@@ -472,7 +527,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         d.sessions = d.sessions.filter(t => t.userId !== x.id || t.tokenHash === s.tokenHash); // déconnecte les autres postes
         audit(d, x, 'Mot de passe changé', x.login);
       });
-      return send(res, 200, { user: publicUser(store.read().users.find(x => x.id === s.user.id)) });
+      return send(res, 200, { user: selfView(store.read().users.find(x => x.id === s.user.id)) });
     }
 
     // ----- Double authentification (administrateurs et organisateurs) -----
@@ -480,7 +535,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const { user } = await requireUser(req);
       if (!['admin', 'organizer'].includes(user.role)) throw new HttpError(403, 'Double authentification réservée aux administrateurs et organisateurs.');
       const secret = newTotpSecret();
-      await store.write(d => { d.users.find(x => x.id === user.id).totpPending = secret; });
+      await store.write(d => { d.users.find(x => x.id === user.id).totpPending = sealSecret(secret); });
       const issuer = store.read().settings.brandName || 'Ticket Nde Biso';
       return send(res, 200, { secret, uri: otpauthUri(secret, user.login, issuer) });
     }
@@ -495,20 +550,22 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         audit(d, x, 'Double authentification activée', x.login);
         return x;
       });
-      return send(res, 200, { user: publicUser(u) });
+      return send(res, 200, { user: selfView(u) });
     }
     if (p === '/api/auth/2fa/disable' && m === 'POST') {
       const { user } = await requireUser(req);
       const body = await readBody(req);
+      if (needs2fa({ ...user, totpEnabled: false })) throw new HttpError(409, 'La double authentification est obligatoire pour ce compte : elle ne peut pas être désactivée.');
       if (!(await verifyPassword(body.password, user.passwordHash))) throw new HttpError(401, 'Mot de passe incorrect.');
-      if (verifyTotp(user.totpSecret, body.code) === null) throw new HttpError(400, 'Code de double authentification incorrect.');
+      const dc = verifyTotp(user.totpSecret, body.code);
+      if (dc === null || dc <= (user.totpLastCounter || 0)) throw new HttpError(400, 'Code de double authentification incorrect ou déjà utilisé.');
       const u = await store.write(d => {
         const x = d.users.find(y => y.id === user.id);
         Object.assign(x, { totpSecret: undefined, totpPending: undefined, totpEnabled: false });
         audit(d, x, 'Double authentification désactivée', x.login);
         return x;
       });
-      return send(res, 200, { user: publicUser(u) });
+      return send(res, 200, { user: selfView(u) });
     }
 
     // ----- Données (toutes protégées) -----
@@ -577,7 +634,14 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
           x.active = !!body.active;
           if (!x.active) d.sessions = d.sessions.filter(s => s.userId !== x.id);
         }
-        if (body.unlock) { x.lockedUntil = undefined; x.failedAttempts = 0; }
+        if (body.unlock) {
+          x.lockedUntil = undefined; x.failedAttempts = 0;
+          for (const k of loginFails.keys()) if (k.startsWith(`${x.login}|`)) loginFails.delete(k);
+        }
+        if (body.anonymize) { // demande d'effacement reçue par l'assistance (client qui ne peut plus se connecter)
+          anonymizeClient(d, x, `demande traitée par ${user.login}`);
+          return x;
+        }
         if (body.resetTotp) { Object.assign(x, { totpSecret: undefined, totpPending: undefined, totpEnabled: false }); d.sessions = d.sessions.filter(s => s.userId !== x.id); }
         if (tempHash) {
           x.passwordHash = tempHash; x.mustChangePassword = true; x.lockedUntil = undefined; x.failedAttempts = 0;
@@ -626,8 +690,23 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       await requireAdmin();
       const { sessions, ...data } = store.read();
       const day = new Date().toISOString().slice(0, 10);
+      if (hasDataKey()) { // copie chiffrée : illisible sans TNB_DATA_KEY
+        const enc = encryptBuffer(zlib.gzipSync(JSON.stringify(data)));
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': enc.length, 'Content-Disposition': `attachment; filename="ticketndebiso-sauvegarde-${day}.json.gz.enc"`, 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+        return res.end(enc);
+      }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="ticketndebiso-sauvegarde-${day}.json"`, 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
       return res.end(JSON.stringify(data));
+    }
+    if (p === '/api/restore/file' && m === 'POST') { // fichier brut : .json, .json.gz ou .json.gz.enc (chiffré)
+      const user = await requireAdmin();
+      if (!backups) throw new HttpError(503, 'Module de sauvegarde non configuré sur ce serveur.');
+      const buf = await readBody(req, 300 * 1024 * 1024, true);
+      try {
+        const data = await backups.decodeUpload(buf);
+        await backups.restoreData(data, user.login, 'import d\'un fichier');
+      } catch (e) { throw asHttp(e); }
+      return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
     }
     if (p === '/api/restore' && m === 'POST') {
       const user = await requireAdmin();
@@ -661,7 +740,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
           }
           if (!match[2] && m === 'GET') {
             const f = backups.fileOf(name);
-            res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': fs.statSync(f).size, 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+            res.writeHead(200, { 'Content-Type': name.endsWith('.enc') ? 'application/octet-stream' : 'application/gzip', 'Content-Length': fs.statSync(f).size, 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
             return fs.createReadStream(f).on('error', () => res.destroy()).pipe(res);
           }
           if (!match[2] && m === 'DELETE') {
@@ -729,10 +808,15 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
 
 /** L'agent de contrôle ne reçoit ni téléphone ni montants, même dans la réponse d'un scan. */
 function redactForAgent(result) {
-  const strip = p => (p && typeof p === 'object' && p.passCode
-    ? { ...p, holderPhone: '', pricePaidUSD: 0, platformFeeUSD: 0, netOrganizerUSD: 0, transactionReference: undefined }
-    : p);
-  if (result && result.pass) return { ...result, pass: strip(result.pass) };
+  // Liste blanche : un agent ne reçoit jamais la signature d'un billet (sinon il pourrait en fabriquer le QR).
+  const strip = p => (p && typeof p === 'object' && p.passCode ? agentPassView(p) : p);
+  if (Array.isArray(result)) return result.map(r => redactForAgent(r));
+  if (result && typeof result === 'object') {
+    const out = { ...result };
+    if (out.pass) out.pass = strip(out.pass);
+    if (Array.isArray(out.results)) out.results = out.results.map(r => redactForAgent(r));
+    return out;
+  }
   return result;
 }
 

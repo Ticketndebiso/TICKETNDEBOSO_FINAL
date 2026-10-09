@@ -69,6 +69,16 @@ attendre_sante() {
 # ---------------------------------------------------------------------------------------------
 # MISE À JOUR
 # ---------------------------------------------------------------------------------------------
+# Clé de chiffrement des données (v2.2) : ajoutée à la configuration si elle manque. Jamais remplacée.
+ajouter_cle() {
+  [ -f "$ENV_FILE" ] || return 0
+  if ! grep -q '^TNB_DATA_KEY=..' "$ENV_FILE"; then
+    printf '\n# Clé de chiffrement des données (billets, 2FA, sauvegardes) — À RECOPIER EN LIEU SÛR, À PART.\n# Sans elle, les sauvegardes chiffrées sont irrécupérables. Ne la changez jamais.\nTNB_DATA_KEY=%s\n' "$(openssl rand -hex 32)" >> "$ENV_FILE"
+    ok "Clé de chiffrement TNB_DATA_KEY ajoutée à $ENV_FILE — recopiez-la en lieu sûr : $(grep '^TNB_DATA_KEY=' "$ENV_FILE" | cut -d= -f2-)"
+  fi
+  grep -q '^REQUIRE_2FA=' "$ENV_FILE" || echo 'REQUIRE_2FA=true' >> "$ENV_FILE"
+}
+
 if [ "${1:-}" = "--mise-a-jour" ]; then
   [ -d "$APP_DIR" ] || stop "Ticket Nde Biso n'est pas installé ici ($APP_DIR)."
   bleu "Sauvegarde de sécurité avant mise à jour"
@@ -82,6 +92,7 @@ if [ "${1:-}" = "--mise-a-jour" ]; then
   rm -rf "$APP_DIR"
   cp -a "$NOUVELLE_VERSION_DIR" "$APP_DIR"
   chown -R root:tnb "$APP_DIR"; chmod -R o-rwx "$APP_DIR"
+  ajouter_cle
   systemctl start ticketndebiso
   if attendre_sante; then
     ok "Mise à jour terminée : $(cat "$APP_DIR/package.json" | grep -o '"version": *"[^"]*"' | head -1)"
@@ -208,6 +219,7 @@ urlencode() { local LC_ALL=C s="$1" o="" c i; for ((i = 0; i < ${#s}; i++)); do 
 if [ -f "$ENV_FILE" ]; then
   avert "$ENV_FILE existe déjà : conservé tel quel (supprimez-le pour le régénérer)."
   SETUP_CODE="$(grep '^SETUP_CODE=' "$ENV_FILE" | cut -d= -f2-)"
+  ajouter_cle
 else
   cat > "$ENV_FILE" <<EOF
 # Généré par installer-sans-docker.sh le $(date '+%d/%m/%Y %H:%M') — modifiable, puis : sudo systemctl restart ticketndebiso
@@ -234,6 +246,7 @@ FLEXPAY_API_URL=
 FLEXPAY_CHECK_URL=
 FLEXPAY_CARD_URL=
 EOF
+  ajouter_cle
   chown root:tnb "$ENV_FILE"; chmod 640 "$ENV_FILE"
   ok "Configuration écrite : $ENV_FILE (lisible seulement par root et le service)"
 fi
@@ -287,6 +300,10 @@ cat <<EOF
    Site public ........ https://$DOMAINE
    Espace personnel ... https://$DOMAINE/pro
    Code d'installation  $SETUP_CODE   (à saisir UNE fois pour créer l'administrateur)
+
+   ⚠ CLÉ DE CHIFFREMENT — recopiez-la MAINTENANT dans votre coffre-fort de mots de passe :
+     $(grep '^TNB_DATA_KEY=' "$ENV_FILE" | cut -d= -f2-)
+     Sans elle, vos sauvegardes sont illisibles (même pour vous).
 
    Base MySQL ......... $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME
    Configuration ...... $ENV_FILE

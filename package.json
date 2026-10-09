@@ -11,6 +11,7 @@
     "test:android": "node server/tests/android.test.mjs",
     "test:online": "node server/tests/online.test.mjs",
     "test:backup": "node server/tests/backup.test.mjs",
+    "test:privacy": "node server/tests/privacy.test.mjs",
     "lint": "tsc --noEmit",
     "clean": "rm -rf dist"
   },

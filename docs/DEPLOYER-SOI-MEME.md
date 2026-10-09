@@ -259,6 +259,7 @@ nano .env.production
 ```
 
 Remplissez :
+- **Toutes les routes** : `TNB_DATA_KEY` = résultat de `openssl rand -hex 32` (**recopiez-la dans votre coffre-fort, à part du serveur** : sans elle les sauvegardes chiffrées sont irrécupérables ; ne la changez jamais) et `REQUIRE_2FA=true`. L'installateur automatique la génère pour vous et l'affiche à la fin.
 - **Route A** : `DOMAINE`, `EMAIL`, `SETUP_CODE` (12 caractères minimum), `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, et les champs FlexPay. **Laissez `MYSQL_URL` vide.**
 - **Route B** : `DOMAINE`, `EMAIL`, `SETUP_CODE`, **`MYSQL_URL`** (et si besoin `MYSQL_SSL` et `MYSQL_SSL_CA`), et les champs FlexPay.
 
@@ -342,7 +343,7 @@ sudo chown -R root:tnb /opt/ticketndebiso/app && sudo chmod -R o-rwx /opt/ticket
 
 # 5. Configuration
 sudo install -m 640 -o root -g tnb /opt/ticketndebiso/app/deploy/sans-docker/ticketndebiso.env.example /etc/ticketndebiso/ticketndebiso.env
-sudo nano /etc/ticketndebiso/ticketndebiso.env   # SETUP_CODE, PUBLIC_URL, MYSQL_URL, FlexPay
+sudo nano /etc/ticketndebiso/ticketndebiso.env   # SETUP_CODE, TNB_DATA_KEY (openssl rand -hex 32), PUBLIC_URL, MYSQL_URL, FlexPay
 
 # 6. Service
 sudo cp /opt/ticketndebiso/app/deploy/sans-docker/ticketndebiso.service /etc/systemd/system/
@@ -426,10 +427,10 @@ Il se trouve dans **Administration → Sauvegardes** (administrateur uniquement)
 | **Automatique** | Fréquence au choix (1 h à 1 semaine, 24 h par défaut) ; nombre conservé au choix (30 par défaut, les plus anciennes sont effacées). |
 | **Manuelle** | Bouton **Sauvegarder maintenant**, avec un commentaire (« avant le concert du 20/12 »…). |
 | **Contenu** | Toute la base : événements, billets, scans, comptes, commandes, reversements, réglages, clé de signature des QR codes. Les sessions de connexion sont exclues. |
-| **Format** | `tnb-AAAAMMJJ-HHMMSS-<type>.json.gz`, du JSON compressé lisible par n'importe quel outil. Chaque fichier a une **empreinte SHA-256** vérifiée avant toute restauration. |
+| **Format** | `tnb-AAAAMMJJ-HHMMSS-<type>.json.gz.enc` : JSON compressé puis **chiffré (AES-256-GCM) avec `TNB_DATA_KEY`** — illisible sans la clé (sans clé configurée : `.json.gz` en clair). Chaque fichier a une **empreinte SHA-256** vérifiée avant toute restauration. |
 | **Télécharger** | Pour garder une copie sur votre ordinateur, une clé USB ou un cloud. |
 | **Restaurer** | Confirmation en tapant `RESTAURER`. Une **sauvegarde de sécurité** de l'état actuel est faite d'abord, ce qui permet de revenir en arrière. Tout le monde est déconnecté. |
-| **Importer** | Un fichier `.json.gz` ou `.json` venant d'un autre serveur, d'une ancienne version ou de la phase de test. |
+| **Importer** | Un fichier `.json.gz.enc` (même `TNB_DATA_KEY` obligatoire), `.json.gz` ou `.json` venant d'un autre serveur, d'une ancienne version ou de la phase de test. |
 | **Emplacement** | Route A/B : `deploy/data/sauvegardes/`. Route C : `/var/lib/ticketndebiso/sauvegardes/`. |
 | **Copie miroir** | `BACKUP_MIRROR_DIR=/chemin` : chaque sauvegarde est aussi copiée sur un second disque ou un partage réseau. |
 

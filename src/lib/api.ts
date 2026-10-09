@@ -13,6 +13,10 @@ export interface ServerUser {
   role: UserRole | 'client';
   active: boolean;
   mustChangePassword: boolean;
+  /** Double authentification exigée par l'administrateur mais pas encore activée : écran d'activation. */
+  mustSetup2fa?: boolean;
+  /** Compte client anonymisé (droit à l'effacement). */
+  deletedAt?: string;
   lockedUntil?: number;
   lastLoginAt?: string;
   createdAt: string;
@@ -37,6 +41,10 @@ export interface ServerSettings extends Partial<Brand> {
   rates: { USD: number; CDF: number; XOF: number; EUR: number };
   ratesUpdatedAt?: string | null;
   backup?: { enabled?: boolean; intervalHours?: number; keep?: number };
+  /** Double authentification obligatoire (administrateurs et organisateurs). */
+  require2fa?: boolean;
+  /** Durée de conservation des données personnelles après l'événement, en mois (0 = sans limite). */
+  retentionMonths?: number;
 }
 
 export interface AuditEntry { id: string; at: string; userName: string; action: string; details: string }

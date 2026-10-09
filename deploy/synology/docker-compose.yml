@@ -67,6 +67,7 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
+        umask 077   # fichiers lisibles par le seul administrateur (ils contiennent les données des clients)
         while true; do
           h=$$(date +%-H); m=$$(date +%-M); s=$$(( ((27 - h) % 24) * 3600 - m * 60 ))
           [ "$$s" -le 0 ] && s=$$((s + 86400))

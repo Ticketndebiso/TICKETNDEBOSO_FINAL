@@ -10,7 +10,7 @@ function ok(cond, msg, extra) {
 
 function client() {
   let cookie = '';
-  return async (method, url, body, { csrf = true } = {}) => {
+  const call = async (method, url, body, { csrf = true } = {}) => {
     const res = await fetch(BASE + url, {
       method,
       headers: {
@@ -26,6 +26,8 @@ function client() {
     try { json = await res.json(); } catch { /* vide */ }
     return { status: res.status, json, headers: res.headers };
   };
+  call.cookie = () => cookie;
+  return call;
 }
 
 const admin = client();
@@ -197,8 +199,16 @@ ok(r.status === 200, 'connexion après déblocage');
 const adminId = (await admin('GET', '/api/state')).json.users.find(u => u.login === 'chef').id;
 r = await admin('PATCH', `/api/users/${adminId}`, { active: false });
 ok(r.status === 409, 'dernier administrateur : désactivation refusée');
-r = await admin('GET', '/api/backup');
-ok(r.status === 200 && r.json.schema === 1 && !('sessions' in r.json), 'sauvegarde téléchargeable (sans sessions)');
+{
+  const raw = await fetch(`${BASE}/api/backup`, { headers: { 'X-Requested-With': 'kolapass', Cookie: admin.cookie() } });
+  const buf = Buffer.from(await raw.arrayBuffer());
+  if (raw.headers.get('content-type') === 'application/octet-stream') {
+    ok(raw.status === 200 && buf.subarray(0, 8).toString() === 'TNBENC1\n' && !buf.includes('passwordHash'), 'sauvegarde téléchargeable, chiffrée (TNB_DATA_KEY)');
+  } else {
+    const j = JSON.parse(buf.toString('utf8'));
+    ok(raw.status === 200 && j.schema === 1 && !('sessions' in j), 'sauvegarde téléchargeable (sans sessions)');
+  }
+}
 r = await orga('GET', '/api/backup');
 ok(r.status === 403, 'sauvegarde réservée à l\'administrateur');
 

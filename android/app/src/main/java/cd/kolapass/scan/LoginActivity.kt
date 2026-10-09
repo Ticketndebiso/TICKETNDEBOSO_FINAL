@@ -92,10 +92,15 @@ class LoginActivity : AppCompatActivity() {
         if (id.isBlank() || pwd.isBlank()) return showError("Identifiant et mot de passe obligatoires.")
         if (mustChange) return changePassword(pwd)
 
+        // HTTP (non chiffré) refusé sur Internet : mots de passe et données des billets circuleraient en clair.
+        // Il reste permis pour un serveur du réseau local du site (ex. http://192.168.1.20:3000).
         if (url.startsWith("http://", true) && !isLocal(url)) {
+            return showError("Adresse non sécurisée refusée : utilisez https:// (ex. https://billets.mondomaine.cd). Le http:// n'est accepté que pour un serveur du réseau local (192.168.x.x, 10.x.x.x).")
+        }
+        if (url.startsWith("http://", true)) {
             AlertDialog.Builder(this)
                 .setTitle("Connexion non chiffrée")
-                .setMessage("L'adresse commence par http:// : le mot de passe circulera en clair. À n'utiliser que sur le réseau local du site. Continuer ?")
+                .setMessage("Serveur du réseau local en http:// : le mot de passe circule en clair sur le Wi-Fi. À n'utiliser que sur un réseau de confiance. Continuer ?")
                 .setPositiveButton("Continuer") { _, _ -> doLogin(url, id, pwd) }
                 .setNegativeButton("Annuler", null)
                 .show()
@@ -104,8 +109,10 @@ class LoginActivity : AppCompatActivity() {
 
     private fun isLocal(url: String): Boolean {
         val host = Regex("^https?://([^/:]+)", RegexOption.IGNORE_CASE).find(url)?.groupValues?.get(1) ?: return false
-        return host == "localhost" || host.endsWith(".local") || host.startsWith("10.") ||
-            host.startsWith("192.168.") || Regex("^172\\.(1[6-9]|2\\d|3[01])\\.").containsMatchIn(host)
+        if (host.equals("localhost", true) || host == "127.0.0.1" || host.endsWith(".local", true)) return true
+        val ip = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.\\d{1,3}\\.\\d{1,3}$").find(host) ?: return false
+        val a = ip.groupValues[1].toInt(); val b = ip.groupValues[2].toInt()
+        return a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31)
     }
 
     private fun doLogin(url: String, id: String, pwd: String) {

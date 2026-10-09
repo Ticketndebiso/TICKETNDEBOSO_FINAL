@@ -14,6 +14,10 @@
 //   PAYMENT_PROVIDER    simulation (défaut) | flexpay | off — voir server/payments.mjs et docs/PRODUCTION.md
 //   PUBLIC_URL          adresse publique https du site (obligatoire avec FlexPay)
 //   BACKUP_DIR          dossier des sauvegardes (défaut DATA_DIR/sauvegardes) — fréquence et durée : Administration → Sauvegardes
+//   TNB_DATA_KEY        clé de chiffrement des données (64 caractères : openssl rand -hex 32) — chiffre la clé de
+//                       signature des billets, les secrets 2FA et les sauvegardes. À GARDER EN LIEU SÛR, à part :
+//                       sans elle, les sauvegardes chiffrées sont irrécupérables. Obligatoire avec APP_ENV=production.
+//   REQUIRE_2FA=true    double authentification obligatoire pour les administrateurs et organisateurs
 //   BACKUP_MIRROR_DIR   second dossier (autre disque, partage réseau) où chaque sauvegarde est aussi copiée
 //
 // Commande de secours : node server/index.mjs --reset-2fa <identifiant>
@@ -25,6 +29,7 @@ import { createApp, randomSetupCode } from './app.mjs';
 import { createPaymentProvider } from './payments.mjs';
 import { createFileStore } from './store.mjs';
 import { createBackupManager } from './backups.mjs';
+import { hasDataKey, openSecret, sealDatabaseSecrets } from './auth.mjs';
 
 const env = process.env;
 const PROD = env.NODE_ENV === 'production' || process.argv.includes('--production');
@@ -48,6 +53,7 @@ if (STRICT) {
   if (!['flexpay', 'off'].includes(env.PAYMENT_PROVIDER)) problems.push('PAYMENT_PROVIDER doit valoir « flexpay » (paiement réel) ou « off » : la simulation est interdite en exploitation.');
   if (env.PAYMENT_PROVIDER === 'flexpay' && env.FLEXPAY_ENV !== 'live') problems.push('FLEXPAY_ENV=live est obligatoire en exploitation (sandbox = argent fictif).');
   if (!env.MYSQL_URL) problems.push('MYSQL_URL est obligatoire en exploitation (base MySQL).');
+  if (!env.TNB_DATA_KEY || env.TNB_DATA_KEY.length < 32 || /CHANGEZ|REMPLAC/i.test(env.TNB_DATA_KEY)) problems.push('TNB_DATA_KEY : clé de chiffrement d\'au moins 32 caractères obligatoire (générez-la avec : openssl rand -hex 32, et gardez-en une copie à part).');
   if (problems.length) {
     console.error('Démarrage refusé (APP_ENV=production) :\n - ' + problems.join('\n - '));
     process.exit(1);
@@ -78,6 +84,21 @@ if (env.MYSQL_URL) {
   }
 } else {
   store = createFileStore(DATA_DIR);
+}
+
+// ----- Chiffrement des secrets (TNB_DATA_KEY) -----
+try {
+  openSecret(store.read().secret);
+  for (const u of store.read().users) { openSecret(u.totpSecret); openSecret(u.totpPending); }
+} catch (e) {
+  console.error(`Démarrage refusé : ${e.message}\nRemettez la TNB_DATA_KEY d'origine dans la configuration du serveur.`);
+  process.exit(1);
+}
+if (hasDataKey()) {
+  const sealed = await store.write(d => sealDatabaseSecrets(d));
+  if (sealed) { await store.flush?.(); console.log(`Chiffrement : ${sealed} secret(s) protégé(s) par TNB_DATA_KEY.`); }
+} else {
+  console.warn('⚠ TNB_DATA_KEY absente : clé de signature des billets et sauvegardes NON chiffrées (acceptable seulement en essai).');
 }
 
 // ----- Commande de secours : désactiver la double authentification d'un compte -----
@@ -120,6 +141,7 @@ const handler = createApp({
   store,
   payment,
   backups,
+  require2fa: env.REQUIRE_2FA === 'true',
   setupCode,
   distDir: PROD ? path.resolve(env.DIST_DIR || 'dist') : null,
   secureCookies: env.COOKIE_SECURE === 'true',

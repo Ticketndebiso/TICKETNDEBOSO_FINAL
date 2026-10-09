@@ -270,6 +270,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
       <footer className="border-t-2 border-sky-100 bg-white px-4 py-4 text-center text-[11px] text-slate-500">
         {brand.footerText && <span className="block pb-1 font-semibold text-slate-600">{brand.footerText}</span>}
         {orgName}{brand.organizationName ? ` · ${brand.organizationName}` : ''}{catalog?.phone ? ` · Assistance : ${catalog.phone}` : ''} · Paiement sécurisé{catalog?.payment.provider === 'flexpay' ? ' par FlexPay' : ''} · Billets à QR code signé
+         · <a className="font-bold underline" href="/confidentialite">Confidentialité</a>
         {!user && <> · <a className="font-bold underline" href="/pro">Espace professionnel</a></>}
       </footer>
 
@@ -350,6 +351,7 @@ const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; onClose
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
   const [otp, setOtp] = useState('');
   const [needOtp, setNeedOtp] = useState(false);
 
@@ -390,7 +392,8 @@ const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; onClose
         <form className="space-y-3" onSubmit={e => {
           e.preventDefault();
           if (password !== confirm) { setError('Les deux mots de passe ne correspondent pas.'); return; }
-          run(async () => (await api<{ user: ServerUser }>('POST', '/api/public/register', { name, phone, email, password })).user);
+          if (!acceptPrivacy) { setError('Lisez et acceptez la politique de confidentialité pour créer votre compte.'); return; }
+          run(async () => (await api<{ user: ServerUser }>('POST', '/api/public/register', { name, phone, email, password, acceptPrivacy })).user);
         }}>
           <label className="block text-xs font-bold text-slate-700">Nom complet
             <input id="reg-name" required autoComplete="name" value={name} onChange={e => setName(e.target.value)} className={input} placeholder="Prénom et nom" />
@@ -408,6 +411,10 @@ const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; onClose
             <input id="reg-confirm" type="password" required autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} className={input} />
           </label>
           <p className="text-[11px] text-slate-500">Au moins 10 caractères, avec des lettres et des chiffres.</p>
+          <label className="flex items-start gap-2 text-xs text-slate-700">
+            <input id="reg-privacy" type="checkbox" required className="mt-0.5" checked={acceptPrivacy} onChange={e => setAcceptPrivacy(e.target.checked)} />
+            <span>J'ai lu et j'accepte la <a href="/confidentialite" target="_blank" rel="noreferrer" className="font-bold text-rose-800 underline">politique de confidentialité</a> (mes données servent uniquement à mes billets ; aucune revente).</span>
+          </label>
           <button disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-rose-700 bg-rose-700 py-3 text-sm font-bold text-white disabled:opacity-60"><UserPlus className="h-4 w-4" /> {busy ? 'Création…' : 'Créer mon compte'}</button>
         </form>
       )}
@@ -421,8 +428,10 @@ const AccountMenu: React.FC<{ user: ServerUser; onClose: () => void; onLogout: (
   const [next, setNext] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [delPwd, setDelPwd] = useState('');
   return (
-    <div className="absolute right-0 z-40 mt-2 w-72 space-y-3 rounded-2xl border-2 border-slate-300 bg-white p-4 text-xs shadow-xl">
+    <div className="absolute right-0 z-40 mt-2 w-72 max-h-[85vh] overflow-y-auto space-y-3 rounded-2xl border-2 border-slate-300 bg-white p-4 text-xs shadow-xl">
       <div>
         <p className="font-black text-slate-950">{user.name}</p>
         <p className="font-mono text-slate-500">{localPhone(user.phone)}{user.email ? ` · ${user.email}` : ''}</p>
@@ -438,6 +447,27 @@ const AccountMenu: React.FC<{ user: ServerUser; onClose: () => void; onLogout: (
         {msg && <p className={msg.ok ? 'font-bold text-emerald-700' : 'font-bold text-rose-700'}>{msg.text}</p>}
         <button disabled={busy} className="w-full rounded-lg border-2 border-slate-800 bg-slate-800 py-1.5 font-bold text-white disabled:opacity-50">Enregistrer</button>
       </form>
+      <div className="space-y-2 border-t border-slate-100 pt-3">
+        <p className="font-bold text-slate-800">Mes données personnelles</p>
+        <a href="/api/me/donnees" download className="block w-full rounded-lg border-2 border-slate-300 py-1.5 text-center font-bold text-slate-700 hover:border-slate-800">Télécharger mes données</a>
+        {!deleting ? (
+          <button type="button" onClick={() => { setDeleting(true); setMsg(null); }} className="w-full rounded-lg border-2 border-rose-300 py-1.5 font-bold text-rose-800 hover:bg-rose-50">Supprimer mon compte…</button>
+        ) : (
+          <form className="space-y-2 rounded-lg border-2 border-rose-300 bg-rose-50 p-2" onSubmit={async e => {
+            e.preventDefault(); setBusy(true); setMsg(null);
+            try { await api('POST', '/api/me/supprimer', { password: delPwd }); window.location.assign('/'); }
+            catch (err) { setMsg({ ok: false, text: err instanceof ApiError ? err.message : 'Erreur.' }); } finally { setBusy(false); }
+          }}>
+            <p className="text-rose-900">Votre nom, téléphone et e-mail seront effacés définitivement et vous ne pourrez plus vous connecter. Vos billets déjà achetés restent valables (sans votre nom) : enregistrez-les avant.</p>
+            <input type="password" aria-label="Mot de passe pour confirmer" placeholder="Mot de passe pour confirmer" required value={delPwd} onChange={e => setDelPwd(e.target.value)} className="w-full rounded-lg border-2 border-slate-300 px-2 py-1.5" />
+            <div className="flex gap-2">
+              <button type="button" onClick={() => { setDeleting(false); setDelPwd(''); }} className="flex-1 rounded-lg border-2 border-slate-300 bg-white py-1.5 font-bold text-slate-700">Annuler</button>
+              <button disabled={busy} className="flex-1 rounded-lg border-2 border-rose-700 bg-rose-700 py-1.5 font-bold text-white disabled:opacity-50">Supprimer</button>
+            </div>
+          </form>
+        )}
+        <a href="/confidentialite" target="_blank" rel="noreferrer" className="block text-center text-slate-500 underline">Politique de confidentialité</a>
+      </div>
       <div className="flex gap-2">
         <button type="button" onClick={onClose} className="flex-1 rounded-lg border-2 border-slate-300 py-1.5 font-bold text-slate-700">Fermer</button>
         <button type="button" onClick={onLogout} className="flex-1 rounded-lg border-2 border-rose-400 py-1.5 font-bold text-rose-800 hover:bg-rose-50">Déconnexion</button>

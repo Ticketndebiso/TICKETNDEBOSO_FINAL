@@ -12,7 +12,7 @@ export interface BackupItem {
 export interface BackupStatus {
   enabled: boolean; intervalHours: number; keep: number; dir: string; mirrorDir: string | null;
   count: number; totalBytes: number; freeBytes: number | null; lastAt: string | null; lastAutoAt: string | null;
-  nextAt: string | null; lastError: { at: string; message: string } | null; storage: string;
+  nextAt: string | null; lastError: { at: string; message: string } | null; storage: string; encrypted?: boolean;
 }
 
 const KIND: Record<BackupItem['kind'], { label: string; cls: string }> = {
@@ -30,16 +30,6 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('fr-FR'
 const every = (h: number) => (h === 1 ? 'toutes les heures' : h === 24 ? 'tous les jours' : h === 168 ? 'toutes les semaines' : h % 24 === 0 ? `tous les ${h / 24} jours` : `toutes les ${h} h`);
 
 /** Lit un fichier de sauvegarde (.json ou .json.gz) dans le navigateur. */
-async function readBackupFile(file: File): Promise<unknown> {
-  let text: string;
-  if (/\.gz$/i.test(file.name)) {
-    const DS = (window as unknown as { DecompressionStream?: new (f: string) => TransformStream<Uint8Array, Uint8Array> }).DecompressionStream;
-    if (!DS) throw new Error('Navigateur trop ancien pour lire un fichier .gz : décompressez-le d\'abord.');
-    text = await new Response(file.stream().pipeThrough(new DS('gzip'))).text();
-  } else text = await file.text();
-  return JSON.parse(text);
-}
-
 export const BackupPanel: React.FC<{ onNotify: (type: 'success' | 'error', message: string) => void }> = ({ onNotify }) => {
   const [items, setItems] = useState<BackupItem[] | null>(null);
   const [status, setStatus] = useState<BackupStatus | null>(null);
@@ -81,9 +71,13 @@ export const BackupPanel: React.FC<{ onNotify: (type: 'success' | 'error', messa
     window.location.assign('/pro');
   }, 'Sauvegarde restaurée : reconnectez-vous.');
   const importFile = (file: File) => act('import', async () => {
-    const data = await readBackupFile(file).catch(err => { throw new Error(err instanceof SyntaxError ? 'Fichier illisible (ce n\'est pas une sauvegarde Ticket Nde Biso).' : (err as Error).message); });
     if (!window.confirm(`Importer « ${file.name} » remplacera TOUTES les données actuelles (une sauvegarde de sécurité est faite avant). Continuer ?`)) return;
-    await api('POST', '/api/restore', data);
+    // Fichier envoyé tel quel : le serveur le déchiffre (.enc), le décompresse (.gz) et le vérifie.
+    let res: Response;
+    try {
+      res = await fetch('/api/restore/file', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'kolapass', 'Content-Type': 'application/octet-stream' }, body: file });
+    } catch { throw new Error('Serveur injoignable : vérifiez le réseau.'); }
+    if (!res.ok) { const j = await res.json().catch(() => null); throw new ApiError(res.status, j?.error || `Erreur ${res.status}`, j); }
     window.location.assign('/pro');
   }, undefined);
 
@@ -108,6 +102,7 @@ export const BackupPanel: React.FC<{ onNotify: (type: 'success' | 'error', messa
         <div>
           <h2 id="bk-title" className="flex items-center gap-2 text-sm font-black text-slate-900"><ShieldCheck className="h-4 w-4 text-sky-700" /> Sauvegardes</h2>
           <p className="mt-0.5 text-xs text-slate-600">Copie complète de la base ({status?.storage === 'MySQL' ? 'MySQL' : 'fichier de données'}) : événements, billets, scans, comptes, commandes, reversements et réglages.</p>
+          {status && <p className={`mt-1 text-xs font-bold ${status.encrypted ? 'text-emerald-800' : 'text-amber-800'}`}>{status.encrypted ? '🔒 Fichiers chiffrés (TNB_DATA_KEY) : illisibles sans la clé — gardez-en une copie à part.' : '⚠ Fichiers NON chiffrés : définissez TNB_DATA_KEY sur le serveur (docs/SECURITE-ET-VIE-PRIVEE.md).'}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <input aria-label="Commentaire de la sauvegarde" placeholder="Commentaire (facultatif)" maxLength={200} value={note} onChange={e => setNote(e.target.value)} className={`${input} w-48`} />
@@ -213,7 +208,7 @@ export const BackupPanel: React.FC<{ onNotify: (type: 'success' | 'error', messa
       <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 text-xs text-slate-600">
         <label className={`${btn} cursor-pointer border-rose-400 text-rose-800`}>
           <Upload className="h-3.5 w-3.5" /> {busy === 'import' ? 'Import…' : 'Importer un fichier de sauvegarde…'}
-          <input type="file" accept=".json,.gz,application/json,application/gzip" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ''; }} />
+          <input type="file" accept=".json,.gz,.enc,application/json,application/gzip" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ''; }} />
         </label>
         <span>Fichier .json.gz téléchargé ici, ou .json d'une version précédente (autre serveur, migration).</span>
       </div>

@@ -68,7 +68,7 @@ export const KolaPassApp: React.FC = () => {
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, []);
 
-  const ready = !!user && !user.mustChangePassword && user.role !== 'client';
+  const ready = !!user && !user.mustChangePassword && !user.mustSetup2fa && user.role !== 'client';
   useEffect(() => { if (state?.settings.brandName) document.title = `${state.settings.brandName} — Espace professionnel`; }, [state?.settings.brandName]);
 
   // Chargement + actualisation automatique (toutes les 5 s, ou au retour sur l'onglet).
@@ -140,6 +140,19 @@ export const KolaPassApp: React.FC = () => {
   const staffLogin = !user && window.location.pathname.startsWith('/pro');
   if (!initialized || user?.mustChangePassword || staffLogin) {
     return <LoginScreen pendingUser={user?.mustChangePassword ? user : null} notice={notice} onAuthenticated={u => { setNotice(null); setInitialized(true); setUser(u); }} />;
+  }
+  // Double authentification rendue obligatoire par l'administrateur : à activer avant d'accéder à l'espace.
+  if (user?.mustSetup2fa) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-sky-50 p-4">
+        <div className="w-full max-w-sm space-y-3 rounded-2xl border-2 border-slate-300 bg-white p-5 text-xs shadow-xl">
+          <h1 className="text-base font-black text-slate-950">Double authentification obligatoire</h1>
+          <p className="text-slate-600">Pour protéger les données des clients et l'argent des ventes, l'administrateur exige un code à 6 chiffres en plus du mot de passe pour les comptes administrateur et organisateur. Installez Google Authenticator ou Microsoft Authenticator sur votre téléphone, puis activez-la ci-dessous.</p>
+          <TwoFactorBox user={user} onUserChange={u => setUser(u)} notify={notify} />
+          <button type="button" onClick={logout} className="w-full rounded-lg border-2 border-rose-400 py-1.5 font-bold text-rose-800 hover:bg-rose-50">Se déconnecter</button>
+        </div>
+      </div>
+    );
   }
   // Visiteurs et clients : billetterie en ligne.
   if (!user || user.role === 'client') {

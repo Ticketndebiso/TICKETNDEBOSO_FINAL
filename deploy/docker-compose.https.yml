@@ -14,6 +14,9 @@ services:
     restart: unless-stopped
     environment:
       SETUP_CODE: ${SETUP_CODE:?Définissez SETUP_CODE dans deploy/.env}
+      # Clé de chiffrement des données (openssl rand -hex 32) — gardez-en une copie à part
+      TNB_DATA_KEY: ${TNB_DATA_KEY:-}
+      REQUIRE_2FA: ${REQUIRE_2FA:-true}
       COOKIE_SECURE: "true"
       TRUST_PROXY: "true"
       PUBLIC_URL: https://${DOMAINE}

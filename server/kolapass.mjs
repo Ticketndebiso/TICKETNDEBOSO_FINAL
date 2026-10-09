@@ -119,28 +119,39 @@ export function stateFor(db, u) {
       orders: orders.filter(o => o.userId === u.id).slice(0, 200),
     };
   }
-  // Agent de contrôle : événements à venir et billets correspondants (sans téléphone), pour le
-  // contrôle hors-ligne ; aucun montant ni reversement.
+  // Agent de contrôle : événements à venir et billets correspondants, réduits au strict nécessaire
+  // pour contrôler (même hors ligne) : ni téléphone, ni montant, ni signature, ni acheteur.
   const active = new Set(db.events.filter(e => e.status !== 'completed').map(e => e.id));
   return {
     version: db.version,
     settings: { ...brandOf(settings), gates: settings.gates, rates: settings.rates },
-    events: db.events.filter(e => active.has(e.id)),
+    events: db.events.filter(e => active.has(e.id)).map(agentEventView),
     batches: [],
-    // Juste ce qu'il faut pour contrôler (même hors ligne) : ni téléphone, ni montant, ni signature
-    // (un agent ne peut donc pas reconstituer le QR d'un billet).
-    passes: db.passes
-      .filter(p => active.has(p.eventId))
-      .map(p => ({
-        id: p.id, passCode: p.passCode, eventId: p.eventId, eventTitle: p.eventTitle, eventDate: p.eventDate, venue: p.venue,
-        tierName: p.tierName, holderName: p.holderName, status: p.status, checkedInAt: p.checkedInAt, checkedInGate: p.checkedInGate,
-        checkedInBy: p.checkedInBy, blacklistReason: p.blacklistReason, rangeIndex: p.rangeIndex, batchNumber: p.batchNumber,
-        isBatchTicket: p.isBatchTicket, testPayment: p.testPayment, scanAttempts: p.scanAttempts,
-      })),
-    logs: db.logs.filter(l => active.has(l.eventId)).slice(0, 1000),
+    passes: db.passes.filter(p => active.has(p.eventId)).map(agentPassView),
+    logs: db.logs.filter(l => active.has(l.eventId)).slice(0, 1000).map(agentLogView),
     payouts: [], orders: [], users: [], audit: [],
   };
 }
+
+/** Billet vu par un agent de contrôle (liste blanche) : jamais de signature, de téléphone ni de montant. */
+export function agentPassView(p) {
+  return {
+    id: p.id, passCode: p.passCode, eventId: p.eventId, eventTitle: p.eventTitle, eventDate: p.eventDate, venue: p.venue,
+    tierName: p.tierName, holderName: p.holderName, status: p.status, checkedInAt: p.checkedInAt, checkedInGate: p.checkedInGate,
+    checkedInBy: p.checkedInBy, blacklistReason: p.blacklistReason, rangeIndex: p.rangeIndex, batchNumber: p.batchNumber,
+    isBatchTicket: p.isBatchTicket, testPayment: p.testPayment, scanAttempts: p.scanAttempts,
+    qrSignature: '', holderPhone: '', pricePaidUSD: 0,
+  };
+}
+/** Événement vu par un agent : ni téléphone de l'organisateur, ni prix, ni commission. */
+export function agentEventView(e) {
+  return {
+    id: e.id, code: e.code, title: e.title, category: e.category, organizerName: e.organizerName, venue: e.venue, city: e.city,
+    eventDate: e.eventDate, status: e.status, onlineSale: e.onlineSale, description: '', organizerPhone: '', ownerId: '',
+    commissionRatePercent: 0, tiers: (e.tiers || []).map(t => ({ id: t.id, name: t.name, capacity: t.capacity, sold: t.sold, priceUSD: 0 })),
+  };
+}
+const agentLogView = l => ({ ...l, holderPhone: undefined });
 
 // ---------------------------------------------------------------------------
 // Événements
@@ -757,6 +768,12 @@ export function updateSettings(db, u, body) {
     s.rates = r;
     s.ratesUpdatedAt = nowIso();
   }
+  if (body.require2fa !== undefined) s.require2fa = body.require2fa === true;
+  if (body.retentionMonths !== undefined) {
+    const r = Math.round(num(body.retentionMonths));
+    if (!(r === 0 || (r >= 6 && r <= 120))) throw new HttpError(400, 'Conservation des données personnelles : 0 (illimitée) ou entre 6 et 120 mois.');
+    s.retentionMonths = r;
+  }
   if (body.backup && typeof body.backup === 'object') {
     const b = { ...(s.backup || {}) };
     if (body.backup.enabled !== undefined) b.enabled = body.backup.enabled !== false;
@@ -775,4 +792,102 @@ export function updateSettings(db, u, body) {
   db.settings = s;
   audit(db, u, 'Paramètres modifiés', Object.keys(body).join(', '));
   return s;
+}
+
+// ---------------------------------------------------------------------------
+// Vie privée : consentement, export des données d'un client, suppression (anonymisation), durée de conservation
+// ---------------------------------------------------------------------------
+/** Version de la politique de confidentialité acceptée à l'inscription (page /confidentialite). */
+export const PRIVACY_VERSION = '2026-10';
+export const DEFAULT_RETENTION_MONTHS = 24;
+const ANON = 'Anonyme';
+
+/** Toutes les données personnelles d'un compte (droit d'accès et de portabilité), au format JSON. */
+export function exportPersonalData(db, u) {
+  const own = db.passes.filter(p => p.buyerUserId === u.id);
+  return {
+    exportedAt: nowIso(),
+    privacyPolicyVersion: PRIVACY_VERSION,
+    account: (({ id, name, login, phone, email, role, createdAt, lastLoginAt, consentAt, privacyVersion, totpEnabled }) =>
+      ({ id, name, login, phone, email, role, createdAt, lastLoginAt, consentAt, privacyVersion, totpEnabled: !!totpEnabled }))(u),
+    orders: (db.orders || []).filter(o => o.userId === u.id).map(({ paymentAction, ...o }) => o),
+    passes: own.map(p => ({
+      passCode: p.passCode, eventTitle: p.eventTitle, eventDate: p.eventDate, venue: p.venue, tierName: p.tierName,
+      holderName: p.holderName, holderPhone: p.holderPhone, status: p.status, checkedInAt: p.checkedInAt || null,
+      pricePaidUSD: p.pricePaidUSD, transactionReference: p.transactionReference, createdAt: p.createdAt,
+    })),
+    sessions: db.sessions.filter(s => s.userId === u.id).map(s => ({ createdAt: s.createdAt ? new Date(s.createdAt).toISOString() : null, lastSeenAt: s.lastSeen ? new Date(s.lastSeen).toISOString() : null })),
+  };
+}
+
+/** Efface les données d'identification d'un client (droit à l'effacement). Les montants restent (comptabilité). */
+export function anonymizeClient(db, u, reason = 'demande du client') {
+  if (u.role !== CLIENT) throw new HttpError(403, 'Seuls les comptes clients se suppriment eux-mêmes ; pour le personnel, voyez l\'administrateur.');
+  const label = 'Client supprimé';
+  for (const o of db.orders || []) {
+    if (o.userId !== u.id) continue;
+    Object.assign(o, { userName: label, userPhone: '', payPhone: o.payPhone ? '••••' : o.payPhone, holderNames: (o.holderNames || []).map(() => ANON) });
+  }
+  const passIds = new Set();
+  for (const p of db.passes) {
+    if (p.buyerUserId !== u.id) continue;
+    passIds.add(p.id);
+    Object.assign(p, { holderName: ANON, holderPhone: '' }); // le billet reste valable (il n'est pas lié au nom)
+  }
+  for (const l of db.logs) if (passIds.has(l.passId)) l.holderName = ANON;
+  Object.assign(u, {
+    name: label, phone: '', email: undefined, login: `supprime-${u.id}`, active: false,
+    passwordHash: `supprime:${crypto.randomBytes(16).toString('hex')}`, deletedAt: nowIso(),
+  });
+  db.sessions = db.sessions.filter(s => s.userId !== u.id);
+  audit(db, null, 'Compte client anonymisé', `${u.id} — ${reason}`);
+  return u;
+}
+
+/**
+ * Durée de conservation : passé `retentionMonths` après la date d'un événement, noms et téléphones des
+ * acheteurs de cet événement sont anonymisés (billets, commandes, journal des scans) ; les comptes clients
+ * sans activité depuis ce délai sont anonymisés aussi. Renvoie le nombre d'éléments traités.
+ */
+export function applyRetention(db, now = Date.now()) {
+  const months = db.settings?.retentionMonths ?? DEFAULT_RETENTION_MONTHS;
+  if (!(months > 0)) return 0;
+  const cutoff = now - months * 30.44 * 86400_000;
+  let n = 0;
+  const oldEvents = new Set(db.events.filter(e => !e.personalDataPurgedAt && Date.parse(e.eventDate) < cutoff).map(e => e.id));
+  if (oldEvents.size) {
+    for (const p of db.passes) if (oldEvents.has(p.eventId) && (p.holderName !== ANON || p.holderPhone)) { Object.assign(p, { holderName: ANON, holderPhone: '' }); n++; }
+    for (const l of db.logs) if (oldEvents.has(l.eventId) && l.holderName && l.holderName !== ANON) { l.holderName = ANON; n++; }
+    for (const o of db.orders || []) {
+      if (!oldEvents.has(o.eventId)) continue;
+      Object.assign(o, { userName: ANON, userPhone: '', payPhone: o.payPhone ? '••••' : o.payPhone, holderNames: (o.holderNames || []).map(() => ANON) });
+      n++;
+    }
+    for (const e of db.events) if (oldEvents.has(e.id)) e.personalDataPurgedAt = new Date(now).toISOString();
+  }
+  for (const u of db.users) {
+    if (u.role !== CLIENT || u.deletedAt) continue;
+    const last = Math.max(Date.parse(u.lastLoginAt || 0) || 0, Date.parse(u.createdAt || 0) || 0,
+      ...(db.orders || []).filter(o => o.userId === u.id).map(o => Date.parse(o.createdAt) || 0));
+    if (last && last < cutoff) { anonymizeClient(db, u, `inactif depuis plus de ${months} mois`); n++; }
+  }
+  for (const a of db.audit) {
+    if (Date.parse(a.at) < cutoff && a.action === 'Vente billets' && !a.anonymized) {
+      a.details = String(a.details).split(' — ').map((x, i) => (i === 2 ? ANON : x)).join(' — ');
+      a.anonymized = true; n++;
+    }
+  }
+  if (n) audit(db, null, 'Conservation des données', `${n} élément(s) anonymisé(s) (plus de ${months} mois)`);
+  return n;
+}
+
+/** Y a-t-il quelque chose à anonymiser ? (lecture seule, pour ne pas écrire inutilement) */
+export function retentionDue(db, now = Date.now()) {
+  const months = db.settings?.retentionMonths ?? DEFAULT_RETENTION_MONTHS;
+  if (!(months > 0)) return false;
+  const cutoff = now - months * 30.44 * 86400_000;
+  return db.events.some(e => !e.personalDataPurgedAt && Date.parse(e.eventDate) < cutoff)
+    || db.users.some(u => u.role === CLIENT && !u.deletedAt && Math.max(Date.parse(u.lastLoginAt || 0) || 0, Date.parse(u.createdAt || 0) || 0) < cutoff
+      && !(db.orders || []).some(o => o.userId === u.id && Date.parse(o.createdAt) >= cutoff))
+    || db.audit.some(a => !a.anonymized && a.action === 'Vente billets' && Date.parse(a.at) < cutoff);
 }

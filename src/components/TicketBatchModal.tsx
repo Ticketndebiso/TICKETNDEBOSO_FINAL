@@ -209,12 +209,18 @@ export const TicketBatchModal: React.FC<TicketBatchModalProps> = ({
       'Émargé à',
       'Porte',
     ];
+    // Cellule CSV sûre : guillemets doublés et pas de formule Excel (=, +, -, @) depuis un texte saisi.
+    const cell = (v: unknown) => {
+      let t = String(v ?? '');
+      if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+      return `"${t.replace(/"/g, '""')}"`;
+    };
     const rows = batchPasses.map((p) => [
       p.rangeIndex || '',
       p.passCode,
-      p.tierName,
-      `"${p.eventTitle.replace(/"/g, '""')}"`,
-      `"${inspectingBatch.name.replace(/"/g, '""')}"`,
+      cell(p.tierName),
+      cell(p.eventTitle),
+      cell(inspectingBatch.name),
       p.pricePaidUSD,
       p.status === 'used' ? 'Scanné (Entré)' : p.status === 'valid' ? 'Valide (Non scanné)' : p.status,
       p.checkedInAt ? new Date(p.checkedInAt).toLocaleString('fr-FR') : '-',

@@ -705,7 +705,6 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   const handleExportAttendeesCSV = () => {
     const headers = [
       'Code Billet',
-      'Signature HMAC',
       'Participant',
       'Telephone',
       'Evenement',
@@ -726,7 +725,6 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
     };
     const rows = filteredPasses.map((p) => [
       cell(p.passCode),
-      cell(p.qrSignature),
       cell(p.holderName),
       cell(p.holderPhone),
       cell(p.eventTitle),
@@ -1943,7 +1941,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                           </span>
                         )}
                         <div className="text-[10px] font-mono text-slate-400 truncate max-w-[130px]">
-                          {p.qrSignature}
+                          {p.qrSignature ? 'QR signé (HMAC)' : ''}
                         </div>
                       </td>
                       <td className="p-3">

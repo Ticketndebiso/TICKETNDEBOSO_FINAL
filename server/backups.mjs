@@ -11,13 +11,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
+import { decryptBuffer, encryptBuffer, hasDataKey, isEncryptedBuffer, openSecret, sealDatabaseSecrets } from './auth.mjs';
 
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
 
 export const BACKUP_KINDS = ['auto', 'manuel', 'avant-restauration'];
 export const BACKUP_DEFAULTS = { enabled: true, intervalHours: 24, keep: 30 };
-const NAME_RE = /^tnb-\d{8}-\d{6}-(auto|manuel|avant-restauration)(-\d+)?\.json\.gz$/;
+const NAME_RE = /^tnb-\d{8}-\d{6}-(auto|manuel|avant-restauration)(-\d+)?\.json\.gz(\.enc)?$/;
 const KEEP_PRE_RESTORE = 10;
 
 export class BackupError extends Error {
@@ -104,13 +105,18 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
         counts: counts(data), dataVersion: data.version || 0, storage: store.file === 'MySQL' ? 'MySQL' : 'fichier',
         sha256: crypto.createHash('sha256').update(json).digest('hex'), bytes: Buffer.byteLength(json),
       };
-      const gz = await gzip(json, { level: 6 });
-      let name = `tnb-${stamp(new Date(now()))}-${kind}.json.gz`;
-      for (let i = 2; fs.existsSync(path.join(dir, name)); i++) name = `tnb-${stamp(new Date(now()))}-${kind}-${i}.json.gz`;
+      // Avec TNB_DATA_KEY : fichier chiffré (AES-256-GCM), illisible sans la clé.
+      const encrypted = hasDataKey();
+      const ext = encrypted ? '.json.gz.enc' : '.json.gz';
+      meta.encrypted = encrypted;
+      const plain = await gzip(json, { level: 6 });
+      const gz = encrypted ? encryptBuffer(plain) : plain;
+      let name = `tnb-${stamp(new Date(now()))}-${kind}${ext}`;
+      for (let i = 2; fs.existsSync(path.join(dir, name)); i++) name = `tnb-${stamp(new Date(now()))}-${kind}-${i}${ext}`;
       const tmp = path.join(dir, `.${name}.tmp`);
-      fs.writeFileSync(tmp, gz);
+      fs.writeFileSync(tmp, gz, { mode: 0o600 });
       fs.renameSync(tmp, path.join(dir, name));
-      fs.writeFileSync(path.join(dir, `${name}.meta`), JSON.stringify(meta));
+      fs.writeFileSync(path.join(dir, `${name}.meta`), JSON.stringify(meta), { mode: 0o600 });
       if (mirrorDir) {
         try {
           fs.copyFileSync(path.join(dir, name), path.join(mirrorDir, name));
@@ -127,7 +133,12 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
 
   /** Lit et vérifie une sauvegarde (empreinte SHA-256 et format). */
   async function load(name) {
-    const raw = (await gunzip(fs.readFileSync(fileOf(name)))).toString('utf8');
+    let buf = fs.readFileSync(fileOf(name));
+    if (isEncryptedBuffer(buf)) {
+      try { buf = decryptBuffer(buf); } catch (e) { throw new BackupError(422, e.message || 'Sauvegarde chiffrée illisible.'); }
+    }
+    let raw;
+    try { raw = (await gunzip(buf)).toString('utf8'); } catch { throw new BackupError(422, 'Sauvegarde illisible.'); }
     const meta = readMeta(name);
     if (meta?.sha256 && crypto.createHash('sha256').update(raw).digest('hex') !== meta.sha256) {
       throw new BackupError(422, 'Sauvegarde endommagée (empreinte différente) : restauration refusée.');
@@ -144,10 +155,13 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
    */
   async function restoreData(data, by, note) {
     if (!validBackupData(data)) throw new BackupError(400, 'Fichier de sauvegarde invalide.');
+    // Les secrets chiffrés doivent l'être avec la clé de CE serveur, sinon les billets deviendraient invalides.
+    try { openSecret(data.secret); } catch (e) { throw new BackupError(422, `Restauration refusée : ${e.message}`); }
     const safety = await create('avant-restauration', by, note);
     // La version repart au-dessus de l'actuelle : les postes connectés rechargent tout.
     const version = Math.max(store.read().version || 0, data.version || 0) + 1;
     await store.replace({ ...data, version, sessions: [] });
+    await store.write(d => { sealDatabaseSecrets(d); });
     await store.flush?.();
     log(`Sauvegarde restaurée (${note}) — état précédent conservé dans ${safety.name}`);
     return { safety: safety.name };
@@ -174,7 +188,7 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
     return {
       ...cfg, dir, mirrorDir: mirrorDir || null, count: all.length, totalBytes: all.reduce((s, b) => s + b.size, 0), freeBytes: free,
       lastAt: last?.createdAt || null, lastAutoAt: lastAuto?.createdAt || null, nextAt, lastError,
-      storage: store.file === 'MySQL' ? 'MySQL' : 'fichier',
+      storage: store.file === 'MySQL' ? 'MySQL' : 'fichier', encrypted: hasDataKey(),
     };
   }
 
@@ -201,5 +215,16 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
   }
   function stop() { if (timer) clearInterval(timer); timer = null; }
 
-  return { dir, list, create, load, restore, restoreData, remove, status, tick, start, stop, fileOf, prune };
+  /** Décode un fichier importé : chiffré (TNBENC1), gzip ou JSON brut. */
+  async function decodeUpload(buf) {
+    if (isEncryptedBuffer(buf)) {
+      try { buf = decryptBuffer(buf); } catch (e) { throw new BackupError(422, e.message || 'Fichier chiffré illisible.'); }
+    }
+    if (buf[0] === 0x1f && buf[1] === 0x8b) {
+      try { buf = await gunzip(buf); } catch { throw new BackupError(422, 'Fichier compressé illisible.'); }
+    }
+    try { return JSON.parse(buf.toString('utf8')); } catch { throw new BackupError(400, 'Fichier de sauvegarde illisible.'); }
+  }
+
+  return { dir, decodeUpload, list, create, load, restore, restoreData, remove, status, tick, start, stop, fileOf, prune };
 }

@@ -28,6 +28,7 @@ Ces éléments ne sont pas dans le Projet Final, et c'est voulu. Gardez-les vous
 |---|---|---|
 | `kolapass-release.jks` et ses mots de passe (`cle-signature-android.txt`) | votre ordinateur, là où vous les avez créés | sans cette clé, impossible de publier une mise à jour de l'application Android déjà installée |
 | La configuration de production (`deploy/.env.production` ou `/etc/ticketndebiso/ticketndebiso.env`) | sur le serveur | elle contient les mots de passe MySQL et les clés FlexPay |
+| La clé de chiffrement `TNB_DATA_KEY` | dans la configuration du serveur **et** dans votre coffre-fort | sans elle, les sauvegardes chiffrées sont illisibles, même pour vous |
 | Vos données (base MySQL et sauvegardes) | sur le serveur | Administration → Sauvegardes → Télécharger |
 
 ---

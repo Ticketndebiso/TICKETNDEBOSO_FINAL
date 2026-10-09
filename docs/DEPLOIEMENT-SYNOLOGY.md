@@ -155,11 +155,15 @@ Le code source va dans le dossier `docker` du NAS ; toute la configuration tient
 | --- | --- | --- |
 | `PUBLIC_URL` | l'adresse du site, en `https://`, sans `/` final | `https://billets.mondomaine.cd` |
 | `SETUP_CODE` | un code secret de 12 caractères ou plus, demandé une seule fois | `Gombe2026Lancement` |
+| `TNB_DATA_KEY` | la **clé de chiffrement** des données : 64 lettres et chiffres tirés au hasard (au moins 32) | 64 caractères au hasard |
+| `REQUIRE_2FA` | laissez `true` : double authentification obligatoire pour administrateurs et organisateurs | `true` |
 | `MYSQL_PASSWORD` | mot de passe de l'application dans MySQL | 24 lettres et chiffres au hasard |
 | `MYSQL_ROOT_PASSWORD` | mot de passe administrateur de MySQL, différent du précédent | 24 lettres et chiffres au hasard |
 | `PAYMENT_PROVIDER` | `off` pour l'instant ; `flexpay` quand le contrat est signé (section 8) | `off` |
 
 Règles d'écriture : pas d'espace autour de `=`, pas de guillemets, et uniquement des lettres et des chiffres dans les mots de passe (les caractères `@ : / # %` posent problème). Le générateur de mots de passe de votre navigateur ou de votre gestionnaire de mots de passe, réglé sur « lettres et chiffres », fait l'affaire.
+
+> **Clé de chiffrement `TNB_DATA_KEY`** : elle chiffre la clé de signature des billets, les secrets de double authentification et les sauvegardes de l'application. Générez-la avec le générateur de mots de passe (64 caractères, lettres et chiffres), ou en SSH sur le NAS : `openssl rand -hex 32`. **Recopiez-la dans votre coffre-fort de mots de passe, à part du NAS** : si le NAS est perdu, les sauvegardes chiffrées ne se relisent qu'avec elle. Ne la changez jamais une fois le site lancé (le serveur refuserait de démarrer). Détails : `docs/SECURITE-ET-VIE-PRIVEE.md`.
 
 > Notez `SETUP_CODE` et les deux mots de passe MySQL dans un endroit sûr. Les mots de passe MySQL ne doivent plus changer après le premier démarrage : MySQL les enregistre à la création de la base.
 
@@ -186,7 +190,8 @@ La première construction télécharge les images et compile l'application : com
 
 | Message dans le journal | Correction |
 | --- | --- |
-| `Démarrage refusé (APP_ENV=production)` suivi d'une liste | corrigez chaque ligne citée dans `ticketndebiso.env` (souvent `PUBLIC_URL` sans `https://`, ou `SETUP_CODE` trop court) |
+| `Démarrage refusé (APP_ENV=production)` suivi d'une liste | corrigez chaque ligne citée dans `ticketndebiso.env` (souvent `PUBLIC_URL` sans `https://`, `SETUP_CODE` trop court ou `TNB_DATA_KEY` laissée à `A_REMPLACER`) |
+| `Démarrage refusé : Donnée chiffrée illisible : TNB_DATA_KEY ne correspond pas…` | la clé a été modifiée : remettez la `TNB_DATA_KEY` d'origine (celle de votre coffre-fort) |
 | `MySQL injoignable` | MySQL démarre encore : attendez une minute ; sinon ouvrez le journal de `ticketndebiso-mysql` |
 | `Access denied for user` | les mots de passe MySQL ont été changés après le premier démarrage : remettez les anciens |
 
@@ -266,7 +271,7 @@ Quatre protections se complètent ; les trois premières restent sur le NAS, la 
 
 | Protection | Ce qu'elle copie | Où | Fréquence |
 | --- | --- | --- | --- |
-| Module Sauvegardes de l'application | toute la base (fichier `.json.gz` vérifié) | `deploy/synology/data/sauvegardes` | réglable dans **Administration → Sauvegardes** (24 h par défaut) |
+| Module Sauvegardes de l'application | toute la base (fichier `.json.gz.enc` chiffré par `TNB_DATA_KEY` et vérifié) | `deploy/synology/data/sauvegardes` | réglable dans **Administration → Sauvegardes** (24 h par défaut) |
 | Sauvegarde SQL (conteneur `ticketndebiso-backup`) | la base MySQL complète (`.sql.gz`) | `deploy/synology/sauvegardes-mysql` | chaque nuit à 3 h, 30 jours gardés |
 | Instantanés Btrfs (Snapshot Replication) | tout le dossier partagé `docker` | sur le volume | toutes les heures, par exemple |
 | Hyper Backup | les deux dossiers de sauvegardes et la configuration | disque USB, autre NAS, Synology C2 ou cloud | chaque nuit à 4 h |

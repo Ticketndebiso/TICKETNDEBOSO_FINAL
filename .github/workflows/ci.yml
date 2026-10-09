@@ -32,6 +32,8 @@ jobs:
         run: node server/tests/security.test.mjs
       - name: Sauvegardes (création, restauration, planification, intégrité)
         run: node server/tests/backup.test.mjs
+      - name: Vie privée et protection des données (chiffrement, 2FA obligatoire, export, effacement, conservation)
+        run: node server/tests/privacy.test.mjs
       - name: Contrat de l'application Android (base vierge)
         run: |
           NODE_ENV=production SETUP_CODE=code-and PORT=3101 DATA_DIR=/tmp/kp-and node server/index.mjs &
@@ -90,7 +92,7 @@ jobs:
         working-directory: deploy
         run: |
           cp .env.production.example .env.production
-          sed -i 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/; s/^MYSQL_PASSWORD=.*/MYSQL_PASSWORD=mdp-app-ci-2026/; s/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=mdp-root-ci-2026/; s/^DOMAINE=.*/DOMAINE=billets.exemple.cd/; s/^FLEXPAY_MERCHANT=.*/FLEXPAY_MERCHANT=TEST/; s/^FLEXPAY_TOKEN=.*/FLEXPAY_TOKEN=TEST/' .env.production
+          sed -i 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/; s/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/; s/^MYSQL_PASSWORD=.*/MYSQL_PASSWORD=mdp-app-ci-2026/; s/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=mdp-root-ci-2026/; s/^DOMAINE=.*/DOMAINE=billets.exemple.cd/; s/^FLEXPAY_MERCHANT=.*/FLEXPAY_MERCHANT=TEST/; s/^FLEXPAY_TOKEN=.*/FLEXPAY_TOKEN=TEST/' .env.production
           docker compose --env-file .env.production -f docker-compose.production.yml up -d --build app mysql
           for i in $(seq 1 60); do docker compose --env-file .env.production -f docker-compose.production.yml exec -T app wget -qO- http://127.0.0.1:3000/api/health && break; sleep 3; done
           docker compose --env-file .env.production -f docker-compose.production.yml logs app | tail -20
@@ -99,6 +101,10 @@ jobs:
           docker compose --env-file .env.production -f docker-compose.production.yml exec -T app sh -c 'ps -o user,args | grep "server/index.mjs" | grep -v grep' | grep -q "^node"
           docker compose --env-file .env.production -f docker-compose.production.yml exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SHOW TABLES" ticketndebiso' | grep -q tnb_passes
           echo "Production : MySQL, mode exploitation, utilisateur non administrateur — OK"
+      - name: Caddy (HTTPS) — configurations valides, journaux sans signature de billet
+        run: |
+          docker run --rm -e DOMAINE=billets.exemple.cd -e EMAIL=a@exemple.cd -v "$PWD/deploy:/d:ro" caddy:2-alpine caddy validate --adapter caddyfile --config /d/Caddyfile.production
+          docker run --rm -v "$PWD/deploy/sans-docker:/d:ro" caddy:2-alpine caddy adapt --adapter caddyfile --config /d/Caddyfile | grep -q '"parameter":"s","type":"delete"'
 
   # Déploiement avec VOTRE propre base MySQL : route B (Docker + MySQL hors Docker) et route C (sans Docker, systemd).
   propre-base:
@@ -118,7 +124,7 @@ jobs:
         working-directory: deploy
         run: |
           cp .env.production.example .env.production
-          sed -i 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/; s/^DOMAINE=.*/DOMAINE=billets.exemple.cd/; s|^MYSQL_URL=.*|MYSQL_URL=mysql://tnb:mdp-tnb-ci-2026@host.docker.internal:3306/ticketndebiso|; s/^FLEXPAY_MERCHANT=.*/FLEXPAY_MERCHANT=TEST/; s/^FLEXPAY_TOKEN=.*/FLEXPAY_TOKEN=TEST/' .env.production
+          sed -i 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/; s/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/; s/^DOMAINE=.*/DOMAINE=billets.exemple.cd/; s|^MYSQL_URL=.*|MYSQL_URL=mysql://tnb:mdp-tnb-ci-2026@host.docker.internal:3306/ticketndebiso|; s/^FLEXPAY_MERCHANT=.*/FLEXPAY_MERCHANT=TEST/; s/^FLEXPAY_TOKEN=.*/FLEXPAY_TOKEN=TEST/' .env.production
           docker compose --env-file .env.production -f docker-compose.externe.yml up -d --build app
           for i in $(seq 1 60); do docker compose --env-file .env.production -f docker-compose.externe.yml exec -T app wget -qO- http://127.0.0.1:3000/api/health && break; sleep 3; done
           docker compose --env-file .env.production -f docker-compose.externe.yml logs app | tail -20
@@ -140,13 +146,14 @@ jobs:
           sudo rm -rf /opt/ticketndebiso/app/server/tests
           (cd /opt/ticketndebiso/app/server && sudo npm init -y >/dev/null && sudo npm install --no-audit --no-fund mysql2@^3.11.0 >/dev/null)
           sudo chown -R root:tnb /opt/ticketndebiso/app && sudo chmod -R o-rwx /opt/ticketndebiso/app
-          sed -e 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/' -e 's|^MYSQL_URL=.*|MYSQL_URL=mysql://tnb:mdp-tnb-ci-2026@127.0.0.1:3306/ticketndebiso|' -e 's/^PAYMENT_PROVIDER=.*/PAYMENT_PROVIDER=off/' deploy/sans-docker/ticketndebiso.env.example | sudo tee /etc/ticketndebiso/ticketndebiso.env >/dev/null
+          sed -e 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/' -e 's/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/' -e 's|^MYSQL_URL=.*|MYSQL_URL=mysql://tnb:mdp-tnb-ci-2026@127.0.0.1:3306/ticketndebiso|' -e 's/^PAYMENT_PROVIDER=.*/PAYMENT_PROVIDER=off/' deploy/sans-docker/ticketndebiso.env.example | sudo tee /etc/ticketndebiso/ticketndebiso.env >/dev/null
           sudo chown root:tnb /etc/ticketndebiso/ticketndebiso.env && sudo chmod 640 /etc/ticketndebiso/ticketndebiso.env
           sudo cp deploy/sans-docker/ticketndebiso.service /etc/systemd/system/
           sudo systemctl daemon-reload && sudo systemctl start ticketndebiso
           for i in $(seq 1 40); do curl -fsS http://127.0.0.1:3000/api/health && break; sleep 1; done
           sudo journalctl -u ticketndebiso --no-pager | tail -15
           sudo journalctl -u ticketndebiso --no-pager | grep -q "mode EXPLOITATION"
+          sudo journalctl -u ticketndebiso --no-pager | grep -q "protégé(s) par TNB_DATA_KEY"
           ps -o user= -C node | grep -q tnb
           node --input-type=module -e '
             const B = "http://127.0.0.1:3000", H = { "Content-Type": "application/json", "X-Requested-With": "kolapass", "X-Forwarded-Proto": "https" };
@@ -158,7 +165,7 @@ jobs:
             if (r.status !== 201 || j.backup.storage !== "MySQL") throw new Error("sauvegarde " + JSON.stringify(j));
             console.log("Sauvegarde de l application :", j.backup.name);
           '
-          sudo ls -la /var/lib/ticketndebiso/sauvegardes | grep -q "manuel.json.gz"
+          sudo ls -la /var/lib/ticketndebiso/sauvegardes | grep "manuel.json.gz.enc" | grep -q "^-rw-------"
           printf '[client]\nuser=tnb\npassword=mdp-tnb-ci-2026\nhost=127.0.0.1\n' | sudo tee /etc/ticketndebiso/mysql-sauvegarde.cnf >/dev/null
           sudo chmod 600 /etc/ticketndebiso/mysql-sauvegarde.cnf
           sudo sh deploy/sans-docker/sauvegarde-mysql.sh
@@ -175,12 +182,13 @@ jobs:
         working-directory: deploy/synology
         run: |
           cp ticketndebiso.env.exemple ticketndebiso.env
-          sed -i 's|^PUBLIC_URL=.*|PUBLIC_URL=https://billets-ci.synology.me|; s/^SETUP_CODE=.*/SETUP_CODE=code-synology-ci-2026/; s/^MYSQL_PASSWORD=.*/MYSQL_PASSWORD=mdpappci2026/; s/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=mdprootci2026/' ticketndebiso.env
+          sed -i 's|^PUBLIC_URL=.*|PUBLIC_URL=https://billets-ci.synology.me|; s/^SETUP_CODE=.*/SETUP_CODE=code-synology-ci-2026/; s/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/; s/^MYSQL_PASSWORD=.*/MYSQL_PASSWORD=mdpappci2026/; s/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=mdprootci2026/' ticketndebiso.env
           docker compose up -d --build
           for i in $(seq 1 60); do curl -fsS http://127.0.0.1:3000/api/health && break; sleep 3; done
           docker compose logs app | tail -20
           docker compose logs app | grep -q "données : MySQL"
           docker compose logs app | grep -q "mode EXPLOITATION"
+          docker compose logs app | grep -q "protégé(s) par TNB_DATA_KEY"
           docker compose ps --format '{{.Service}} {{.State}}' | tee etat.txt
           grep -q "backup running" etat.txt
           docker compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SHOW TABLES" ticketndebiso' | grep -q tnb_passes

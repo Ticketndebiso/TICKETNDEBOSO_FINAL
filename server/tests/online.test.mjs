@@ -62,13 +62,13 @@ ok(pub && pub.description && pub.tiers.length === 2 && pub.tiers[0].available ==
 ok(!('commissionRatePercent' in pub) && !('ownerId' in pub), 'catalogue public : aucune donnée interne');
 
 const c1 = client(S);
-r = await c1('POST', '/api/public/register', { name: 'Marie Kabila', phone: '12345', password: 'Fleuve-2026-ok' });
+r = await c1('POST', '/api/public/register', { name: 'Marie Kabila', phone: '12345', password: 'Fleuve-2026-ok', acceptPrivacy: true });
 ok(r.status === 400, 'inscription : téléphone invalide refusé');
-r = await c1('POST', '/api/public/register', { name: 'Marie Kabila', phone: '+243 81 234 5678', password: 'court' });
+r = await c1('POST', '/api/public/register', { name: 'Marie Kabila', phone: '+243 81 234 5678', password: 'court', acceptPrivacy: true });
 ok(r.status === 400, 'inscription : mot de passe trop faible refusé');
-r = await c1('POST', '/api/public/register', { name: 'Marie Kabila', phone: '+243 81 234 5678', email: 'marie@example.cd', password: 'Fleuve-2026-ok' });
+r = await c1('POST', '/api/public/register', { name: 'Marie Kabila', phone: '+243 81 234 5678', email: 'marie@example.cd', password: 'Fleuve-2026-ok', acceptPrivacy: true });
 ok(r.status === 201 && r.json.user.role === 'client' && r.json.user.login === '243812345678', 'inscription client (identifiant = téléphone normalisé)', r.json);
-r = await client(S)('POST', '/api/public/register', { name: 'Autre', phone: '0812345678', password: 'Fleuve-2026-ok' });
+r = await client(S)('POST', '/api/public/register', { name: 'Autre', phone: '0812345678', password: 'Fleuve-2026-ok', acceptPrivacy: true });
 ok(r.status === 409, 'inscription : numéro déjà utilisé refusé');
 const c1b = client(S);
 r = await c1b('POST', '/api/auth/login', { login: '0812345678', password: 'Fleuve-2026-ok' });
@@ -97,7 +97,7 @@ ok(await avail(S, ev.id) === 8, 'places réservées pendant le paiement (10 → 
 r = await admin('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Guichet', quantity: 9 });
 ok(r.status === 409, 'le guichet ne peut pas vendre les places réservées en ligne');
 const c2 = client(S);
-await c2('POST', '/api/public/register', { name: 'Jean Mbala', phone: '0991112233', password: 'Matadi-2026-ok' });
+await c2('POST', '/api/public/register', { name: 'Jean Mbala', phone: '0991112233', password: 'Matadi-2026-ok', acceptPrivacy: true });
 r = await c2('GET', `/api/orders/${o1.id}`);
 ok(r.status === 404, 'un autre client ne voit pas la commande');
 r = await c2('POST', `/api/orders/${o1.id}/simulate`, { outcome: 'paid' });
@@ -204,7 +204,7 @@ const boot = await bootstrap(P);
 r = await (await fetch(`${P}/api/public/events`)).json();
 ok(r.payment.provider === 'flexpay' && r.payment.available === true, 'FlexPay : configuré et annoncé');
 const cf = client(P);
-await cf('POST', '/api/public/register', { name: 'Aline Tshala', phone: '0851234567', password: 'Kinshasa-2026-ok' });
+await cf('POST', '/api/public/register', { name: 'Aline Tshala', phone: '0851234567', password: 'Kinshasa-2026-ok', acceptPrivacy: true });
 
 r = await cf('POST', '/api/orders', { eventId: boot.ev.id, tierName: 'Standard', quantity: 2, method: 'mobile', currency: 'CDF' });
 ok(r.status === 201 && r.json.order.status === 'pending' && r.json.order.paymentAction.type === 'wait', 'FlexPay mobile : demande envoyée, client invité à valider sur son téléphone', r.json);

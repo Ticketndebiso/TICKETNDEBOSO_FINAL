@@ -51,6 +51,8 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
     defaultCommissionPercent: String(s.defaultCommissionPercent ?? 10),
     maxDiscountPercent: String(s.maxDiscountPercent ?? 20),
     gates: (s.gates || []).join('\n'),
+    require2fa: s.require2fa === true,
+    retentionMonths: String(s.retentionMonths ?? 24),
     CDF: String(s.rates.CDF), XOF: String(s.rates.XOF), EUR: String(s.rates.EUR),
   });
   const [brand, setBrand] = useState({
@@ -75,6 +77,8 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
       defaultCommissionPercent: n(form.defaultCommissionPercent),
       maxDiscountPercent: n(form.maxDiscountPercent),
       gates: form.gates.split('\n').map(g => g.trim()).filter(Boolean),
+      require2fa: form.require2fa,
+      retentionMonths: n(form.retentionMonths),
       promoCodes: promos.filter(p => p.code.trim()),
       rates: { CDF: n(form.CDF), XOF: n(form.XOF), EUR: n(form.EUR) },
     }), 'Paramètres enregistrés.');
@@ -192,12 +196,13 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
                       <td>{!u.active ? <span className="font-bold text-slate-500">Désactivé</span> : locked ? <span className="font-bold text-rose-700">Bloqué</span> : <span className="font-bold text-emerald-700">Actif</span>}</td>
                       <td className="text-right space-x-1 whitespace-nowrap">
                         {locked && <button className={`${btn} border-rose-400 text-rose-800`} onClick={() => patchUser(u, { unlock: true }, 'Compte débloqué.')}>Débloquer</button>}
-                        <button className={`${btn} border-slate-300 text-slate-700`} disabled={busy} onClick={() => { if (window.confirm(`Générer un mot de passe provisoire pour ${u.name} (mot de passe oublié) ?`)) patchUser(u, { resetPassword: true }, 'Mot de passe réinitialisé.'); }}>
+                        <button className={`${btn} border-slate-300 text-slate-700`} disabled={busy} onClick={() => { if (window.confirm(`Mot de passe oublié de ${u.name} (${u.phone}).\n\nAvant de continuer, VÉRIFIEZ L'IDENTITÉ : rappelez vous-même ce numéro (ne faites pas confiance au numéro qui vous appelle) et faites confirmer une commande récente (référence CMD-…, montant). Ne donnez le mot de passe provisoire qu'à ce numéro.\n\nIdentité vérifiée : générer le mot de passe provisoire ?`)) patchUser(u, { resetPassword: true }, 'Mot de passe réinitialisé.'); }}>
                           <KeyRound className="h-3 w-3" /> Réinitialiser
                         </button>
                         <button className={`${btn} border-slate-300 text-slate-700`} disabled={busy} onClick={() => patchUser(u, { active: !u.active }, u.active ? 'Client désactivé.' : 'Client réactivé.')}>
                           {u.active ? 'Désactiver' : 'Réactiver'}
                         </button>
+                        {!u.deletedAt && <button className={`${btn} border-rose-300 text-rose-800`} disabled={busy} title="Droit à l'effacement" onClick={() => { if (window.confirm(`Effacer définitivement les données de ${u.name} (${u.phone}) ?\n\nNom, téléphone et e-mail seront anonymisés partout (compte, commandes, billets). Les montants restent pour la comptabilité. Irréversible.`)) patchUser(u, { anonymize: true }, 'Données du client effacées.'); }}>Effacer</button>}
                       </td>
                     </tr>
                   );
@@ -282,6 +287,17 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
           <label className="space-y-1 font-bold text-slate-700">Portiques / entrées (un par ligne)
             <textarea rows={3} value={form.gates} onChange={e => setForm({ ...form, gates: e.target.value })} className={`${input} w-full`} />
           </label>
+          <fieldset className="min-w-0 md:col-span-2 grid grid-cols-1 gap-3 rounded-lg border-2 border-emerald-200 bg-emerald-50/40 p-3 md:grid-cols-2">
+            <legend className="px-1 font-bold text-emerald-900">Sécurité et vie privée</legend>
+            <label className="flex items-start gap-2 font-bold text-slate-700">
+              <input type="checkbox" className="mt-0.5" checked={form.require2fa} onChange={e => setForm({ ...form, require2fa: e.target.checked })} />
+              <span>Double authentification obligatoire<span className="block font-normal text-slate-500">Administrateurs et organisateurs devront l'activer à leur prochaine connexion.</span></span>
+            </label>
+            <label className="space-y-1 font-bold text-slate-700">Conservation des données personnelles (mois après l'événement)
+              <input inputMode="numeric" aria-label="Conservation des données (mois)" value={form.retentionMonths} onChange={e => setForm({ ...form, retentionMonths: e.target.value.replace(/\D/g, '') })} className={`${input} w-full`} />
+              <span className="block font-normal text-slate-500">Passé ce délai, noms, téléphones et e-mails des acheteurs sont anonymisés (les montants restent pour la comptabilité). 0 = jamais ; sinon de 6 à 120.</span>
+            </label>
+          </fieldset>
           <fieldset className="min-w-0 md:col-span-2 space-y-2">
             <legend className="font-bold text-slate-700">Codes promotionnels</legend>
             {promos.map((p, i) => (

@@ -94,6 +94,8 @@ nano .env.production
 | `DOMAINE` | votre nom de domaine | `billets.mondomaine.cd` |
 | `EMAIL` | e-mail pour le certificat HTTPS | `admin@mondomaine.cd` |
 | `SETUP_CODE` | code secret pour créer le 1er administrateur (12 caractères min.) | `openssl rand -base64 18` |
+| `TNB_DATA_KEY` | **clé de chiffrement** (billets, 2FA, sauvegardes) — **à recopier en lieu sûr, à part du serveur** ; ne jamais la changer | `openssl rand -hex 32` |
+| `REQUIRE_2FA` | `true` : double authentification obligatoire (administrateurs, organisateurs) | `true` |
 | `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD` | deux mots de passe longs et aléatoires | `openssl rand -base64 24` |
 | `PAYMENT_PROVIDER` | `flexpay`, ou `off` pour ouvrir la billetterie sans vente en ligne | `flexpay` |
 | `FLEXPAY_ENV` | `live` (argent réel) | `live` |

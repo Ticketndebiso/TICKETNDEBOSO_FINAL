@@ -129,6 +129,12 @@ DOMAINE=$DOMAINE
 EMAIL=$EMAIL
 SETUP_CODE=$SETUP_CODE
 
+# Clé de chiffrement des données (billets, 2FA, sauvegardes) — À RECOPIER EN LIEU SÛR, À PART.
+# Sans elle, les sauvegardes chiffrées sont irrécupérables. Ne la changez jamais.
+TNB_DATA_KEY=$(secret 32)
+# Double authentification obligatoire pour les administrateurs et organisateurs
+REQUIRE_2FA=true
+
 # Base MySQL fournie dans Docker (docker-compose.production.yml)
 MYSQL_DATABASE=ticketndebiso
 MYSQL_USER=tnb
@@ -154,6 +160,13 @@ FLEXPAY_CARD_URL=
 EOF
   chmod 600 "$ENV_FILE"
   ok "Configuration écrite dans deploy/$ENV_FILE (lisible par root uniquement)"
+fi
+
+# Mise à jour d'une installation antérieure à la v2.2 : clé de chiffrement ajoutée si absente.
+if ! grep -q '^TNB_DATA_KEY=..' "$ENV_FILE"; then
+  printf '\n# Clé de chiffrement des données — À RECOPIER EN LIEU SÛR, À PART. Ne la changez jamais.\nTNB_DATA_KEY=%s\nREQUIRE_2FA=true\n' "$(secret 32)" >> "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
+  ok "Clé de chiffrement TNB_DATA_KEY ajoutée à deploy/$ENV_FILE"
 fi
 
 # ----- Pare-feu -----
@@ -192,7 +205,11 @@ cat <<EOF
    Espace personnel ... https://$DOMAINE/pro
    Code d'installation  $(grep '^SETUP_CODE=' "$ENV_FILE" | cut -d= -f2-)   (création du compte administrateur)
    Configuration ...... deploy/$ENV_FILE
-   Sauvegardes appli .. deploy/data/sauvegardes   (Administration → Sauvegardes)
+   Sauvegardes appli .. deploy/data/sauvegardes   (Administration → Sauvegardes, chiffrées)
+
+   ⚠ CLÉ DE CHIFFREMENT — recopiez-la MAINTENANT dans votre coffre-fort de mots de passe :
+     $(grep '^TNB_DATA_KEY=' "$ENV_FILE" | cut -d= -f2-)
+     Sans elle, vos sauvegardes sont illisibles (même pour vous).
 
    Commandes (depuis le dossier deploy) :
      docker compose --env-file $ENV_FILE -f $COMPOSE_FILE ps          état

@@ -25,6 +25,18 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Garder le projet sur votre ordinateur et le retirer de GitHub** : [docs/COPIE-LOCALE-ET-GITHUB.md](docs/COPIE-LOCALE-ET-GITHUB.md).
 
+**Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
+
+## Nouveautés 2.2 — sécurité et vie privée
+
+- **Chiffrement** (`TNB_DATA_KEY`) : clé de signature des billets, secrets 2FA et sauvegardes chiffrés (AES-256-GCM).
+- **Double authentification obligatoire** pour administrateurs et organisateurs (`REQUIRE_2FA=true` ou Administration → Paramètres).
+- **Agents** : plus aucune signature de billet, téléphone ni prix sur leurs téléphones.
+- **Connexion** : pas d'énumération des comptes ; un tiers ne peut plus bloquer le compte d'un autre ; PBKDF2 600 000 itérations.
+- **Clients** : politique de confidentialité (`/confidentialite`), consentement à l'inscription, téléchargement de leurs données, suppression de leur compte.
+- **Conservation** : anonymisation automatique des acheteurs après 24 mois (réglable).
+- **Android** : `http://` refusé hors réseau local. **Caddy** : journaux sans signature de billet.
+
 ## Nouveautés 2.1
 
 - **Tableau de bord**, premier onglet pour les administrateurs et les organisateurs :

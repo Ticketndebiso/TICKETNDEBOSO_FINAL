@@ -14,10 +14,20 @@ billets.mondomaine.cd {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	}
 	reverse_proxy 127.0.0.1:3000
+	# Journal d'accès SANS données personnelles : la signature des billets (paramètre s=, qui permet
+	# d'afficher un billet) et les cookies de connexion ne sont jamais écrits.
 	log {
 		output file /var/log/caddy/ticketndebiso.log {
 			roll_size 20MiB
 			roll_keep 10
+		}
+		format filter {
+			request>uri query {
+				delete s
+			}
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+			resp_headers>Set-Cookie delete
 		}
 	}
 }
