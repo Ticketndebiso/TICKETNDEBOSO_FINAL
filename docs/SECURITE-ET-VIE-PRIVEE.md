@@ -1,4 +1,4 @@
-# Sécurité des données et vie privée — Ticket Nde Biso v2.2.0
+# Sécurité des données et vie privée — Ticket Nde Biso v2.2
 
 Ce document présente l'audit de la plateforme (octobre 2026) : comment les données des utilisateurs sont protégées, ce qui a été renforcé dans la version 2.2.0, et ce qui reste à faire de votre côté.
 

@@ -153,7 +153,7 @@ jobs:
           for i in $(seq 1 40); do curl -fsS http://127.0.0.1:3000/api/health && break; sleep 1; done
           sudo journalctl -u ticketndebiso --no-pager | tail -15
           sudo journalctl -u ticketndebiso --no-pager | grep -q "mode EXPLOITATION"
-          sudo journalctl -u ticketndebiso --no-pager | grep -q "protégé(s) par TNB_DATA_KEY"
+          mysql -uroot -proot -N -e "SELECT v FROM tnb_meta WHERE k='secret'" ticketndebiso | grep -q '"enc1:'
           ps -o user= -C node | grep -q tnb
           node --input-type=module -e '
             const B = "http://127.0.0.1:3000", H = { "Content-Type": "application/json", "X-Requested-With": "kolapass", "X-Forwarded-Proto": "https" };
