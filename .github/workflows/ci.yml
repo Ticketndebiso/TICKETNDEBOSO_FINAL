@@ -146,7 +146,7 @@ jobs:
           sudo rm -rf /opt/ticketndebiso/app/server/tests
           (cd /opt/ticketndebiso/app/server && sudo npm init -y >/dev/null && sudo npm install --no-audit --no-fund mysql2@^3.11.0 >/dev/null)
           sudo chown -R root:tnb /opt/ticketndebiso/app && sudo chmod -R o-rwx /opt/ticketndebiso/app
-          sed -e 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/' -e 's/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/' -e 's|^MYSQL_URL=.*|MYSQL_URL=mysql://tnb:mdp-tnb-ci-2026@127.0.0.1:3306/ticketndebiso|' -e 's/^PAYMENT_PROVIDER=.*/PAYMENT_PROVIDER=off/' deploy/sans-docker/ticketndebiso.env.example | sudo tee /etc/ticketndebiso/ticketndebiso.env >/dev/null
+          sed -e 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/' -e 's/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/' -e 's|^MYSQL_URL=.*|MYSQL_URL=mysql://tnb:mdp-tnb-ci-2026@127.0.0.1:3306/ticketndebiso|' -e 's/^PAYMENT_PROVIDER=.*/PAYMENT_PROVIDER=off/' -e 's/^REQUIRE_2FA=.*/REQUIRE_2FA=false/' deploy/sans-docker/ticketndebiso.env.example | sudo tee /etc/ticketndebiso/ticketndebiso.env >/dev/null
           sudo chown root:tnb /etc/ticketndebiso/ticketndebiso.env && sudo chmod 640 /etc/ticketndebiso/ticketndebiso.env
           sudo cp deploy/sans-docker/ticketndebiso.service /etc/systemd/system/
           sudo systemctl daemon-reload && sudo systemctl start ticketndebiso
