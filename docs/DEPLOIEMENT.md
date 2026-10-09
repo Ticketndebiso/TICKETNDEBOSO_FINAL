@@ -94,13 +94,9 @@ Côté matériel :
 
 ### B. Synology (Container Manager)
 
-1. Copiez le projet sur le NAS, par exemple dans `docker/kolapass`.
-2. Dans `docker-compose.yml`, remplacez `CHANGEZ_MOI` par votre code d'installation.
-3. Ouvrez *Container Manager → Projet → Créer*, choisissez ce dossier et lancez la construction.
-4. Mettez en place le HTTPS :
-   - *Panneau de configuration → Sécurité → Certificat* : créez un certificat Let's Encrypt pour votre nom DDNS (`monport.synology.me`).
-   - *Portail de connexion → Avancé → Proxy inversé* : la source est `HTTPS monport.synology.me 443`, la destination `HTTP localhost 3000`.
-5. Dans `docker-compose.yml`, ajoutez `COOKIE_SECURE: "true"` et `TRUST_PROXY: "true"`, puis relancez le projet.
+Guide complet pas à pas, pour un DS923+ sous DSM 7.4 (production, HTTPS, MySQL, sauvegardes, Hyper Backup) : **[DEPLOIEMENT-SYNOLOGY.md](DEPLOIEMENT-SYNOLOGY.md)**.
+
+Le projet à importer dans Container Manager est `deploy/synology/docker-compose.yml`, et sa configuration `deploy/synology/ticketndebiso.env`.
 
 ### C. Serveur Linux / VPS avec HTTPS automatique (conseillé en production)
 

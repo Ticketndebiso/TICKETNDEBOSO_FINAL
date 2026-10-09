@@ -77,3 +77,14 @@ services:
         done
     volumes:
       - ./sauvegardes-mysql:/sauvegardes
+
+  # --- VARIANTE SANS IP PUBLIQUE : Cloudflare Tunnel (guide, section 3.5) ---------------------------
+  # Retirez les « # » des 8 lignes ci-dessous et ajoutez TUNNEL_TOKEN=… dans ticketndebiso.env.
+  # cloudflared:
+  #   image: cloudflare/cloudflared:latest
+  #   container_name: ticketndebiso-tunnel
+  #   restart: unless-stopped
+  #   command: tunnel --no-autoupdate run
+  #   env_file: ticketndebiso.env
+  #   depends_on:
+  #     - app

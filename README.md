@@ -19,6 +19,7 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 | A | MySQL fourni dans Docker | `sudo bash deploy/install.sh`, choix A |
 | B | **votre MySQL** (même serveur, autre serveur, base managée) + Docker | `sudo bash deploy/install.sh`, choix B |
 | C | **votre MySQL**, **sans Docker** (Node + systemd + Caddy) | `sudo bash deploy/sans-docker/installer-sans-docker.sh` |
+| Synology | NAS DS923+ / DSM 7.4 (Container Manager, MySQL, proxy inversé HTTPS) | guide **[docs/DEPLOIEMENT-SYNOLOGY.md](docs/DEPLOIEMENT-SYNOLOGY.md)** |
 
 **Garder le projet sur votre ordinateur et le retirer de GitHub** : [docs/COPIE-LOCALE-ET-GITHUB.md](docs/COPIE-LOCALE-ET-GITHUB.md).
 

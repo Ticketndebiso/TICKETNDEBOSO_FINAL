@@ -1,4 +1,5 @@
-# Ticket Nde Biso — déploiement (Synology Container Manager, ou tout serveur avec Docker).
+# Ticket Nde Biso — ESSAIS rapides avec Docker (fichier de données, paiement simulé).
+# PRODUCTION sur Synology : utilisez deploy/synology/docker-compose.yml (guide docs/DEPLOIEMENT-SYNOLOGY.md).
 # Serveur Linux avec HTTPS automatique : voir deploy/docker-compose.https.yml et docs/DEPLOIEMENT.md.
 # 1. Remplacez SETUP_CODE par un code secret à vous.
 # 2. Lancez : docker compose up -d --build
