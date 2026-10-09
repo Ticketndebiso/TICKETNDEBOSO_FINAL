@@ -21,6 +21,8 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 | C | **votre MySQL**, **sans Docker** (Node + systemd + Caddy) | `sudo bash deploy/sans-docker/installer-sans-docker.sh` |
 | Synology | NAS DS923+ / DSM 7.4 (Container Manager, MySQL, proxy inversé HTTPS) | guide **[docs/DEPLOIEMENT-SYNOLOGY.md](docs/DEPLOIEMENT-SYNOLOGY.md)** |
 
+**Business plan, modèle de contrat organisateur et accord de partenariat** : [docs/entreprise](docs/entreprise/README.md).
+
 **Garder le projet sur votre ordinateur et le retirer de GitHub** : [docs/COPIE-LOCALE-ET-GITHUB.md](docs/COPIE-LOCALE-ET-GITHUB.md).
 
 ## Nouveautés 2.1
