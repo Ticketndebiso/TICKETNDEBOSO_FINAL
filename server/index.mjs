@@ -4,6 +4,7 @@
 //   APP_ENV=production  mode exploitation : refuse de démarrer si un réglage est dangereux (voir plus bas)
 //   PORT                port HTTP (défaut 3000)
 //   MYSQL_URL           mysql://utilisateur:motdepasse@hôte:3306/base — données dans MySQL (production)
+//   MYSQL_HOST + MYSQL_USER/PASSWORD/DATABASE/PORT : alternative à MYSQL_URL
 //   MYSQL_SSL / MYSQL_SSL_CA  connexion chiffrée à une base distante (voir server/store-mysql.mjs)
 //   DATA_DIR            dossier du fichier de données sans MySQL (défaut ./data)
 //   SETUP_CODE          code demandé à la création du compte administrateur (sinon : code aléatoire affiché au démarrage)
@@ -30,6 +31,13 @@ const PROD = env.NODE_ENV === 'production' || process.argv.includes('--productio
 const STRICT = env.APP_ENV === 'production';
 const PORT = Number(env.PORT) || 3000;
 const DATA_DIR = path.resolve(env.DATA_DIR || './data');
+
+// MySQL décrit en plusieurs variables (Synology Container Manager : un seul fichier de configuration partagé
+// avec le conteneur MySQL) : MYSQL_HOST, MYSQL_PORT, MYSQL_DATABASE, MYSQL_USER, MYSQL_PASSWORD.
+if (!env.MYSQL_URL && env.MYSQL_HOST) {
+  const enc = encodeURIComponent;
+  env.MYSQL_URL = `mysql://${enc(env.MYSQL_USER || 'tnb')}:${enc(env.MYSQL_PASSWORD || '')}@${env.MYSQL_HOST}:${Number(env.MYSQL_PORT) || 3306}/${enc(env.MYSQL_DATABASE || 'ticketndebiso')}`;
+}
 
 // ----- Garde-fous du mode exploitation -----
 if (STRICT) {

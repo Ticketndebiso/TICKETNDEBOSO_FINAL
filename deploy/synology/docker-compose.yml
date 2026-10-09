@@ -1,0 +1,79 @@
+# Ticket Nde Biso — Synology DS923+ (DSM 7.4) avec Container Manager : application + MySQL 8.4 + sauvegardes.
+# Le HTTPS est assuré par le proxy inversé de DSM (Panneau de configuration → Portail de connexion → Avancé).
+#
+# Dans Container Manager : Projet → Créer → Chemin = ce dossier (…/ticketndebiso/deploy/synology)
+#   → « Utiliser le docker-compose.yml existant ».
+# Toute la configuration est dans ticketndebiso.env (copie de ticketndebiso.env.exemple), dans ce même dossier.
+# Guide pas à pas : docs/DEPLOIEMENT-SYNOLOGY.md
+name: ticketndebiso
+services:
+  app:
+    build: ../..
+    image: ticketndebiso:latest
+    container_name: ticketndebiso-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    env_file: ticketndebiso.env
+    environment:
+      APP_ENV: production
+      MYSQL_HOST: mysql
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "true"
+      BACKUP_DIR: /data/sauvegardes
+      TZ: Africa/Kinshasa
+    ports:
+      # Seulement sur le NAS lui-même : Internet passe par le proxy inversé HTTPS de DSM.
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./data:/data                      # sauvegardes de l'application (data/sauvegardes)
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  mysql:
+    image: mysql:8.4
+    container_name: ticketndebiso-mysql
+    restart: unless-stopped
+    env_file: ticketndebiso.env
+    environment:
+      TZ: Africa/Kinshasa
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--skip-name-resolve"]
+    volumes:
+      - ./mysql:/var/lib/mysql            # VOTRE base de données (dossier du NAS, sauvegardé par Hyper Backup)
+    # Aucun port publié : MySQL n'est joignable que par l'application.
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    security_opt:
+      - no-new-privileges:true
+
+  # Sauvegarde SQL chaque nuit à 3 h (30 jours gardés) dans ./sauvegardes-mysql
+  backup:
+    image: mysql:8.4
+    container_name: ticketndebiso-backup
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    env_file: ticketndebiso.env
+    environment:
+      TZ: Africa/Kinshasa
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          h=$$(date +%-H); m=$$(date +%-M); s=$$(( ((27 - h) % 24) * 3600 - m * 60 ))
+          [ "$$s" -le 0 ] && s=$$((s + 86400))
+          sleep "$$s"
+          f=/sauvegardes/ticketndebiso-$$(date +%Y%m%d-%H%M).sql.gz
+          MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysqldump -h mysql -uroot --single-transaction --routines "$$MYSQL_DATABASE" | gzip > "$$f" && echo "Sauvegarde : $$f"
+          find /sauvegardes -name 'ticketndebiso-*.sql.gz' -mtime +30 -delete
+        done
+    volumes:
+      - ./sauvegardes-mysql:/sauvegardes

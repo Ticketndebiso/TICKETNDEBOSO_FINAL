@@ -154,7 +154,10 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   // X-Forwarded-For par le proxy ; sinon l'en-tête est ignoré (falsifiable par le client).
   const clientIp = req => {
     const xff = trustProxy ? String(req.headers['x-forwarded-for'] || '').split(',').map(x => x.trim()).filter(Boolean) : [];
-    return xff.length ? xff[xff.length - 1] : String(req.socket.remoteAddress || '');
+    if (xff.length) return xff[xff.length - 1];
+    // Certains proxys (dont celui de DSM selon la configuration) n'envoient que X-Real-IP.
+    const real = trustProxy ? String(req.headers['x-real-ip'] || '').trim() : '';
+    return real || String(req.socket.remoteAddress || '');
   };
 
   // Dernière activité des sessions : gardée en mémoire (pas d'écriture de la base à chaque requête).

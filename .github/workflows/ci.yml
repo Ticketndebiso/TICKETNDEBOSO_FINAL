@@ -165,3 +165,26 @@ jobs:
           sudo sh -c 'gunzip -c /var/backups/ticketndebiso/*.sql.gz | grep -q "CREATE TABLE \`tnb_passes\`"'
           sudo systemctl stop ticketndebiso
           echo "Route C (sans Docker, systemd, sauvegardes appli + SQL) — OK"
+
+  # Synology DS923+ (Container Manager) : même fichier que celui importé dans DSM.
+  synology:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Projet Container Manager (deploy/synology)
+        working-directory: deploy/synology
+        run: |
+          cp ticketndebiso.env.exemple ticketndebiso.env
+          sed -i 's|^PUBLIC_URL=.*|PUBLIC_URL=https://billets-ci.synology.me|; s/^SETUP_CODE=.*/SETUP_CODE=code-synology-ci-2026/; s/^MYSQL_PASSWORD=.*/MYSQL_PASSWORD=mdpappci2026/; s/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=mdprootci2026/' ticketndebiso.env
+          docker compose up -d --build
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:3000/api/health && break; sleep 3; done
+          docker compose logs app | tail -20
+          docker compose logs app | grep -q "données : MySQL"
+          docker compose logs app | grep -q "mode EXPLOITATION"
+          docker compose ps --format '{{.Service}} {{.State}}' | tee etat.txt
+          grep -q "backup running" etat.txt
+          docker compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SHOW TABLES" ticketndebiso' | grep -q tnb_passes
+          test -d mysql && test -d data/sauvegardes
+          curl -fsS -H 'X-Real-IP: 203.0.113.7' http://127.0.0.1:3000/api/public/status >/dev/null
+          docker compose down
+          echo "Synology (Container Manager) — OK"
