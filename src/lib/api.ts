@@ -117,6 +117,8 @@ export class ApiError extends Error {
 }
 
 export const SESSION_EXPIRED_EVENT = 'kolapass:session-expired';
+/** La double authentification vient d'être rendue obligatoire pour ce compte : afficher l'écran d'activation. */
+export const NEED_2FA_EVENT = 'kolapass:need-2fa';
 
 export async function api<T = any>(method: string, url: string, body?: unknown): Promise<T> {
   let res: Response;
@@ -137,6 +139,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown):
   try { json = await res.json(); } catch { /* réponse vide */ }
   if (!res.ok) {
     if (res.status === 401 && !url.startsWith('/api/auth/')) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    if (res.status === 403 && json?.need2faSetup) window.dispatchEvent(new Event(NEED_2FA_EVENT));
     throw new ApiError(res.status, json?.error || `Erreur ${res.status}`, json);
   }
   return json as T;

@@ -31,6 +31,7 @@ function client(base, ip) {
     return { status: res.status, headers: res.headers, json: await res.json().catch(() => null) };
   };
   call.login = (login, password, otp) => call('POST', '/api/auth/login', { login, password, otp });
+  call.cookie = () => cookie;
   return call;
 }
 const now30 = () => Math.floor(Date.now() / 30_000);
@@ -116,6 +117,13 @@ r = await admin('GET', '/api/auth/me');
 ok(r.status === 200 && r.json.user.mustSetup2fa === true, '/api/auth/me : écran d\'activation demandé');
 r = await agent('GET', '/api/state');
 ok(r.status === 200, 'agent : non concerné (application Android)');
+for (const sneaky of ['/api/auth/../state', '/api/auth/%2e%2e/state', '/api/auth/me/../../users']) {
+  const raw = await new Promise(res => {
+    const req = http.request({ host: '127.0.0.1', port: srv.address().port, path: sneaky, method: sneaky.endsWith('users') ? 'POST' : 'GET', headers: { 'X-Requested-With': 'kolapass', 'X-Forwarded-For': '198.51.100.1', Cookie: admin.cookie(), 'Content-Type': 'application/json' } }, rs => { rs.resume(); rs.on('end', () => res(rs.statusCode)); });
+    req.end(sneaky.endsWith('users') ? JSON.stringify({ name: 'Intrus', login: 'intrus', role: 'admin' }) : undefined);
+  });
+  ok(raw === 403 || raw === 404, `2FA obligatoire : contournement par le chemin ${sneaky} refusé`, raw);
+}
 r = await admin('POST', '/api/auth/2fa/setup');
 const secret = r.json.secret;
 ok(store.read().users.find(u => u.login === 'chef').totpPending.startsWith('enc1:'), 'secret 2FA chiffré dans la base');
@@ -125,6 +133,8 @@ r = await admin('GET', '/api/state');
 ok(r.status === 200, 'administrateur : données accessibles après activation');
 r = await admin('POST', '/api/auth/2fa/disable', { password: 'Gombe-Kin-2026', code: totpCode(secret, now30() + 1) });
 ok(r.status === 409, '2FA obligatoire : désactivation refusée');
+r = await admin('POST', '/api/auth/2fa/setup');
+ok(r.status === 409, '2FA déjà activée : pas de remplacement du secret sans la désactiver (session volée)');
 r = await admin('PUT', '/api/settings', { retentionMonths: 3 });
 ok(r.status === 400, 'conservation : moins de 6 mois refusé');
 r = await admin('PUT', '/api/settings', { require2fa: false, retentionMonths: 12 });
@@ -182,6 +192,7 @@ const o2 = store.read().orders.find(o => o.id === order.id);
 const p2 = store.read().passes.find(p => p.orderId === order.id);
 ok(o2.userName === 'Client supprimé' && !o2.userPhone && o2.totalUSD === 10 && p2.holderName === 'Anonyme' && !p2.holderPhone, 'commandes et billets anonymisés, montants conservés');
 ok(verifyPassSignature(store.read().secret, p2, p2.qrSignature.replace('HMAC-SHA256:', '')) && p2.status === 'valid', 'billet déjà acheté : toujours valable');
+ok(!JSON.stringify(store.read().audit).includes('Jean Mbala') && !JSON.stringify(store.read().audit).includes('243991112233'), 'journal d\'audit : nom et téléphone du client effacés aussi');
 r = await client(B, '198.51.100.31').login('0991112233', 'Matadi-2026-ok');
 ok(r.status === 401, 'compte supprimé : connexion impossible');
 r = await cli('GET', '/api/state');
@@ -222,10 +233,10 @@ fsStore.flush();
 ok((fs.statSync(path.join(dd, 'kolapass.json')).mode & 0o077) === 0, 'fichier de données lisible par le seul compte du serveur (0600)');
 const daily = fs.readdirSync(path.join(dd, 'sauvegardes')).find(f => f.startsWith('kolapass-'));
 ok(daily && !('sessions' in JSON.parse(fs.readFileSync(path.join(dd, 'sauvegardes', daily), 'utf8'))), 'copie du jour sans les sessions de connexion');
-p = run({ DATA_DIR: dd, TNB_DATA_KEY: 'd'.repeat(64), SETUP_CODE: 'x', DIST_DIR: dd, PAYMENT_PROVIDER: 'off' }, ['--reset-2fa', 'personne']);
+p = run({ DATA_DIR: dd, TNB_DATA_KEY: 'd'.repeat(64), SETUP_CODE: 'x', DIST_DIR: dd, PAYMENT_PROVIDER: 'off' });
 ok(p.status === 1 && /Démarrage refusé/.test(p.stderr) && /TNB_DATA_KEY/.test(p.stderr), 'clé différente de celle utilisée : démarrage refusé', p.stderr);
-p = run({ DATA_DIR: dd, TNB_DATA_KEY: KEY, SETUP_CODE: 'x', DIST_DIR: dd, PAYMENT_PROVIDER: 'off' }, ['--reset-2fa', 'personne']);
-ok(!/Démarrage refusé/.test(p.stderr), 'bonne clé : démarrage accepté', p.stderr);
+p = spawnSync(process.execPath, ['server/index.mjs', '--production'], { env: { PATH: process.env.PATH, PORT: '3397', DATA_DIR: dd, TNB_DATA_KEY: ` ${KEY}\r`, SETUP_CODE: 'x', DIST_DIR: dd, PAYMENT_PROVIDER: 'off' }, encoding: 'utf8', timeout: 4000 });
+ok(!/Démarrage refusé/.test(p.stderr) && /prêt sur/.test(p.stdout), 'bonne clé (espaces et retour chariot ignorés) : démarrage accepté', p.stderr);
 
 console.log(`\n${passed} vérifications réussies (vie privée et protection des données).`);
 process.exit(0);

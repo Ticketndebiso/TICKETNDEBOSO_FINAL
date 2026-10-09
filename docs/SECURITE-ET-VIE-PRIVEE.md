@@ -46,6 +46,8 @@ Ce document présente l'audit de la plateforme (octobre 2026) : comment les donn
 | 11 | Double authentification **facultative** pour le personnel | un mot de passe volé suffisait | réglage « 2FA obligatoire » (`REQUIRE_2FA=true` ou Administration → Paramètres) : écran d'activation imposé |
 | 12 | L'application Android acceptait `http://` sur Internet | mot de passe des agents en clair | `http://` refusé hors réseau local (192.168.x, 10.x, 172.16-31.x) |
 | 13 | Le journal de Caddy enregistrait les liens complets des billets | quiconque lit le journal peut afficher les billets | filtre : le paramètre `s=` (signature) et les cookies ne sont plus écrits |
+| 14 | Un chemin piégé (`/api/auth/../state`) pouvait contourner la 2FA obligatoire *(trouvé par la relecture indépendante)* | accès sans 2FA | exemption limitée à 5 routes exactes, sur le chemin normalisé |
+| 15 | L'anonymisation automatique pouvait bloquer le serveur (calcul clients × commandes) | gel de plusieurs dizaines de secondes | un seul passage sur les données |
 
 ---
 
@@ -57,6 +59,7 @@ Ce document présente l'audit de la plateforme (octobre 2026) : comment les donn
 | **Consentement** | case obligatoire à l'inscription ; date et version de la politique enregistrées sur le compte |
 | **Accès / portabilité** | menu du compte → **Télécharger mes données** (fichier JSON : compte, commandes, billets, sessions) |
 | **Effacement** | menu du compte → **Supprimer mon compte** (mot de passe demandé). Nom, téléphone et e-mail sont effacés partout ; les montants restent pour la comptabilité ; les billets déjà achetés restent valables. L'administrateur peut aussi le faire sur demande : Administration → Clients → **Effacer** |
+| **Limite** | les sauvegardes (chiffrées) contiennent encore les données effacées jusqu'à leur rotation (30 sauvegardes / 14 copies quotidiennes / 30 jours de SQL) ; restaurer une ancienne sauvegarde ré-introduit des données effacées : refaites alors l'effacement des comptes concernés |
 | **Durée de conservation** | Administration → Paramètres → « Conservation des données personnelles » (24 mois par défaut, de 6 à 120). Passé ce délai après l'événement, noms et téléphones des acheteurs sont anonymisés automatiquement (billets, commandes, journal des scans) ; les comptes clients inactifs aussi |
 
 **Cadre légal** : en RDC, le Code du numérique (ordonnance-loi n° 23/010 du 13 mars 2023) encadre la protection des données personnelles. Faites relire la page `/confidentialite` (fichier `src/components/PrivacyPolicy.tsx`) par un juriste, et vérifiez les déclarations éventuelles à faire auprès de l'autorité compétente.
@@ -81,10 +84,12 @@ Ce document présente l'audit de la plateforme (octobre 2026) : comment les donn
 3. **Inscription** : le message « un compte existe déjà avec ce numéro » révèle qu'un numéro est inscrit. Il est conservé pour l'instant (sinon le client ne comprend pas pourquoi il ne peut pas s'inscrire) ; la vérification SMS le rendra inutile.
 4. **Sauvegardes SQL nocturnes** (`sauvegardes-mysql`, `/var/backups/ticketndebiso`) : elles ne sont pas chiffrées (dossier réservé à l'administrateur, `0700`/`0600`). Chiffrez la destination d'Hyper Backup / de votre copie hors site.
 5. **Organisateurs** : ils voient nom et téléphone de leurs participants. Le contrat de billetterie (docs/entreprise) leur interdit tout autre usage : faites-le signer.
-6. **Mises à jour** : appliquez les mises à jour de DSM, du système, de Docker et de Ticket Nde Biso.
+6. **Application Android** : un administrateur ou organisateur avec 2FA saisit son code à 6 chiffres à la connexion ; s'il ne l'a pas encore activée, il doit d'abord le faire sur le site (`/pro`).
+7. **Commande de secours** `--reset-2fa` : lancez-la avec la même configuration que le serveur (elle fonctionne aussi sans la clé).
+8. **Mises à jour** : appliquez les mises à jour de DSM, du système, de Docker et de Ticket Nde Biso.
 
 ---
 
 ## 7. Vérifications automatiques
 
-`node server/tests/privacy.test.mjs` (60 vérifications, lancé à chaque compilation) contrôle : vues des agents, énumération, blocage par adresse, 2FA obligatoire, chiffrement des secrets et des sauvegardes, refus d'une mauvaise clé, consentement, export, effacement, durée de conservation, permissions des fichiers. Le filtre des journaux Caddy est validé par la compilation automatique (CI).
+`node server/tests/privacy.test.mjs` (65 vérifications, lancé à chaque compilation) contrôle : vues des agents, énumération, blocage par adresse, 2FA obligatoire, chiffrement des secrets et des sauvegardes, refus d'une mauvaise clé, consentement, export, effacement, durée de conservation, permissions des fichiers. Le filtre des journaux Caddy est validé par la compilation automatique (CI).

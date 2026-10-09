@@ -47,7 +47,7 @@ export const PrivacyPolicy: React.FC = () => {
         </ul>
 
         <h2 className={h2}>5. Combien de temps ?</h2>
-        <p>Vos noms et numéros sont anonymisés automatiquement au plus tard 24 mois après l'événement (délai réglé par l'administration), et votre compte l'est s'il reste inactif aussi longtemps. Les montants des ventes sont conservés sans votre nom pour la comptabilité.</p>
+        <p>Vos noms et numéros sont anonymisés automatiquement au plus tard 24 mois après l'événement (délai réglé par l'administration), et votre compte l'est s'il reste inactif aussi longtemps. Les montants des ventes sont conservés sans votre nom pour la comptabilité. Les sauvegardes de sécurité (chiffrées, réservées à l'administration) peuvent encore contenir des données effacées jusqu'à leur remplacement automatique, au plus tard après 30 jours.</p>
 
         <h2 className={h2}>6. Sécurité</h2>
         <p>Connexion chiffrée (HTTPS), mots de passe protégés par empreinte, billets signés contre la falsification, double authentification pour le personnel, sauvegardes chiffrées, accès limité selon le rôle de chacun et journal des opérations.</p>

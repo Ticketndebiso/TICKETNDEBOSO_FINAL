@@ -340,7 +340,7 @@ class ScanActivity : AppCompatActivity() {
                 res.code to fresh
             }
             if (code == 401) return sessionExpired()
-            if (code == 403) { // mot de passe provisoire non changé
+            if (code == 403) { // mot de passe provisoire non changé, ou double authentification à activer (écran de connexion)
                 store.cookie = null
                 return sessionExpired()
             }

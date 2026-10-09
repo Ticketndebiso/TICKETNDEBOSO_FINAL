@@ -1,7 +1,7 @@
 // src/KolaPassApp.tsx — application Ticket Nde Biso reliée au serveur (données partagées entre postes).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CurrencyCode, EventTicketPass, OfflineScanItem, StoreSettings, TicketBatchRange, TicketingEvent, UserSession } from './types';
-import { api, ApiError, op, SESSION_EXPIRED_EVENT, withQrPayload, type ServerState, type ServerUser } from './lib/api';
+import { api, ApiError, NEED_2FA_EVENT, op, SESSION_EXPIRED_EVENT, withQrPayload, type ServerState, type ServerUser } from './lib/api';
 import { LoginScreen } from './components/LoginScreen';
 import { AdminPanel } from './components/AdminPanel';
 import { SubTab, TicketingProjectView } from './components/TicketingProjectView';
@@ -64,8 +64,10 @@ export const KolaPassApp: React.FC = () => {
 
   useEffect(() => {
     const onExpired = () => { setUser(null); setState(null); setNotice('Votre session a expiré : reconnectez-vous.'); };
+    const onNeed2fa = () => { api<{ user: ServerUser }>('GET', '/api/auth/me').then(r => setUser(r.user)).catch(() => {}); };
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
-    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    window.addEventListener(NEED_2FA_EVENT, onNeed2fa);
+    return () => { window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired); window.removeEventListener(NEED_2FA_EVENT, onNeed2fa); };
   }, []);
 
   const ready = !!user && !user.mustChangePassword && !user.mustSetup2fa && user.role !== 'client';

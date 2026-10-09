@@ -20,6 +20,7 @@ export const BACKUP_KINDS = ['auto', 'manuel', 'avant-restauration'];
 export const BACKUP_DEFAULTS = { enabled: true, intervalHours: 24, keep: 30 };
 const NAME_RE = /^tnb-\d{8}-\d{6}-(auto|manuel|avant-restauration)(-\d+)?\.json\.gz(\.enc)?$/;
 const KEEP_PRE_RESTORE = 10;
+const MAX_JSON = 1024 * 1024 * 1024; // 1 Go décompressé au plus (fichier piégé refusé)
 
 export class BackupError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -138,7 +139,7 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
       try { buf = decryptBuffer(buf); } catch (e) { throw new BackupError(422, e.message || 'Sauvegarde chiffrée illisible.'); }
     }
     let raw;
-    try { raw = (await gunzip(buf)).toString('utf8'); } catch { throw new BackupError(422, 'Sauvegarde illisible.'); }
+    try { raw = (await gunzip(buf, { maxOutputLength: MAX_JSON })).toString('utf8'); } catch { throw new BackupError(422, 'Sauvegarde illisible.'); }
     const meta = readMeta(name);
     if (meta?.sha256 && crypto.createHash('sha256').update(raw).digest('hex') !== meta.sha256) {
       throw new BackupError(422, 'Sauvegarde endommagée (empreinte différente) : restauration refusée.');
@@ -221,7 +222,7 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
       try { buf = decryptBuffer(buf); } catch (e) { throw new BackupError(422, e.message || 'Fichier chiffré illisible.'); }
     }
     if (buf[0] === 0x1f && buf[1] === 0x8b) {
-      try { buf = await gunzip(buf); } catch { throw new BackupError(422, 'Fichier compressé illisible.'); }
+      try { buf = await gunzip(buf, { maxOutputLength: MAX_JSON }); } catch { throw new BackupError(422, 'Fichier compressé illisible.'); }
     }
     try { return JSON.parse(buf.toString('utf8')); } catch { throw new BackupError(400, 'Fichier de sauvegarde illisible.'); }
   }

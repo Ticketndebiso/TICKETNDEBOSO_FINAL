@@ -23,6 +23,8 @@ class LoginActivity : AppCompatActivity() {
     private lateinit var server: EditText
     private lateinit var login: EditText
     private lateinit var password: EditText
+    private lateinit var otpLayout: View
+    private lateinit var otp: EditText
     private lateinit var changeBlock: View
     private lateinit var newPassword: EditText
     private lateinit var confirmPassword: EditText
@@ -42,6 +44,8 @@ class LoginActivity : AppCompatActivity() {
         server = findViewById(R.id.server)
         login = findViewById(R.id.login)
         password = findViewById(R.id.password)
+        otpLayout = findViewById(R.id.otpLayout)
+        otp = findViewById(R.id.otp)
         changeBlock = findViewById(R.id.changeBlock)
         newPassword = findViewById(R.id.newPassword)
         confirmPassword = findViewById(R.id.confirmPassword)
@@ -67,6 +71,10 @@ class LoginActivity : AppCompatActivity() {
             busy(false)
             when {
                 res == null -> if (store.hasState) openScanner() // hors ligne : on garde la session locale
+                res.ok && res.body.optJSONObject("user")?.optBoolean("mustSetup2fa") == true -> {
+                    store.cookie = null
+                    showError("La double authentification est obligatoire pour votre compte : activez-la d'abord depuis le site web (espace /pro), puis reconnectez-vous ici.")
+                }
                 res.ok && res.body.optJSONObject("user")?.optBoolean("mustChangePassword") == true -> {
                     showChange()
                 }
@@ -108,11 +116,14 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun isLocal(url: String): Boolean {
-        val host = Regex("^https?://([^/:]+)", RegexOption.IGNORE_CASE).find(url)?.groupValues?.get(1) ?: return false
-        if (host.equals("localhost", true) || host == "127.0.0.1" || host.endsWith(".local", true)) return true
-        val ip = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.\\d{1,3}\\.\\d{1,3}$").find(host) ?: return false
+        val host = Regex("^https?://\\[?([^/\\]]+?)\\]?(:\\d+)?(/|$)", RegexOption.IGNORE_CASE).find(url)?.groupValues?.get(1) ?: return false
+        val h = host.lowercase()
+        // Nom sans point (ex. http://nas:3000), domaines réservés aux réseaux privés, IPv6 locale
+        if (h.contains(':')) return h == "::1" || h.startsWith("fe80:") || h.startsWith("fd") || h.startsWith("fc") // IPv6
+        if (!h.contains('.') || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home") || h.endsWith(".internal") || h.endsWith(".home.arpa")) return true
+        val ip = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.\\d{1,3}\\.\\d{1,3}$").find(h) ?: return false
         val a = ip.groupValues[1].toInt(); val b = ip.groupValues[2].toInt()
-        return a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31)
+        return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31) || (a == 100 && b in 64..127)
     }
 
     private fun doLogin(url: String, id: String, pwd: String) {
@@ -128,14 +139,28 @@ class LoginActivity : AppCompatActivity() {
         busy(true)
         lifecycleScope.launch {
             val res = runCatching {
-                withContext(Dispatchers.IO) { api.call("POST", "/api/auth/login", JSONObject().put("login", id).put("password", pwd)) }
+                val body = JSONObject().put("login", id).put("password", pwd)
+                val code = otp.text.toString().trim()
+                if (otpLayout.visibility == View.VISIBLE && code.isNotEmpty()) body.put("otp", code)
+                withContext(Dispatchers.IO) { api.call("POST", "/api/auth/login", body) }
             }
             busy(false)
             res.onFailure { showError("Serveur injoignable : vérifiez l'adresse et le réseau (Wi-Fi / données).\n(${it.message})") }
             res.onSuccess { r ->
+                if (!r.ok && r.body.optBoolean("needOtp")) {
+                    // Compte protégé par la double authentification : code de l'application d'authentification.
+                    val first = otpLayout.visibility != View.VISIBLE
+                    otpLayout.visibility = View.VISIBLE
+                    otp.setText(""); otp.requestFocus()
+                    return@onSuccess showError(if (first) "Saisissez le code à 6 chiffres de votre application d'authentification." else r.error)
+                }
                 if (!r.ok) return@onSuccess showError(r.error)
                 val user = r.body.optJSONObject("user")
                 if (user == null) return@onSuccess showError("Réponse inattendue du serveur.")
+                if (user.optBoolean("mustSetup2fa")) {
+                    store.cookie = null
+                    return@onSuccess showError("La double authentification est obligatoire pour votre compte : activez-la d'abord depuis le site web (espace /pro), puis reconnectez-vous ici.")
+                }
                 if (user.optBoolean("mustChangePassword")) showChange()
                 else { store.userJson = user.toString(); openScanner() }
             }

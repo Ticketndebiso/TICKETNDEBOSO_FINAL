@@ -77,13 +77,23 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (Date.now() - last < (force || manual ? 1000 : 4000)) return o;
     if (checksInFlight >= 5) return o;
     lastCheck.set(id, Date.now());
-    let outcome;
+    let outcome = 'pending';
+    let adopted = null;
     checksInFlight++;
-    try { outcome = await payment.check(o); } catch (e) { console.error(`Vérification du paiement ${o.reference} impossible :`, e.message); return o; } finally { checksInFlight--; }
+    try {
+      // Numéro connu ; sinon, numéros candidats reçus par le retour de FlexPay (vérifiés un par un).
+      const probes = o.providerOrderNumber ? [null] : (o.providerCandidates || []).slice(-3);
+      if (!probes.length) probes.push(null);
+      for (const c of probes) {
+        outcome = await payment.check(c ? { ...o, providerOrderNumber: c } : o);
+        if (outcome !== 'pending') { adopted = c; break; }
+      }
+    } catch (e) { console.error(`Vérification du paiement ${o.reference} impossible :`, e.message); return o; } finally { checksInFlight--; }
     if (outcome === 'pending') return o;
     return store.write(d => {
       const x = d.orders.find(y => y.id === id);
       if (!x || !['pending', 'expired'].includes(x.status)) return x;
+      if (adopted && !x.providerOrderNumber) { x.providerOrderNumber = adopted; x.providerCandidates = undefined; }
       return outcome === 'paid' ? issueOrder(d, x, `Confirmé par ${payment.label}`) : failOrder(d, x, 'Paiement refusé ou annulé.');
     });
   }
@@ -201,11 +211,13 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     return { user: u, tokenHash: h };
   }
 
+  const TWO_FA_SETUP_PATHS = new Set(['/api/auth/me', '/api/auth/logout', '/api/auth/password', '/api/auth/2fa/setup', '/api/auth/2fa/enable']);
   async function requireUser(req, { allowPasswordChange = false } = {}) {
     const s = await sessionUser(req);
     if (!s) throw new HttpError(401, 'Session expirée : reconnectez-vous.');
     if (s.user.mustChangePassword && !allowPasswordChange) throw new HttpError(403, 'Changez d\'abord votre mot de passe provisoire.');
-    if (needs2fa(s.user) && !String(req.url || '').startsWith('/api/auth/')) {
+    // Exemption limitée aux routes d'activation (chemin normalisé : « /api/auth/../state » n'y échappe pas).
+    if (needs2fa(s.user) && !TWO_FA_SETUP_PATHS.has(new URL(req.url || '/', 'http://x').pathname)) {
       throw Object.assign(new HttpError(403, 'Activez d\'abord la double authentification (obligatoire pour votre compte).'), { extra: { need2faSetup: true } });
     }
     // Anti-CSRF : les écritures doivent venir de l'application (en-tête ajouté par fetch).
@@ -311,15 +323,15 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const num = pickAny('ordernumber', 'order_number');
       let o = (store.read().orders || []).find(x => (ref && x.reference === ref) || (num && x.providerOrderNumber === num));
       if (o && payment.name === 'flexpay' && o.provider === 'flexpay') {
-        // Numéro FlexPay inconnu (réponse initiale perdue) : adopté SEULEMENT si FlexPay confirme que ce numéro
-        // correspond bien à la référence de cette commande (un tiers ne peut pas « coller » un faux numéro).
+        // Numéro FlexPay inconnu (réponse initiale perdue) : gardé comme CANDIDAT. Il n'est adopté que lorsque
+        // FlexPay confirme qu'il correspond à cette commande (référence identique) — un faux numéro reste sans effet.
         if (!o.providerOrderNumber && num && ref === o.reference) {
           const candidate = num.slice(0, 80);
-          let verdict = 'pending';
-          try { verdict = await payment.check({ ...o, providerOrderNumber: candidate }); } catch { /* passerelle injoignable */ }
-          if (verdict !== 'pending') {
-            o = await store.write(d => { const x = d.orders.find(y => y.id === o.id); if (x && !x.providerOrderNumber) x.providerOrderNumber = candidate; return x; });
-          }
+          o = await store.write(d => {
+            const x = d.orders.find(y => y.id === o.id);
+            if (x && !x.providerOrderNumber) x.providerCandidates = [...(x.providerCandidates || []).filter(c => c !== candidate), candidate].slice(-5);
+            return x;
+          });
         }
         refreshOrder(o.id, { force: true }).catch(() => {});
       }
@@ -459,10 +471,10 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         g.n++;
         if (g.n >= MAX_FAILED_ATTEMPTS) { g.until = Date.now() + LOCK_MINUTES * 60_000; g.n = 0; }
         loginFails.set(failKey, g);
-        if (loginFails.size > 50_000) loginFails.clear();
+        if (loginFails.size > 50_000) for (const [k, v] of loginFails) { if (v.until < Date.now()) loginFails.delete(k); if (loginFails.size <= 40_000) break; }
         if (u) {
           // Garde-fou global : beaucoup d'échecs depuis des adresses différentes bloquent aussi le compte.
-          await store.write(d => {
+          await ((u.failedAttempts || 0) + 1 >= ACCOUNT_LOCK_THRESHOLD ? store.write.bind(store) : store.quiet.bind(store))(d => {
             const x = d.users.find(y => y.id === u.id);
             x.failedAttempts = (x.failedAttempts || 0) + 1;
             if (x.failedAttempts >= ACCOUNT_LOCK_THRESHOLD) {
@@ -534,6 +546,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (p === '/api/auth/2fa/setup' && m === 'POST') {
       const { user } = await requireUser(req);
       if (!['admin', 'organizer'].includes(user.role)) throw new HttpError(403, 'Double authentification réservée aux administrateurs et organisateurs.');
+      if (user.totpEnabled) throw new HttpError(409, 'Double authentification déjà activée : désactivez-la d\'abord (mot de passe + code) pour changer de téléphone.');
       const secret = newTotpSecret();
       await store.write(d => { d.users.find(x => x.id === user.id).totpPending = sealSecret(secret); });
       const issuer = store.read().settings.brandName || 'Ticket Nde Biso';
@@ -781,7 +794,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       try {
         if (rateLimited(req, 'api')) throw new HttpError(429, 'Trop de requêtes depuis cette connexion : patientez une minute.');
         // Actions sensibles (connexion, inscription, commandes, paiement) : limite plus stricte.
-        if (req.method === 'POST' && /^\/api\/(auth\/login|setup|public\/register|orders$|auth\/2fa|auth\/password)/.test(url.pathname) && rateLimited(req, 'sensitive')) {
+        if (req.method === 'POST' && /^\/api\/(auth\/login|setup|public\/register|orders$|auth\/2fa|auth\/password|me\/supprimer)/.test(url.pathname) && rateLimited(req, 'sensitive')) {
           throw new HttpError(429, 'Trop de tentatives depuis cette connexion : patientez une minute.');
         }
         // Anti-CSRF : toute écriture (y compris connexion et inscription) vient de l'application.

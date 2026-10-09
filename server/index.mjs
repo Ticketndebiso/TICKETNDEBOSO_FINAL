@@ -53,7 +53,7 @@ if (STRICT) {
   if (!['flexpay', 'off'].includes(env.PAYMENT_PROVIDER)) problems.push('PAYMENT_PROVIDER doit valoir « flexpay » (paiement réel) ou « off » : la simulation est interdite en exploitation.');
   if (env.PAYMENT_PROVIDER === 'flexpay' && env.FLEXPAY_ENV !== 'live') problems.push('FLEXPAY_ENV=live est obligatoire en exploitation (sandbox = argent fictif).');
   if (!env.MYSQL_URL) problems.push('MYSQL_URL est obligatoire en exploitation (base MySQL).');
-  if (!env.TNB_DATA_KEY || env.TNB_DATA_KEY.length < 32 || /CHANGEZ|REMPLAC/i.test(env.TNB_DATA_KEY)) problems.push('TNB_DATA_KEY : clé de chiffrement d\'au moins 32 caractères obligatoire (générez-la avec : openssl rand -hex 32, et gardez-en une copie à part).');
+  if (!env.TNB_DATA_KEY || env.TNB_DATA_KEY.trim().length < 32 || /CHANGEZ|REMPLAC/i.test(env.TNB_DATA_KEY)) problems.push('TNB_DATA_KEY : clé de chiffrement d\'au moins 32 caractères obligatoire (générez-la avec : openssl rand -hex 32, et gardez-en une copie à part).');
   if (problems.length) {
     console.error('Démarrage refusé (APP_ENV=production) :\n - ' + problems.join('\n - '));
     process.exit(1);
@@ -86,21 +86,6 @@ if (env.MYSQL_URL) {
   store = createFileStore(DATA_DIR);
 }
 
-// ----- Chiffrement des secrets (TNB_DATA_KEY) -----
-try {
-  openSecret(store.read().secret);
-  for (const u of store.read().users) { openSecret(u.totpSecret); openSecret(u.totpPending); }
-} catch (e) {
-  console.error(`Démarrage refusé : ${e.message}\nRemettez la TNB_DATA_KEY d'origine dans la configuration du serveur.`);
-  process.exit(1);
-}
-if (hasDataKey()) {
-  const sealed = await store.write(d => sealDatabaseSecrets(d));
-  if (sealed) { await store.flush?.(); console.log(`Chiffrement : ${sealed} secret(s) protégé(s) par TNB_DATA_KEY.`); }
-} else {
-  console.warn('⚠ TNB_DATA_KEY absente : clé de signature des billets et sauvegardes NON chiffrées (acceptable seulement en essai).');
-}
-
 // ----- Commande de secours : désactiver la double authentification d'un compte -----
 const resetIdx = process.argv.indexOf('--reset-2fa');
 if (resetIdx > 0) {
@@ -115,6 +100,21 @@ if (resetIdx > 0) {
   await store.flush();
   console.log(ok ? `Double authentification désactivée pour « ${login} ». Reconnectez-vous avec le mot de passe seul.` : `Compte « ${login} » introuvable.`);
   process.exit(ok ? 0 : 1);
+}
+
+// ----- Chiffrement des secrets (TNB_DATA_KEY) -----
+try {
+  openSecret(store.read().secret);
+  for (const u of store.read().users) { openSecret(u.totpSecret); openSecret(u.totpPending); }
+} catch (e) {
+  console.error(`Démarrage refusé : ${e.message}\nRemettez la TNB_DATA_KEY d'origine dans la configuration du serveur.`);
+  process.exit(1);
+}
+if (hasDataKey()) {
+  const sealed = await store.write(d => sealDatabaseSecrets(d));
+  if (sealed) { await store.flush?.(); console.log(`Chiffrement : ${sealed} secret(s) protégé(s) par TNB_DATA_KEY.`); }
+} else {
+  console.warn('⚠ TNB_DATA_KEY absente : clé de signature des billets et sauvegardes NON chiffrées (acceptable seulement en essai).');
 }
 
 let devMiddleware = null;

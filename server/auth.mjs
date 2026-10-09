@@ -40,7 +40,8 @@ export function needsRehash(stored) {
 // ---------------------------------------------------------------------------
 let DATA_KEY = null;
 export function setDataKey(raw) {
-  DATA_KEY = raw ? crypto.createHash('sha256').update(String(raw)).digest() : null;
+  const k = String(raw ?? '').trim(); // espace ou retour chariot parasite d'un fichier .env ignoré
+  DATA_KEY = k ? crypto.createHash('sha256').update(k).digest() : null;
   openCache.clear();
 }
 export const hasDataKey = () => DATA_KEY !== null;

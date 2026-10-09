@@ -823,25 +823,42 @@ export function exportPersonalData(db, u) {
 /** Efface les données d'identification d'un client (droit à l'effacement). Les montants restent (comptabilité). */
 export function anonymizeClient(db, u, reason = 'demande du client') {
   if (u.role !== CLIENT) throw new HttpError(403, 'Seuls les comptes clients se suppriment eux-mêmes ; pour le personnel, voyez l\'administrateur.');
+  anonymizeClients(db, [u], reason, { cleanAudit: true });
+  return u;
+}
+
+/** Anonymisation de plusieurs clients en un seul passage sur les données (rapide même sur une grosse base). */
+function anonymizeClients(db, users, reason, { cleanAudit }) {
+  if (!users.length) return;
   const label = 'Client supprimé';
+  const ids = new Set(users.map(u => u.id));
   for (const o of db.orders || []) {
-    if (o.userId !== u.id) continue;
+    if (!ids.has(o.userId)) continue;
     Object.assign(o, { userName: label, userPhone: '', payPhone: o.payPhone ? '••••' : o.payPhone, holderNames: (o.holderNames || []).map(() => ANON) });
   }
   const passIds = new Set();
   for (const p of db.passes) {
-    if (p.buyerUserId !== u.id) continue;
+    if (!ids.has(p.buyerUserId)) continue;
     passIds.add(p.id);
     Object.assign(p, { holderName: ANON, holderPhone: '' }); // le billet reste valable (il n'est pas lié au nom)
   }
-  for (const l of db.logs) if (passIds.has(l.passId)) l.holderName = ANON;
-  Object.assign(u, {
-    name: label, phone: '', email: undefined, login: `supprime-${u.id}`, active: false,
-    passwordHash: `supprime:${crypto.randomBytes(16).toString('hex')}`, deletedAt: nowIso(),
-  });
-  db.sessions = db.sessions.filter(s => s.userId !== u.id);
-  audit(db, null, 'Compte client anonymisé', `${u.id} — ${reason}`);
-  return u;
+  if (passIds.size) for (const l of db.logs) if (passIds.has(l.passId)) l.holderName = ANON;
+  const traces = cleanAudit ? users.flatMap(u => [u.name, u.login, u.phone, u.phone?.replace(/^\+/, ''), u.email]).filter(x => x && String(x).length >= 4) : [];
+  for (const u of users) {
+    Object.assign(u, {
+      name: label, phone: '', email: undefined, login: `supprime-${u.id}`, active: false,
+      passwordHash: `supprime:${crypto.randomBytes(16).toString('hex')}`, deletedAt: nowIso(),
+    });
+  }
+  // Journal d'audit : nom, identifiant (téléphone) et e-mail du client remplacés.
+  if (cleanAudit) {
+    for (const a of db.audit) {
+      if (ids.has(a.userId)) a.userName = label;
+      if (traces.some(t => String(a.details).includes(t))) a.details = traces.reduce((d, t) => d.split(t).join(ANON), String(a.details));
+    }
+  }
+  db.sessions = db.sessions.filter(s => !ids.has(s.userId));
+  audit(db, null, 'Compte client anonymisé', users.length === 1 ? `${users[0].id} — ${reason}` : `${users.length} comptes — ${reason}`);
 }
 
 /**
@@ -865,12 +882,10 @@ export function applyRetention(db, now = Date.now()) {
     }
     for (const e of db.events) if (oldEvents.has(e.id)) e.personalDataPurgedAt = new Date(now).toISOString();
   }
-  for (const u of db.users) {
-    if (u.role !== CLIENT || u.deletedAt) continue;
-    const last = Math.max(Date.parse(u.lastLoginAt || 0) || 0, Date.parse(u.createdAt || 0) || 0,
-      ...(db.orders || []).filter(o => o.userId === u.id).map(o => Date.parse(o.createdAt) || 0));
-    if (last && last < cutoff) { anonymizeClient(db, u, `inactif depuis plus de ${months} mois`); n++; }
-  }
+  const lastOrder = lastOrderByUser(db);
+  const dormant = db.users.filter(u => u.role === CLIENT && !u.deletedAt && (lastActivity(u, lastOrder) || Infinity) < cutoff);
+  anonymizeClients(db, dormant, `inactif depuis plus de ${months} mois`, { cleanAudit: false });
+  n += dormant.length;
   for (const a of db.audit) {
     if (Date.parse(a.at) < cutoff && a.action === 'Vente billets' && !a.anonymized) {
       a.details = String(a.details).split(' — ').map((x, i) => (i === 2 ? ANON : x)).join(' — ');
@@ -886,8 +901,19 @@ export function retentionDue(db, now = Date.now()) {
   const months = db.settings?.retentionMonths ?? DEFAULT_RETENTION_MONTHS;
   if (!(months > 0)) return false;
   const cutoff = now - months * 30.44 * 86400_000;
-  return db.events.some(e => !e.personalDataPurgedAt && Date.parse(e.eventDate) < cutoff)
-    || db.users.some(u => u.role === CLIENT && !u.deletedAt && Math.max(Date.parse(u.lastLoginAt || 0) || 0, Date.parse(u.createdAt || 0) || 0) < cutoff
-      && !(db.orders || []).some(o => o.userId === u.id && Date.parse(o.createdAt) >= cutoff))
-    || db.audit.some(a => !a.anonymized && a.action === 'Vente billets' && Date.parse(a.at) < cutoff);
+  if (db.events.some(e => !e.personalDataPurgedAt && Date.parse(e.eventDate) < cutoff)) return true;
+  if (db.audit.some(a => !a.anonymized && a.action === 'Vente billets' && Date.parse(a.at) < cutoff)) return true;
+  const lastOrder = lastOrderByUser(db);
+  return db.users.some(u => u.role === CLIENT && !u.deletedAt && (lastActivity(u, lastOrder) || Infinity) < cutoff);
 }
+
+/** Date de la dernière commande de chaque client (un seul passage sur les commandes). */
+function lastOrderByUser(db) {
+  const m = new Map();
+  for (const o of db.orders || []) {
+    const t = Date.parse(o.createdAt) || 0;
+    if (t > (m.get(o.userId) || 0)) m.set(o.userId, t);
+  }
+  return m;
+}
+const lastActivity = (u, lastOrder) => Math.max(Date.parse(u.lastLoginAt || 0) || 0, Date.parse(u.createdAt || 0) || 0, lastOrder.get(u.id) || 0);
