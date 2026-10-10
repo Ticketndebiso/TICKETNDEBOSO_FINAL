@@ -12,7 +12,7 @@ import {
   CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
   scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
-  CONTACT_TOPICS, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentsOf, onboardingOf, organizerStatusOf,
+  CONTACT_TOPICS, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
   setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
 } from './kolapass.mjs';
 import { PaymentError, createPaymentProvider, normalizePhone } from './payments.mjs';
@@ -485,10 +485,6 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       res.writeHead(200, { 'Content-Type': media.mime, 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=31536000, immutable', ...SECURITY_HEADERS, 'Content-Security-Policy': "default-src 'none'" });
       return res.end(buf);
     }
-    // Contrat de billetterie et accord de partenariat (textes publics). null : modèle livré avec l'application.
-    if ((p === '/api/public/documents' || p === '/api/organizer/documents') && m === 'GET') {
-      return send(res, 200, documentsOf(store.read()));
-    }
     // Formulaire « Nous contacter » : 5 messages par heure et par adresse.
     if (p === '/api/public/contact' && m === 'POST') {
       const ip = clientIp(req);
@@ -801,6 +797,14 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         return x;
       });
       return send(res, 200, { user: publicUser(updated), temporaryPassword: temp });
+    }
+
+    // ----- Contrat de billetterie et accord de partenariat : PAS publics. Réservés aux organisateurs connectés
+    // (épinglés sur leur écran d'accueil, lecture obligatoire) et à l'administrateur. -----
+    if (p === '/api/organizer/documents' && m === 'GET') {
+      const { user } = await requireUser(req);
+      if (!['organizer', 'admin'].includes(user.role)) throw new HttpError(403, 'Documents réservés aux organisateurs.');
+      return send(res, 200, documentTextsOf(store.read()));
     }
 
     // ----- Organisateur : écran d'accueil obligatoire (contrat, partenariat, coordonnées de transfert) -----

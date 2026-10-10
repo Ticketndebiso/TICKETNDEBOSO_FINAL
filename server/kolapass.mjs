@@ -4,6 +4,9 @@
 // billets et valide les entrées. Un billet ne peut donc être validé qu'une seule fois, même si
 // plusieurs portiques scannent en même temps.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { randomPassCode, signPass, verifyPassSignature } from './auth.mjs';
 import { amountIn, normalizePhone } from './payments.mjs';
 
@@ -93,6 +96,17 @@ export function partnerLevelsOf(settings = {}) {
 // (docs/entreprise) ; toute modification crée une nouvelle version, à accepter de nouveau.
 // ---------------------------------------------------------------------------
 export const DEFAULT_DOCUMENTS_VERSION = 'modele-2026-10';
+// Modèles livrés avec le serveur (server/modeles). Ils ne sont JAMAIS publics : seuls les organisateurs connectés
+// et l'administrateur les reçoivent (GET /api/organizer/documents).
+const MODELES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'modeles');
+const readModel = f => { try { return fs.readFileSync(path.join(MODELES, f), 'utf8'); } catch { return null; } };
+export const CONTRACT_TEMPLATE = readModel('CONTRAT-BILLETTERIE-ORGANISATEUR.md');
+export const PARTNERSHIP_TEMPLATE = readModel('ACCORD-PARTENARIAT.md');
+/** Textes en vigueur, complets (version personnalisée par l'administrateur, sinon les modèles). */
+export const documentTextsOf = db => {
+  const d = documentsOf(db);
+  return { ...d, custom: !!(d.contract || d.partnership), contract: d.contract || CONTRACT_TEMPLATE, partnership: d.partnership || PARTNERSHIP_TEMPLATE };
+};
 export const documentsOf = db => ({
   version: db.documents?.version || DEFAULT_DOCUMENTS_VERSION,
   contract: db.documents?.contract || null,

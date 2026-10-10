@@ -105,7 +105,8 @@ Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-and
 
 ### G. Site public et organisateurs inscrits en ligne (v2.3)
 - [ ] Le site public affiche la barre **Accueil · Événements · Tarifs · Nous contacter** et les boutons **S'inscrire** / **Se connecter**, sur ordinateur et sur téléphone.
-- [ ] **Tarifs** : Concerts 15 %, Concerts Pro 22 %, Billetterie en ligne 10 %, niveaux de partenariat ; les liens ouvrent le contrat et l'accord de partenariat.
+- [ ] **Tarifs** : Concerts 15 %, Concerts Pro 22 %, Billetterie en ligne 10 %, niveaux de partenariat. Le contrat et l'accord de partenariat n'apparaissent **nulle part** sur le site public (ni lien, ni texte).
+- [ ] Organisateur : après l'acceptation, les deux documents sont **épinglés** en tête de son tableau de bord (« Documents épinglés ») et s'ouvrent dans la page. Un client ou un visiteur n'y a pas accès.
 - [ ] **Événements** : chaque carte montre la photo, le prix et la date ; « Acheter un billet » sans compte demande de créer un compte client.
 - [ ] **Nous contacter** : le message envoyé arrive dans Administration → Contrôle → **Messages** ; « Marquer comme traité ».
 - [ ] **S'inscrire → Organisateur** : e-mail obligatoire ; connexion ensuite avec l'e-mail.

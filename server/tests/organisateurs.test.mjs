@@ -41,8 +41,12 @@ r = await visitor('GET', '/api/public/events');
 const plans = r.json.brand.plans;
 ok(plans.map(p => `${p.name}:${p.percent}`).join('|') === 'Concerts:15|Concerts Pro:22|Billetterie en ligne:10', 'onglet Tarifs : Concerts 15 %, Concerts Pro 22 %, Billetterie en ligne 10 %', plans);
 ok(r.json.brand.partnerLevels.map(l => l.percent).join(',') === '8,7,5', 'niveaux de partenariat publiés (Bronze 8 %, Argent 7 %, Or 5 %)');
+// Contrat et accord de partenariat : jamais publics.
 r = await visitor('GET', '/api/public/documents');
-ok(r.json.version === DEFAULT_DOCUMENTS_VERSION && r.json.contract === null, 'documents : modèles livrés avec l\'application (version par défaut)');
+ok(r.status === 404, 'documents : aucune adresse publique');
+r = await visitor('GET', '/api/organizer/documents');
+ok(r.status === 401, 'documents : refusés à un visiteur non connecté');
+ok(!JSON.stringify((await visitor('GET', '/api/public/events')).json).includes('Contrat de prestation'), 'documents : absents du catalogue public');
 
 // ----- Inscription organisateur -----
 const orga = client(B);
@@ -63,6 +67,8 @@ r = await orga('POST', '/api/events', { title: 'X', venue: 'Y', eventDate: '2027
 ok(r.status === 403 && r.json.needOnboarding, 'avant le contrat : création d\'événement refusée');
 r = await orga('GET', '/api/state');
 ok(r.status === 403 && r.json.needOnboarding, 'avant le contrat : aucune donnée accessible');
+r = await orga('GET', '/api/organizer/documents');
+ok(r.status === 200 && r.json.version === DEFAULT_DOCUMENTS_VERSION && /^# Contrat de prestation de billetterie/.test(r.json.contract) && /^# Accord de partenariat/.test(r.json.partnership) && r.json.custom === false, 'organisateur connecté (même avant l\'acceptation) : reçoit le contrat et l\'accord à lire');
 r = await orga('POST', '/api/organizer/documents', { version: 'autre', contract: true, partnership: true });
 ok(r.status === 409, 'acceptation d\'une version périmée refusée');
 r = await orga('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: false });
@@ -162,6 +168,8 @@ const cli = client(B);
 await cli('POST', '/api/public/register', { name: 'Marie', phone: '0815555555', password: 'Fleuve-2026-ok', acceptPrivacy: true });
 r = await cli('POST', '/api/orders', { eventId: ev.id, tierName: 'Standard', quantity: 1, method: 'mobile' });
 ok(r.status === 409, 'achat en ligne impossible pour un événement d\'organisateur suspendu');
+r = await cli('GET', '/api/organizer/documents');
+ok(r.status === 403, 'un client ne peut pas lire le contrat ni l\'accord de partenariat');
 r = await cli('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: true });
 ok(r.status === 403, 'un client n\'a pas accès aux fonctions organisateur');
 
@@ -171,7 +179,9 @@ r = await admin('PUT', '/api/documents', { contract: '# Contrat v2\n\nTexte fina
 ok(r.status === 200 && r.json.documents.version !== DEFAULT_DOCUMENTS_VERSION && r.json.documents.contract.startsWith('# Contrat v2'), 'admin : nouvelle version du contrat publiée');
 r = await other('GET', '/api/auth/me');
 ok(r.json.user.mustOnboard === true && r.json.user.onboarding.documentsAccepted === false, 'organisateurs : nouvelle version à relire et accepter');
-r = await other('POST', '/api/organizer/documents', { version: (await visitor('GET', '/api/public/documents')).json.version, contract: true, partnership: true });
+const docsNow = (await other('GET', '/api/organizer/documents')).json;
+ok(docsNow.custom === true && docsNow.contract.startsWith('# Contrat v2') && /^# Accord de partenariat/.test(docsNow.partnership), 'nouvelle version servie (accord : modèle conservé)');
+r = await other('POST', '/api/organizer/documents', { version: docsNow.version, contract: true, partnership: true });
 ok(r.status === 200 && r.json.user.mustOnboard === false, 'nouvelle version acceptée : accès rétabli');
 
 // ----- Tarifs et coordonnées publiques (administration) -----

@@ -2,7 +2,7 @@
 // connexion ; puis l'espace du client connecté (Mes billets, Mes commandes).
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Briefcase, Calendar, KeyRound, Loader2, Lock, MapPin, Search, Share2, Ticket, User, UserPlus } from 'lucide-react';
-import { ContactSection, DocumentsModal, EventCard, HomeSection, PricingSection, SiteFooter, type PublicView } from './PublicSite';
+import { ContactSection, EventCard, HomeSection, PricingSection, SiteFooter, type PublicView } from './PublicSite';
 import { api, ApiError, DEFAULT_BRAND, withQrPayload, type OnlineOrder, type PublicCatalog, type PublicEvent, type PublicTier, type ServerUser } from '../lib/api';
 import type { EventTicketPass } from '../types';
 import { SvgQrCode } from './SvgQrCode';
@@ -46,7 +46,6 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
     window.addEventListener('hashchange', onHash);
     return () => { window.removeEventListener('popstate', onHash); window.removeEventListener('hashchange', onHash); };
   }, []);
-  const [docs, setDocs] = useState<null | 'contract' | 'partnership'>(null);
   const [mine, setMine] = useState<{ passes: EventTicketPass[]; orders: OnlineOrder[] }>({ passes: [], orders: [] });
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('all');
@@ -163,7 +162,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
         {notice && <p className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{notice}</p>}
 
         {view === 'home' && <HomeSection brand={brand} catalog={catalog} onGo={setView} onOpenEvent={setDetail} onRegisterOrganizer={registerOrganizer} />}
-        {view === 'tarifs' && <PricingSection brand={brand} onRegisterOrganizer={registerOrganizer} onOpenDocs={setDocs} />}
+        {view === 'tarifs' && <PricingSection brand={brand} onRegisterOrganizer={registerOrganizer} />}
         {view === 'contact' && <ContactSection brand={brand} />}
 
         {view === 'events' && (
@@ -269,8 +268,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
         )}
       </main>
 
-      <SiteFooter brand={brand} catalog={catalog} onGo={setView} onRegisterOrganizer={registerOrganizer} onOpenDocs={setDocs} showPro={!user} />
-      {docs && <DocumentsModal which={docs} onClose={() => setDocs(null)} />}
+      <SiteFooter brand={brand} catalog={catalog} onGo={setView} onRegisterOrganizer={registerOrganizer} showPro={!user} />
 
       {detail && (
         <Modal title={detail.title} onClose={() => setDetail(null)} wide>

@@ -3,11 +3,10 @@
 //    puis renseigner ses coordonnées de transfert (reversements) ;
 // 2. sur son tableau de bord : statut du compte (validé par l'administrateur), coordonnées, documents.
 import React, { useEffect, useRef, useState } from 'react';
-import { BadgeCheck, Clock, FileText, Handshake, Loader2, LogOut, ShieldAlert, Wallet } from 'lucide-react';
+import { BadgeCheck, Clock, FileText, Handshake, Loader2, LogOut, Pin, ShieldAlert, Wallet, X } from 'lucide-react';
 import { api, ApiError, payoutLabel, type PayoutInfo, type ServerUser } from '../lib/api';
 import { loadDocuments, type OrganizerDocuments } from '../content/documents';
 import { MarkdownView } from './MarkdownView';
-import { DocumentsModal } from './PublicSite';
 
 const OPERATORS = ['M-Pesa', 'Orange Money', 'Airtel Money', 'Afrimoney'];
 const input = 'w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-800 focus:outline-none';
@@ -102,7 +101,7 @@ export const OrganizerOnboarding: React.FC<{ user: ServerUser; onUserChange: (u:
 
         {step === 1 ? (
           <section className="space-y-3 rounded-3xl border-2 border-sky-200 bg-white p-5 shadow-sm">
-            <p className="text-sm text-slate-700">Avant de créer et de vendre vos événements, lisez entièrement nos deux documents. Ils fixent nos engagements réciproques : commission selon la formule, encaissements, reversements, remboursements, données des participants.</p>
+            <p className="text-sm text-slate-700">Avant toute autre chose, lisez entièrement nos deux documents (ils resteront ensuite épinglés sur votre écran d'accueil, et ne sont accessibles qu'aux organisateurs). Ils fixent nos engagements réciproques : commission selon la formule, encaissements, reversements, remboursements, données des participants.</p>
             <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm font-bold" role="tablist">
               <button type="button" role="tab" aria-selected={tab === 'contract'} onClick={() => setTab('contract')} className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 ${tab === 'contract' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500'}`}><FileText className="h-4 w-4" /> Contrat {read.contract && '✓'}</button>
               <button type="button" role="tab" aria-selected={tab === 'partnership'} onClick={() => setTab('partnership')} className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 ${tab === 'partnership' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500'}`}><Handshake className="h-4 w-4" /> Partenariat {read.partnership && '✓'}</button>
@@ -158,49 +157,87 @@ export const OrganizerOnboarding: React.FC<{ user: ServerUser; onUserChange: (u:
   );
 };
 
-/** Sur le tableau de bord de l'organisateur : statut du compte, coordonnées de transfert, documents acceptés. */
+/**
+ * Documents épinglés en tête de l'écran d'accueil de l'organisateur : contrat de billetterie et accord de
+ * partenariat, toujours à portée de main (lecture dans la page). Ils ne sont visibles nulle part ailleurs :
+ * ni sur le site public, ni dans le code de l'application (le serveur les remet aux seuls organisateurs).
+ */
+export const PinnedDocuments: React.FC<{ user: ServerUser }> = ({ user }) => {
+  const [docs, setDocs] = useState<OrganizerDocuments | null>(null);
+  const [open, setOpen] = useState<null | 'contract' | 'partnership'>(null);
+  const [error, setError] = useState<string | null>(null);
+  const show = (which: 'contract' | 'partnership') => {
+    setOpen(o => (o === which ? null : which));
+    if (!docs) loadDocuments().then(setDocs).catch(e => setError(e instanceof ApiError ? e.message : 'Serveur injoignable.'));
+  };
+  const accepted = user.contractVersion
+    ? `Lu et accepté le ${fmt(user.contractAcceptedAt)} (version ${user.contractVersion})`
+    : 'Contrat signé avec l\'administration';
+  const tile = (which: 'contract' | 'partnership', title: string, icon: React.ReactNode) => (
+    <button type="button" onClick={() => show(which)} aria-expanded={open === which}
+      className={`flex items-start gap-3 rounded-xl border-2 p-3 text-left transition ${open === which ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-900 hover:border-slate-800'}`}>
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${open === which ? 'bg-white/15' : 'bg-rose-50 text-rose-700'}`}>{icon}</span>
+      <span>
+        <span className="block text-sm font-black">{title}</span>
+        <span className={`block text-xs ${open === which ? 'text-slate-300' : 'text-emerald-700'}`}>{accepted}</span>
+        <span className={`block text-xs font-bold ${open === which ? 'text-rose-200' : 'text-rose-800'}`}>{open === which ? 'Fermer' : 'Ouvrir et relire'}</span>
+      </span>
+    </button>
+  );
+  return (
+    <section aria-labelledby="docs-epingles" className="space-y-3 rounded-2xl border-2 border-slate-900 bg-slate-50 p-4">
+      <h2 id="docs-epingles" className="flex items-center gap-2 text-sm font-black text-slate-950"><Pin className="h-4 w-4 text-rose-700" /> Documents épinglés</h2>
+      <p className="text-xs text-slate-600">Vos engagements avec Ticket Nde Biso. Ils restent ici, à votre disposition. Ces documents vous sont personnels : ne les diffusez pas.</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {tile('contract', 'Contrat de billetterie', <FileText className="h-5 w-5" />)}
+        {tile('partnership', 'Accord de partenariat', <Handshake className="h-5 w-5" />)}
+      </div>
+      {open && (
+        <div className="relative rounded-xl border-2 border-slate-200 bg-white">
+          <button type="button" onClick={() => setOpen(null)} aria-label="Fermer le document" className="absolute right-2 top-2 rounded-lg p-1 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+          <div className="max-h-[60vh] overflow-y-auto p-4 pr-10" tabIndex={0} aria-label={open === 'contract' ? 'Contrat de billetterie' : 'Accord de partenariat'}>
+            {error ? <p role="alert" className="text-sm font-semibold text-rose-800">{error}</p>
+              : !docs ? <p className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Chargement…</p>
+                : <MarkdownView source={open === 'contract' ? docs.contract : docs.partnership} />}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};
+
+/** Sur le tableau de bord de l'organisateur : documents épinglés, statut du compte, coordonnées de transfert. */
 export const OrganizerAccountPanel: React.FC<{ user: ServerUser; onUserChange: (u: ServerUser) => void }> = ({ user, onUserChange }) => {
   const [editing, setEditing] = useState(false);
-  const [docs, setDocs] = useState<null | 'contract' | 'partnership'>(null);
   const status = user.organizerStatus || 'approved';
   const banner = status === 'pending'
     ? { cls: 'border-amber-300 bg-amber-50 text-amber-950', icon: <Clock className="h-5 w-5" />, title: 'Compte en attente de validation', text: 'Notre équipe vérifie votre inscription. Vous pouvez déjà préparer vos événements : ils seront mis en vente dès la validation de votre compte puis de chaque événement.' }
     : status === 'suspended'
-      ? { cls: 'border-rose-300 bg-rose-50 text-rose-950', icon: <ShieldAlert className="h-5 w-5" />, title: 'Compte suspendu', text: `${user.organizerReason ? `Motif : ${user.organizerReason}. ` : ''}Vos événements ne sont plus en vente. Contactez l'administrateur.` }
+      ? { cls: 'border-rose-300 bg-rose-50 text-rose-950', icon: <ShieldAlert className="h-5 w-5" />, title: 'Compte suspendu', text: `${user.organizerReason ? `Motif : ${user.organizerReason}. ` : ''}Vos événements ne sont plus en vente. Contactez l\'administrateur.` }
       : null;
   return (
     <div className="space-y-3">
+      <PinnedDocuments user={user} />
       {banner && (
         <div className={`flex items-start gap-3 rounded-2xl border-2 p-4 ${banner.cls}`}>
           {banner.icon}
           <div><p className="font-black">{banner.title}</p><p className="text-sm">{banner.text}</p></div>
         </div>
       )}
-      <div className="grid gap-3 md:grid-cols-2">
-        <section className="space-y-2 rounded-2xl border-2 border-sky-200 bg-white p-4">
-          <h2 className="flex items-center gap-2 text-sm font-black text-slate-950"><Wallet className="h-4 w-4 text-rose-700" /> Coordonnées de transfert</h2>
-          {editing ? (
-            <PayoutForm current={user.payoutInfo} onSaved={u => { onUserChange(u); setEditing(false); }} onCancel={() => setEditing(false)} />
-          ) : (
-            <>
-              <p className="font-mono text-sm text-slate-800">{payoutLabel(user.payoutInfo) || 'Pas encore renseignées.'}</p>
-              {!user.payoutInfo ? <p className="text-xs text-slate-500">Une fois renseignées et vérifiées par l'administrateur, vos reversements partiront uniquement vers ces coordonnées.</p> : user.payoutInfo.verifiedAt
-                ? <p className="flex items-center gap-1 text-xs font-bold text-emerald-700"><BadgeCheck className="h-4 w-4" /> Vérifiées par l'administrateur le {fmt(user.payoutInfo.verifiedAt)}</p>
-                : <p className="flex items-center gap-1 text-xs font-bold text-amber-800"><Clock className="h-4 w-4" /> En attente de vérification : reversements possibles après vérification.</p>}
-              <button type="button" onClick={() => setEditing(true)} className="rounded-xl border-2 border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-800 hover:border-slate-800">{user.payoutInfo ? 'Modifier' : 'Renseigner'}</button>
-            </>
-          )}
-        </section>
-        <section className="space-y-2 rounded-2xl border-2 border-sky-200 bg-white p-4">
-          <h2 className="flex items-center gap-2 text-sm font-black text-slate-950"><FileText className="h-4 w-4 text-rose-700" /> Contrat et partenariat</h2>
-          <p className="text-xs text-slate-700">{user.contractVersion ? `Acceptés le ${fmt(user.contractAcceptedAt)} (version ${user.contractVersion}).` : 'Contrat signé avec l\'administration.'}</p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setDocs('contract')} className="rounded-xl border-2 border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-800 hover:border-slate-800">Relire le contrat</button>
-            <button type="button" onClick={() => setDocs('partnership')} className="rounded-xl border-2 border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-800 hover:border-slate-800">Relire le partenariat</button>
-          </div>
-        </section>
-      </div>
-      {docs && <DocumentsModal which={docs} onClose={() => setDocs(null)} />}
+      <section className="space-y-2 rounded-2xl border-2 border-sky-200 bg-white p-4">
+        <h2 className="flex items-center gap-2 text-sm font-black text-slate-950"><Wallet className="h-4 w-4 text-rose-700" /> Coordonnées de transfert</h2>
+        {editing ? (
+          <PayoutForm current={user.payoutInfo} onSaved={u => { onUserChange(u); setEditing(false); }} onCancel={() => setEditing(false)} />
+        ) : (
+          <>
+            <p className="font-mono text-sm text-slate-800">{payoutLabel(user.payoutInfo) || 'Pas encore renseignées.'}</p>
+            {!user.payoutInfo ? <p className="text-xs text-slate-500">Une fois renseignées et vérifiées par l'administrateur, vos reversements partiront uniquement vers ces coordonnées.</p> : user.payoutInfo.verifiedAt
+              ? <p className="flex items-center gap-1 text-xs font-bold text-emerald-700"><BadgeCheck className="h-4 w-4" /> Vérifiées par l'administrateur le {fmt(user.payoutInfo.verifiedAt)}</p>
+              : <p className="flex items-center gap-1 text-xs font-bold text-amber-800"><Clock className="h-4 w-4" /> En attente de vérification : reversements possibles après vérification.</p>}
+            <button type="button" onClick={() => setEditing(true)} className="rounded-xl border-2 border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-800 hover:border-slate-800">{user.payoutInfo ? 'Modifier' : 'Renseigner'}</button>
+          </>
+        )}
+      </section>
     </div>
   );
 };
