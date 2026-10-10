@@ -26,6 +26,8 @@ export const COLLECTIONS = {
   payouts: { key: 'id', dir: 'front', cols: { event_id: ['VARCHAR(80)', '$.eventId'], status: ['VARCHAR(20)', '$.status'] } },
   orders: { key: 'id', dir: 'front', cols: { reference: ['VARCHAR(40)', '$.reference'], user_id: ['VARCHAR(80)', '$.userId'], event_id: ['VARCHAR(80)', '$.eventId'], status: ['VARCHAR(20)', '$.status'], created_at: ['VARCHAR(40)', '$.createdAt'] } },
   audit: { key: 'id', dir: 'front', cols: { at: ['VARCHAR(40)', '$.at'], action: ['VARCHAR(120)', '$.action'] } },
+  media: { key: 'id', dir: 'front', cols: { event_id: ['VARCHAR(80)', '$.eventId'] } },
+  messages: { key: 'id', dir: 'front', cols: { at: ['VARCHAR(40)', '$.at'] } },
 };
 const table = name => `tnb_${name}`;
 

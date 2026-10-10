@@ -12,6 +12,8 @@ import {
   CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
   scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
+  CONTACT_TOPICS, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentsOf, onboardingOf, organizerStatusOf,
+  setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
 } from './kolapass.mjs';
 import { PaymentError, createPaymentProvider, normalizePhone } from './payments.mjs';
 import { BackupError, validBackupData } from './backups.mjs';
@@ -48,7 +50,12 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   // pour les comptes qui voient des données personnelles et de l'argent : administrateurs et organisateurs.
   const needs2fa = u => !!u && ['admin', 'organizer'].includes(u.role) && !u.totpEnabled
     && (require2fa || store.read().settings.require2fa === true);
-  const selfView = u => ({ ...publicUser(u), mustSetup2fa: needs2fa(u) });
+  // Organisateur : contrat + partenariat acceptés et coordonnées de transfert renseignées avant toute opération.
+  const needsOnboarding = u => !!onboardingOf(store.read(), u) && !onboardingOf(store.read(), u).done;
+  const selfView = u => ({
+    ...publicUser(u), mustSetup2fa: needs2fa(u),
+    ...(u.role === 'organizer' ? { organizerStatus: organizerStatusOf(u), onboarding: onboardingOf(store.read(), u), mustOnboard: needsOnboarding(u) } : {}),
+  });
   // Tentatives de connexion par adresse IP (limite anti-force brute).
   const ipAttempts = new Map();
   // Échecs de connexion par (identifiant, adresse IP) : verrou local qui ne bloque pas le titulaire ailleurs.
@@ -243,10 +250,14 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (needs2fa(s.user) && !TWO_FA_SETUP_PATHS.has(new URL(req.url || '/', 'http://x').pathname)) {
       throw Object.assign(new HttpError(403, 'Activez d\'abord la double authentification (obligatoire pour votre compte).'), { extra: { need2faSetup: true } });
     }
+    if (needsOnboarding(s.user) && !ONBOARDING_PATHS.has(new URL(req.url || '/', 'http://x').pathname)) {
+      throw Object.assign(new HttpError(403, 'Lisez et acceptez le contrat et l\'accord de partenariat, puis renseignez vos coordonnées de transfert.'), { extra: { needOnboarding: true } });
+    }
     // Anti-CSRF : les écritures doivent venir de l'application (en-tête ajouté par fetch).
     if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'kolapass') throw new HttpError(403, 'Requête refusée.');
     return s;
   }
+  const ONBOARDING_PATHS = new Set([...TWO_FA_SETUP_PATHS, '/api/auth/2fa/disable', '/api/auth/confirm', '/api/auth/confirmed', '/api/organizer/documents', '/api/organizer/payout', '/api/me/donnees']);
 
   function validateLogin(login) {
     const l = String(login ?? '').trim().toLowerCase();
@@ -320,9 +331,33 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (!phone) throw new HttpError(400, 'Numéro de téléphone invalide (ex. 0812345678).');
       const email = String(body.email ?? '').trim().slice(0, 120);
       if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Adresse e-mail invalide.');
+      const asOrganizer = body.accountType === 'organizer';
+      if (body.acceptPrivacy !== true) throw new HttpError(400, 'Lisez et acceptez la politique de confidentialité pour créer votre compte.');
+      if (asOrganizer) {
+        // Organisateur : connexion par e-mail (le téléphone est réservé aux comptes clients). Compte en attente
+        // de validation par l'administrateur ; contrat et coordonnées de transfert demandés à la 1re connexion.
+        if (!email) throw new HttpError(400, 'Adresse e-mail obligatoire pour un compte organisateur (elle sert d\'identifiant).');
+        if (email.length > 60) throw new HttpError(400, 'Adresse e-mail trop longue (60 caractères au plus).');
+        const login = validateLogin(email.toLowerCase());
+        const organizationName = String(body.organizationName ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
+        if (organizationName.length < 2) throw new HttpError(400, 'Indiquez le nom de votre structure (ou votre nom d\'artiste).');
+        const problem = passwordProblem(body.password, login);
+        if (problem) throw new HttpError(400, problem);
+        a.n++; ipSignups.set(ip, a);
+        const passwordHash = await hashPassword(body.password);
+        const created = await store.write(d => {
+          if (d.users.some(x => x.login === login || (x.email && x.email.toLowerCase() === login))) throw new HttpError(409, 'Un compte existe déjà avec cette adresse e-mail : connectez-vous.');
+          const now = new Date().toISOString();
+          const u = { id: newId('usr'), name, login, phone: `+${phone}`, email: login, organizationName, role: 'organizer', organizerStatus: 'pending', selfRegistered: true, passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: now, consentAt: now, privacyVersion: PRIVACY_VERSION };
+          d.users.push(u);
+          audit(d, u, 'Inscription organisateur', `${login} — ${organizationName} (à valider)`);
+          return u;
+        });
+        const cookie = await createSession(res, created.id);
+        return send(res, 201, { user: selfView(created) }, { 'Set-Cookie': cookie });
+      }
       const problem = passwordProblem(body.password, phone);
       if (problem) throw new HttpError(400, problem);
-      if (body.acceptPrivacy !== true) throw new HttpError(400, 'Lisez et acceptez la politique de confidentialité pour créer votre compte.');
       a.n++; ipSignups.set(ip, a);
       const passwordHash = await hashPassword(body.password);
       const created = await store.write(d => {
@@ -439,6 +474,33 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (!(await verifyPassword(body.password, user.passwordHash))) throw new HttpError(401, 'Mot de passe incorrect.');
       await store.write(d => { anonymizeClient(d, d.users.find(x => x.id === user.id)); });
       return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
+    }
+
+    // Photo d'un événement (billetterie publique). Identifiant aléatoire : mise en cache illimitée.
+    const mediaMatch = /^\/api\/public\/media\/(img-[a-f0-9]{24})$/.exec(p);
+    if (mediaMatch && m === 'GET') {
+      const media = (store.read().media || []).find(x => x.id === mediaMatch[1]);
+      if (!media) throw new HttpError(404, 'Image introuvable.');
+      const buf = Buffer.from(media.data, 'base64');
+      res.writeHead(200, { 'Content-Type': media.mime, 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=31536000, immutable', ...SECURITY_HEADERS, 'Content-Security-Policy': "default-src 'none'" });
+      return res.end(buf);
+    }
+    // Contrat de billetterie et accord de partenariat (textes publics). null : modèle livré avec l'application.
+    if ((p === '/api/public/documents' || p === '/api/organizer/documents') && m === 'GET') {
+      return send(res, 200, documentsOf(store.read()));
+    }
+    // Formulaire « Nous contacter » : 5 messages par heure et par adresse.
+    if (p === '/api/public/contact' && m === 'POST') {
+      const ip = clientIp(req);
+      const k = `contact|${ip}`;
+      const c = ipSignups.get(k) || { n: 0, t: Date.now() };
+      if (Date.now() - c.t > 3600_000) { c.n = 0; c.t = Date.now(); }
+      if (c.n >= 5) throw new HttpError(429, 'Trop de messages envoyés depuis cette connexion : réessayez dans une heure, ou appelez-nous.');
+      const body = await readBody(req, 16 * 1024);
+      if (body.website) return send(res, 201, { ok: true }); // champ piège invisible : robot
+      const r = await store.write(d => createContactMessage(d, body));
+      c.n++; ipSignups.set(k, c);
+      return send(res, 201, { ok: true, id: r.id, topics: CONTACT_TOPICS });
     }
 
     if (p === '/api/public/status' && m === 'GET') {
@@ -741,8 +803,53 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       return send(res, 200, { user: publicUser(updated), temporaryPassword: temp });
     }
 
+    // ----- Organisateur : écran d'accueil obligatoire (contrat, partenariat, coordonnées de transfert) -----
+    if (p === '/api/organizer/documents' && m === 'POST') {
+      const { user } = await requireUser(req);
+      const body = await readBody(req);
+      const u = await store.write(d => acceptDocuments(d, d.users.find(x => x.id === user.id), body, clientIp(req)));
+      return send(res, 200, { user: selfView(u) });
+    }
+    if (p === '/api/organizer/payout' && m === 'PUT') {
+      const s = await requireUser(req);
+      if (s.user.role !== 'organizer') throw new HttpError(403, 'Réservé aux organisateurs.');
+      // Changer des coordonnées déjà enregistrées (là où part l'argent) : identité confirmée.
+      if (s.user.payoutInfo) requireConfirmed(s);
+      const body = await readBody(req);
+      const u = await store.write(d => setPayoutInfo(d, d.users.find(x => x.id === s.user.id), body));
+      return send(res, 200, { user: selfView(u) });
+    }
+
+    // ----- Contrôle par l'administrateur : organisateurs, coordonnées, événements, messages, documents -----
+    const orgMatch = /^\/api\/organizers\/([\w-]+)(\/verify-payout)?$/.exec(p);
+    if (orgMatch && (m === 'PATCH' || m === 'POST')) {
+      const s = await requireUser(req);
+      if (s.user.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
+      requireConfirmed(s); // valider un organisateur ou ses coordonnées de paiement : identité confirmée
+      const body = await readBody(req);
+      const u = await store.write(d => (orgMatch[2] ? verifyPayoutInfo(d, d.users.find(x => x.id === s.user.id), orgMatch[1]) : decideOrganizer(d, d.users.find(x => x.id === s.user.id), orgMatch[1], body)));
+      return send(res, 200, { user: publicUser(u) });
+    }
+    if (p === '/api/documents' && m === 'PUT') {
+      const s = await requireUser(req);
+      if (s.user.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
+      requireConfirmed(s); // textes contractuels
+      const body = await readBody(req, 1024 * 1024);
+      const docs = await store.write(d => updateDocuments(d, d.users.find(x => x.id === s.user.id), body));
+      return send(res, 200, { documents: docs });
+    }
+    const imgMatch = /^\/api\/events\/([\w-]+)\/image$/.exec(p);
+    if (imgMatch && m === 'PUT') {
+      const { user } = await requireUser(req);
+      const body = await readBody(req, 1024 * 1024);
+      const ev = await store.write(d => setEventImage(d, d.users.find(x => x.id === user.id), imgMatch[1], body));
+      return send(res, 200, { result: ev, version: store.read().version });
+    }
+
     // Opérations métier
     const routes = [
+      ['POST', /^\/api\/events\/([\w-]+)\/approval$/, (d, u, b, id) => decideEvent(d, u, id, b)],
+      ['PATCH', /^\/api\/messages\/([\w-]+)$/, (d, u, b, id) => setMessageHandled(d, u, id, b.handled)],
       ['POST', /^\/api\/events$/, (d, u, b) => createEvent(d, u, b)],
       ['PATCH', /^\/api\/events\/([\w-]+)$/, (d, u, b, id) => updateEvent(d, u, id, b)],
       ['POST', /^\/api\/passes\/sell$/, (d, u, b) => ({ passes: sellPasses(d, u, b) })],

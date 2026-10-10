@@ -1,0 +1,287 @@
+// src/components/AdminControl.tsx — contrôle par l'administrateur de tout ce que font les organisateurs :
+// comptes (validation, suspension), coordonnées de transfert (vérification), événements (validation avant mise
+// en vente), messages du site, grille tarifaire et coordonnées publiques, contrat et accord de partenariat.
+import React, { useMemo, useState } from 'react';
+import { BadgeCheck, CalendarCheck, FileText, Inbox, Mail, MessageCircle, Phone, Settings2, Users } from 'lucide-react';
+import { api, ApiError, op, payoutLabel, waNumber, type ServerState, type ServerUser } from '../lib/api';
+import type { TicketingEvent } from '../types';
+import { CONTRACT_TEMPLATE, PARTNERSHIP_TEMPLATE } from '../content/documents';
+import { DEFAULT_PLANS } from './PublicSite';
+
+type Section = 'organizers' | 'events' | 'messages' | 'pricing' | 'documents';
+const box = 'rounded-2xl border-2 border-sky-200 bg-white p-5 shadow-xs';
+const btn = 'rounded-lg border-2 px-2.5 py-1 text-xs font-bold disabled:opacity-50';
+const input = 'w-full rounded-lg border-2 border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-800 focus:outline-none';
+const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+
+/** Éléments en attente d'une décision de l'administrateur. */
+export function pendingCounts(state: ServerState) {
+  const orgs = state.users.filter(u => u.role === 'organizer');
+  const organizers = orgs.filter(u => u.organizerStatus === 'pending' && u.active).length;
+  const payouts = orgs.filter(u => u.payoutInfo && !u.payoutInfo.verifiedAt).length;
+  const events = state.events.filter(e => e.approval === 'pending' || e.changedAfterApprovalAt).length;
+  const messages = (state.messages || []).filter(m => !m.handled).length;
+  return { organizers, payouts, events, messages, total: organizers + payouts + events + messages };
+}
+
+export const AdminControl: React.FC<{ state: ServerState; onChanged: () => void; onNotify: (t: 'success' | 'error', m: string) => void }> = ({ state, onChanged, onNotify }) => {
+  const counts = pendingCounts(state);
+  const [section, setSection] = useState<Section>(counts.events ? 'events' : 'organizers');
+  const [busy, setBusy] = useState<string | null>(null);
+  const run = async (key: string, fn: () => Promise<unknown>, success: string) => {
+    setBusy(key);
+    try { await fn(); onNotify('success', success); onChanged(); }
+    catch (e) { onNotify('error', e instanceof ApiError ? e.message : 'Erreur inattendue.'); }
+    finally { setBusy(null); }
+  };
+  const sections: Array<[Section, string, React.ReactNode, number]> = [
+    ['organizers', 'Organisateurs', <Users className="h-4 w-4" />, counts.organizers + counts.payouts],
+    ['events', 'Événements à valider', <CalendarCheck className="h-4 w-4" />, counts.events],
+    ['messages', 'Messages', <Inbox className="h-4 w-4" />, counts.messages],
+    ['pricing', 'Tarifs et contact', <Settings2 className="h-4 w-4" />, 0],
+    ['documents', 'Contrat et partenariat', <FileText className="h-4 w-4" />, 0],
+  ];
+  return (
+    <section className={`${box} space-y-4`} aria-labelledby="ctrl-title">
+      <div>
+        <h2 id="ctrl-title" className="text-base font-black text-slate-950">Contrôle des organisateurs et du site public</h2>
+        <p className="text-xs text-slate-500">Les organisateurs ne vendent rien sans votre validation : compte, coordonnées de transfert et chaque événement.</p>
+      </div>
+      <nav className="flex flex-wrap gap-1.5" aria-label="Sections du contrôle">
+        {sections.map(([id, label, icon, n]) => (
+          <button key={id} type="button" onClick={() => setSection(id)} aria-current={section === id ? 'page' : undefined} className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold ${section === id ? 'border-slate-800 bg-slate-800 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'}`}>
+            {icon} {label}{n > 0 && <span className="rounded-full bg-amber-400 px-1.5 text-[10px] font-black text-slate-950">{n}</span>}
+          </button>
+        ))}
+      </nav>
+      {section === 'organizers' && <OrganizersSection state={state} busy={busy} run={run} />}
+      {section === 'events' && <EventsSection state={state} busy={busy} run={run} />}
+      {section === 'messages' && <MessagesSection state={state} busy={busy} run={run} />}
+      {section === 'pricing' && <PricingSettings state={state} busy={busy} run={run} />}
+      {section === 'documents' && <DocumentsSettings state={state} busy={busy} run={run} />}
+    </section>
+  );
+};
+
+type RunFn = (key: string, fn: () => Promise<unknown>, success: string) => Promise<void>;
+interface SectionProps { state: ServerState; busy: string | null; run: RunFn }
+
+const STATUS: Record<string, [string, string]> = {
+  pending: ['En attente', 'border-amber-300 bg-amber-50 text-amber-900'],
+  approved: ['Validé', 'border-emerald-300 bg-emerald-50 text-emerald-900'],
+  suspended: ['Suspendu', 'border-rose-300 bg-rose-50 text-rose-900'],
+};
+
+const OrganizersSection: React.FC<SectionProps> = ({ state, busy, run }) => {
+  const docsVersion = state.documents?.version;
+  const orgs = useMemo(() => state.users.filter(u => u.role === 'organizer')
+    .sort((a, b) => Number(b.organizerStatus === 'pending') - Number(a.organizerStatus === 'pending') || Number(!!b.payoutInfo && !b.payoutInfo.verifiedAt) - Number(!!a.payoutInfo && !a.payoutInfo.verifiedAt)), [state.users]);
+  const decide = (u: ServerUser, status: 'approved' | 'suspended' | 'pending') => {
+    let reason = '';
+    if (status === 'suspended') { reason = window.prompt(`Motif de la suspension de ${u.name} (affiché à l'organisateur) :`) || ''; if (!reason.trim()) return; }
+    run(`${u.id}-${status}`, () => api('PATCH', `/api/organizers/${u.id}`, { status, reason }), status === 'approved' ? 'Organisateur validé.' : status === 'suspended' ? 'Organisateur suspendu : ses événements sont retirés de la vente.' : 'Organisateur remis en attente.');
+  };
+  if (!orgs.length) return <p className="text-sm text-slate-500">Aucun organisateur pour le moment.</p>;
+  return (
+    <ul className="space-y-3">
+      {orgs.map(u => {
+        const st = STATUS[u.organizerStatus || 'approved'];
+        const evCount = state.events.filter(e => e.ownerId === u.id).length;
+        return (
+          <li key={u.id} className="space-y-2 rounded-xl border-2 border-slate-200 p-3 text-xs">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="text-sm font-black text-slate-950">{u.organizationName || u.name} <span className={`ml-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${st[1]}`}>{st[0]}</span>{!u.active && <span className="ml-1 rounded-md border border-slate-300 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">Désactivé</span>}</p>
+                <p className="text-slate-600">{u.name} · {u.login} · {u.phone} · {evCount} événement(s) · {u.selfRegistered ? `inscrit en ligne le ${fmt(u.createdAt)}` : 'créé par l\'administration'}</p>
+                {u.organizerReason && <p className="text-rose-800">Motif : {u.organizerReason}</p>}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {u.organizerStatus !== 'approved' && <button type="button" disabled={!!busy} onClick={() => decide(u, 'approved')} className={`${btn} border-emerald-600 bg-emerald-600 text-white`}>Valider</button>}
+                {u.organizerStatus !== 'suspended' && <button type="button" disabled={!!busy} onClick={() => decide(u, 'suspended')} className={`${btn} border-rose-400 text-rose-800`}>Suspendre</button>}
+                {u.organizerStatus === 'suspended' && <button type="button" disabled={!!busy} onClick={() => decide(u, 'pending')} className={`${btn} border-slate-300 text-slate-700`}>Remettre en attente</button>}
+              </div>
+            </div>
+            <div className="grid gap-2 md:grid-cols-2">
+              <div className="rounded-lg bg-slate-50 p-2">
+                <p className="font-bold text-slate-800">Contrat et partenariat</p>
+                {u.contractVersion
+                  ? <p className={u.contractVersion === docsVersion ? 'text-emerald-800' : 'text-amber-800'}>Acceptés le {fmt(u.contractAcceptedAt)} (version {u.contractVersion}{u.contractVersion === docsVersion ? '' : ' — ancienne version : sera redemandée'})</p>
+                  : <p className="text-amber-800">Pas encore acceptés.</p>}
+              </div>
+              <div className="rounded-lg bg-slate-50 p-2">
+                <p className="font-bold text-slate-800">Coordonnées de transfert</p>
+                {u.payoutInfo ? (
+                  <>
+                    <p className="font-mono text-slate-800">{payoutLabel(u.payoutInfo)}</p>
+                    {u.payoutInfo.verifiedAt
+                      ? <p className="flex items-center gap-1 text-emerald-800"><BadgeCheck className="h-3.5 w-3.5" /> Vérifiées le {fmt(u.payoutInfo.verifiedAt)} par {u.payoutInfo.verifiedBy}</p>
+                      : (
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                          <span className="text-amber-800">À vérifier (saisies le {fmt(u.payoutInfo.updatedAt)}) : appelez le titulaire avant de valider.</span>
+                          <button type="button" disabled={!!busy} onClick={() => run(`${u.id}-pay`, () => api('POST', `/api/organizers/${u.id}/verify-payout`, {}), 'Coordonnées de transfert vérifiées.')} className={`${btn} border-slate-800 bg-slate-800 text-white`}>Marquer comme vérifiées</button>
+                        </div>
+                      )}
+                  </>
+                ) : <p className="text-amber-800">Pas encore renseignées.</p>}
+              </div>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
+
+const EventsSection: React.FC<SectionProps> = ({ state, busy, run }) => {
+  const plans = state.settings.plans?.length ? state.settings.plans : DEFAULT_PLANS;
+  const list = state.events.filter(e => e.approval === 'pending' || e.changedAfterApprovalAt || e.approval === 'rejected')
+    .sort((a, b) => Number(b.approval === 'pending') - Number(a.approval === 'pending'));
+  const owner = (e: TicketingEvent) => state.users.find(u => u.id === e.ownerId);
+  const decide = (e: TicketingEvent, decision: 'approved' | 'rejected') => {
+    let reason = '';
+    if (decision === 'rejected') { reason = window.prompt(`Motif du refus de « ${e.title} » (affiché à l'organisateur) :`) || ''; if (!reason.trim()) return; }
+    run(`${e.id}-${decision}`, () => op('POST', `/api/events/${e.id}/approval`, { decision, reason }), decision === 'approved' ? 'Événement validé : il peut être mis en vente.' : 'Événement refusé.');
+  };
+  if (!list.length) return <p className="text-sm text-slate-500">Aucun événement en attente. Les nouveaux événements des organisateurs apparaîtront ici.</p>;
+  return (
+    <ul className="space-y-3">
+      {list.map(e => {
+        const o = owner(e);
+        const ownerOk = !o || !o.organizerStatus || o.organizerStatus === 'approved';
+        return (
+          <li key={e.id} className="flex flex-col gap-3 rounded-xl border-2 border-slate-200 p-3 text-xs sm:flex-row">
+            <div className="flex aspect-[16/9] w-full shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 text-[11px] text-slate-400 sm:w-44">
+              {e.imageId ? <img src={`/api/public/media/${e.imageId}`} alt="" className="h-full w-full object-cover" /> : 'Pas de photo'}
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="text-sm font-black text-slate-950">{e.title} <span className="font-mono text-[11px] text-slate-500">{e.code}</span></p>
+              <p className="text-slate-600">{fmt(e.eventDate)} · {e.venue}{e.city ? `, ${e.city}` : ''} · {e.category}</p>
+              <p className="text-slate-600">Organisateur : <strong>{o?.organizationName || e.organizerName}</strong>{o && !ownerOk && <span className="ml-1 font-bold text-amber-800">(compte non validé)</span>}</p>
+              <p className="text-slate-600">{e.tiers.filter(t => t.capacity > 0).map(t => `${t.name} ${t.priceUSD} $ × ${t.capacity}`).join(' · ')}</p>
+              {e.description && <p className="line-clamp-3 text-slate-500">{e.description}</p>}
+              {e.approval === 'rejected' && <p className="font-bold text-rose-800">Refusé : {e.approvalReason}</p>}
+              {e.changedAfterApprovalAt && e.approval === 'approved' && <p className="font-bold text-amber-800">Modifié par l'organisateur le {fmt(e.changedAfterApprovalAt)} après validation : vérifiez.</p>}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <label className="flex items-center gap-1 font-bold text-slate-700">Formule
+                  <select value={e.plan || ''} disabled={!!busy} onChange={ev => run(`${e.id}-plan`, () => op('PATCH', `/api/events/${e.id}`, { plan: ev.target.value }), 'Formule modifiée.')} className="rounded-lg border-2 border-slate-300 px-1.5 py-0.5">
+                    {!e.plan && <option value="">— ({e.commissionRatePercent} %)</option>}
+                    {plans.map(p => <option key={p.id} value={p.id}>{p.name} ({p.percent} %)</option>)}
+                  </select>
+                </label>
+                <span className="font-mono font-bold text-rose-800">Commission : {e.commissionRatePercent} %</span>
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-row gap-1.5 sm:flex-col">
+              {(e.approval !== 'approved' || e.changedAfterApprovalAt) && <button type="button" disabled={!!busy || !ownerOk} title={ownerOk ? '' : 'Validez d\'abord le compte de l\'organisateur'} onClick={() => decide(e, 'approved')} className={`${btn} border-emerald-600 bg-emerald-600 text-white`}>{e.changedAfterApprovalAt && e.approval === 'approved' ? 'Modifications vues' : 'Valider'}</button>}
+              {e.approval !== 'rejected' && <button type="button" disabled={!!busy} onClick={() => decide(e, 'rejected')} className={`${btn} border-rose-400 text-rose-800`}>Refuser</button>}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
+
+const MessagesSection: React.FC<SectionProps> = ({ state, busy, run }) => {
+  const [showAll, setShowAll] = useState(false);
+  const all = state.messages || [];
+  const list = showAll ? all : all.filter(m => !m.handled);
+  return (
+    <div className="space-y-3">
+      <label className="flex items-center gap-2 text-xs font-bold text-slate-700"><input type="checkbox" checked={showAll} onChange={e => setShowAll(e.target.checked)} /> Afficher aussi les messages traités ({all.filter(m => m.handled).length})</label>
+      {!list.length && <p className="text-sm text-slate-500">Aucun message {showAll ? '' : 'à traiter'}.</p>}
+      <ul className="space-y-2">
+        {list.map(m => (
+          <li key={m.id} className={`space-y-1 rounded-xl border-2 p-3 text-xs ${m.handled ? 'border-slate-200 bg-slate-50' : 'border-amber-300 bg-white'}`}>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <p><strong className="text-sm text-slate-950">{m.name}</strong> · <span className="font-bold text-sky-800">{m.topic}</span> · {fmt(m.at)}</p>
+              <button type="button" disabled={!!busy} onClick={() => run(m.id, () => op('PATCH', `/api/messages/${m.id}`, { handled: !m.handled }), m.handled ? 'Message remis à traiter.' : 'Message marqué comme traité.')} className={`${btn} ${m.handled ? 'border-slate-300 text-slate-700' : 'border-emerald-600 bg-emerald-600 text-white'}`}>{m.handled ? 'Remettre à traiter' : 'Marquer comme traité'}</button>
+            </div>
+            <p className="whitespace-pre-line text-slate-700">{m.message}</p>
+            <div className="flex flex-wrap gap-3 pt-1 font-bold">
+              {m.email && <a href={`mailto:${m.email}?subject=${encodeURIComponent(`Re : ${m.topic}`)}`} className="flex items-center gap-1 text-slate-800 underline"><Mail className="h-3.5 w-3.5" /> {m.email}</a>}
+              {m.phone && <a href={`tel:${m.phone.replace(/\s/g, '')}`} className="flex items-center gap-1 text-slate-800 underline"><Phone className="h-3.5 w-3.5" /> {m.phone}</a>}
+              {m.phone && <a href={`https://wa.me/${waNumber(m.phone)}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-emerald-800 underline"><MessageCircle className="h-3.5 w-3.5" /> WhatsApp</a>}
+              {m.handled && m.handledBy && <span className="font-normal text-slate-500">Traité par {m.handledBy}</span>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+};
+
+const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
+  const s = state.settings;
+  const [contact, setContact] = useState({ contactEmail: s.contactEmail || '', contactAddress: s.contactAddress || '', whatsapp: s.whatsapp || '', contactHours: s.contactHours || '' });
+  const [plans, setPlans] = useState((s.plans?.length ? s.plans : DEFAULT_PLANS).map(p => ({ id: p.id, name: p.name, percent: String(p.percent), description: p.description })));
+  const [levels, setLevels] = useState((s.partnerLevels || []).map(l => ({ name: l.name, percent: String(l.percent) })));
+  return (
+    <form className="space-y-5" onSubmit={e => {
+      e.preventDefault();
+      run('pricing', () => op('PUT', '/api/settings', {
+        ...contact,
+        plans: plans.map(p => ({ id: p.id, percent: Number(p.percent.replace(',', '.')), description: p.description })),
+        partnerLevels: levels.map(l => ({ name: l.name, percent: Number(l.percent.replace(',', '.')) })),
+      }), 'Tarifs et coordonnées enregistrés : visibles tout de suite sur le site.');
+    }}>
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-black text-slate-950">Coordonnées (onglet « Nous contacter » et pied de page)</legend>
+        <p className="text-[11px] text-slate-500">Le téléphone principal se règle dans Personnalisation.</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="block text-xs font-bold text-slate-700">E-mail<input type="email" value={contact.contactEmail} onChange={e => setContact({ ...contact, contactEmail: e.target.value })} className={input} /></label>
+          <label className="block text-xs font-bold text-slate-700">WhatsApp<input value={contact.whatsapp} onChange={e => setContact({ ...contact, whatsapp: e.target.value })} className={input} placeholder="0812345678" /></label>
+          <label className="block text-xs font-bold text-slate-700">Adresse<input value={contact.contactAddress} onChange={e => setContact({ ...contact, contactAddress: e.target.value })} className={input} placeholder="Avenue…, Gombe, Kinshasa" /></label>
+          <label className="block text-xs font-bold text-slate-700">Horaires<input value={contact.contactHours} onChange={e => setContact({ ...contact, contactHours: e.target.value })} className={input} placeholder="Lundi–samedi, 8 h – 19 h" /></label>
+        </div>
+      </fieldset>
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-black text-slate-950">Formules (onglet « Tarifs » et création d'événement)</legend>
+        <p className="text-[11px] text-slate-500">Le pourcentage s'applique aux nouveaux événements ; ceux déjà créés gardent leur taux. Pensez à mettre le contrat (article 6.1) en cohérence.</p>
+        {plans.map((p, i) => (
+          <div key={p.id} className="grid gap-2 rounded-lg bg-slate-50 p-2 sm:grid-cols-[10rem_6rem_1fr]">
+            <p className="self-center text-xs font-black text-slate-900">{p.name}</p>
+            <label className="text-xs font-bold text-slate-700">%<input inputMode="decimal" value={p.percent} onChange={e => setPlans(plans.map((x, j) => (j === i ? { ...x, percent: e.target.value } : x)))} className={`${input} font-mono`} /></label>
+            <label className="text-xs font-bold text-slate-700">Description<input value={p.description} maxLength={500} onChange={e => setPlans(plans.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)))} className={input} /></label>
+          </div>
+        ))}
+      </fieldset>
+      {levels.length > 0 && (
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-black text-slate-950">Niveaux de partenariat (commission sur les événements du partenaire)</legend>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {levels.map((l, i) => (
+              <label key={l.name} className="text-xs font-bold text-slate-700">{l.name} (%)<input inputMode="decimal" value={l.percent} onChange={e => setLevels(levels.map((x, j) => (j === i ? { ...x, percent: e.target.value } : x)))} className={`${input} font-mono`} /></label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      <button disabled={!!busy} className={`${btn} border-slate-800 bg-slate-800 px-4 py-2 text-white`}>{busy === 'pricing' ? 'Enregistrement…' : 'Enregistrer'}</button>
+    </form>
+  );
+};
+
+const DocumentsSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
+  const docs = state.documents;
+  const [contract, setContract] = useState(docs?.contract || CONTRACT_TEMPLATE);
+  const [partnership, setPartnership] = useState(docs?.partnership || PARTNERSHIP_TEMPLATE);
+  const placeholders = (contract.match(/\\\[[^\]]*\\\]/g) || []).length + (partnership.match(/\\\[[^\]]*\\\]/g) || []).length;
+  const accepted = state.users.filter(u => u.role === 'organizer' && u.contractVersion === docs?.version).length;
+  return (
+    <div className="space-y-3 text-xs">
+      <p className="text-slate-700">Version en vigueur : <strong className="font-mono">{docs?.version}</strong>{docs?.updatedAt ? ` (modifiée le ${fmt(docs.updatedAt)})` : ' — modèles livrés avec l\'application'} · acceptée par {accepted} organisateur(s).</p>
+      {placeholders > 0 && <p className="rounded-lg border border-amber-300 bg-amber-50 p-2 font-semibold text-amber-950">{placeholders} passage(s) entre crochets restent à compléter (dénomination, RCCM, adresse…). Complétez-les, faites relire par un avocat, puis enregistrez : c'est cette version que les organisateurs liront et accepteront.</p>}
+      <p className="text-slate-500">Enregistrer crée une nouvelle version : chaque organisateur devra la relire et l'accepter à sa prochaine connexion. Format : Markdown (titres #, listes -, tableaux |, **gras**).</p>
+      <label className="block font-bold text-slate-700">Contrat de prestation de billetterie
+        <textarea rows={12} value={contract} onChange={e => setContract(e.target.value)} className={`${input} font-mono`} />
+      </label>
+      <label className="block font-bold text-slate-700">Accord de partenariat
+        <textarea rows={12} value={partnership} onChange={e => setPartnership(e.target.value)} className={`${input} font-mono`} />
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={!!busy} onClick={() => { if (window.confirm('Publier cette nouvelle version ? Tous les organisateurs devront l\'accepter de nouveau.')) run('docs', () => api('PUT', '/api/documents', { contract, partnership }), 'Nouvelle version publiée.'); }} className={`${btn} border-slate-800 bg-slate-800 px-4 py-2 text-white`}>Publier la nouvelle version</button>
+        {(docs?.contract || docs?.partnership) && <button type="button" disabled={!!busy} onClick={() => { if (window.confirm('Revenir aux modèles livrés avec l\'application ? Une nouvelle version sera à accepter.')) { setContract(CONTRACT_TEMPLATE); setPartnership(PARTNERSHIP_TEMPLATE); run('docs', () => api('PUT', '/api/documents', { contract: null, partnership: null }), 'Modèles rétablis.'); } }} className={`${btn} border-slate-300 px-4 py-2 text-slate-700`}>Revenir aux modèles</button>}
+      </div>
+    </div>
+  );
+};
