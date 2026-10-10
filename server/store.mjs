@@ -38,6 +38,8 @@ export const EMPTY_DB = () => ({
   payouts: [],
   orders: [],   // commandes en ligne des clients
   audit: [],
+  media: [],    // photos des événements (servies par /api/public/media/:id)
+  messages: [], // messages du formulaire « Nous contacter »
 });
 
 export function createFileStore(dataDir) {

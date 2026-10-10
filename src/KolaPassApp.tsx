@@ -1,7 +1,10 @@
 // src/KolaPassApp.tsx — application Ticket Nde Biso reliée au serveur (données partagées entre postes).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CurrencyCode, EventTicketPass, OfflineScanItem, StoreSettings, TicketBatchRange, TicketingEvent, UserSession } from './types';
-import { api, ApiError, NEED_2FA_EVENT, op, SESSION_EXPIRED_EVENT, withQrPayload, type ServerState, type ServerUser } from './lib/api';
+import { api, ApiError, NEED_2FA_EVENT, op, payoutLabel, SESSION_EXPIRED_EVENT, setConfirmIdentityHandler, withQrPayload, type ServerState, type ServerUser } from './lib/api';
+import { ConfirmIdentityModal } from './components/ConfirmIdentityModal';
+import { OrganizerAccountPanel, OrganizerOnboarding } from './components/OrganizerSpace';
+import { AdminControl, pendingCounts } from './components/AdminControl';
 import { LoginScreen } from './components/LoginScreen';
 import { AdminPanel } from './components/AdminPanel';
 import { SubTab, TicketingProjectView } from './components/TicketingProjectView';
@@ -70,7 +73,21 @@ export const KolaPassApp: React.FC = () => {
     return () => { window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired); window.removeEventListener(NEED_2FA_EVENT, onNeed2fa); };
   }, []);
 
-  const ready = !!user && !user.mustChangePassword && !user.mustSetup2fa && user.role !== 'client';
+  const ready = !!user && !user.mustChangePassword && !user.mustSetup2fa && !user.mustOnboard && user.role !== 'client';
+
+  // Confirmation d'identité demandée par le serveur avant une action sensible : fenêtre, puis la requête repart.
+  const [confirming, setConfirming] = useState(false);
+  const confirmResolve = useRef<((ok: boolean) => void) | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    setConfirmIdentityHandler(() => new Promise<boolean>(resolve => {
+      confirmResolve.current?.(false);
+      confirmResolve.current = resolve;
+      setConfirming(true);
+    }));
+    return () => { setConfirmIdentityHandler(null); confirmResolve.current?.(false); confirmResolve.current = null; setConfirming(false); };
+  }, [ready]);
+  const endConfirm = (ok: boolean) => { setConfirming(false); confirmResolve.current?.(ok); confirmResolve.current = null; };
   useEffect(() => { if (state?.settings.brandName) document.title = `${state.settings.brandName} — Espace professionnel`; }, [state?.settings.brandName]);
 
   // Chargement + actualisation automatique (toutes les 5 s, ou au retour sur l'onglet).
@@ -156,17 +173,24 @@ export const KolaPassApp: React.FC = () => {
       </div>
     );
   }
+  // Organisateur : contrat + partenariat à accepter, puis coordonnées de transfert, avant d'accéder à son espace.
+  if (user?.role === 'organizer' && user.mustOnboard) {
+    return <OrganizerOnboarding user={user} onUserChange={u => setUser(u)} onLogout={logout} />;
+  }
   // Visiteurs et clients : billetterie en ligne.
   if (!user || user.role === 'client') {
     return <ClientPortal user={user} notice={notice} onAuthenticated={u => { setNotice(null); setUser(u); }} onLogout={logout} />;
   }
   if (!state || !storeSettings || !session) return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Chargement des données…</div>;
 
-  const tabs = tabsFor(user.role, { batches: state.batches.length, passes: state.passes.length, logs: state.logs.length, orders: state.orderStats?.paid });
+  const pending = user.role === 'admin' ? pendingCounts(state) : null;
+  const tabs = tabsFor(user.role, { batches: state.batches.length, passes: state.passes.length, logs: state.logs.length, orders: state.orderStats?.paid })
+    .map(t => (t.id === 'admin' && pending?.total ? { ...t, label: `${t.label} (${pending.total} à traiter)` } : t));
   const organizers = state.users.filter(u => u.role === 'organizer' && u.active).map(u => ({ id: u.id, name: u.name, phone: u.phone }));
 
   return (
     <div className="min-h-screen flex flex-col bg-linear-to-b from-sky-50 via-sky-100/30 to-blue-50/50 text-slate-900">
+      {confirming && <ConfirmIdentityModal needOtp={!!user.totpEnabled} onDone={endConfirm} />}
       <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b-2 border-sky-300 bg-white/95 backdrop-blur-xs px-4 sm:px-6 py-3 shadow-2xs">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 min-w-8 px-1 items-center justify-center rounded-lg border border-rose-600 bg-rose-700 text-white font-mono text-xs font-bold">{state.settings.logoText || 'TNB'}</span>
@@ -200,6 +224,18 @@ export const KolaPassApp: React.FC = () => {
       </nav>
 
       <main className="flex-1 mx-auto w-full max-w-[1400px] px-3 sm:px-6 py-6">
+        {tab === 'dashboard' && user.role === 'organizer' && <div className="mb-5"><OrganizerAccountPanel user={user} onUserChange={setUser} /></div>}
+        {tab === 'dashboard' && pending && pending.total > 0 && (
+          <button type="button" onClick={() => setTab('admin')} className="mb-5 flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-left text-sm text-amber-950 hover:bg-amber-100">
+            <span className="font-black">À traiter : {[
+              pending.organizers && `${pending.organizers} organisateur(s) à valider`,
+              pending.payouts && `${pending.payouts} coordonnée(s) de transfert à vérifier`,
+              pending.events && `${pending.events} événement(s) à valider ou à revoir`,
+              pending.messages && `${pending.messages} message(s) de contact`,
+            ].filter(Boolean).join(' · ')}</span>
+            <span className="font-bold underline">Ouvrir l'administration</span>
+          </button>
+        )}
         {tab === 'dashboard' ? (
           <DashboardView
             events={state.events} passes={state.passes} logs={state.logs} orders={state.orders || []}
@@ -208,7 +244,10 @@ export const KolaPassApp: React.FC = () => {
             onOpen={t => setTab(t)}
           />
         ) : tab === 'admin' ? (
-          <AdminPanel state={state} currentUser={user} onChanged={() => refresh(true)} onNotify={notify} />
+          <div className="space-y-6">
+            <AdminControl state={state} onChanged={() => refresh(true)} onNotify={notify} />
+            <AdminPanel state={state} currentUser={user} onChanged={() => refresh(true)} onNotify={notify} />
+          </div>
         ) : tab === 'orders' ? (
           <OnlineOrdersView orders={state.orders || []} stats={state.orderStats} events={state.events} onCheck={id => {
             mutate(async () => {
@@ -235,6 +274,8 @@ export const KolaPassApp: React.FC = () => {
             organizers={user.role === 'admin' ? organizers : undefined}
             balances={state.balances}
             defaultCommissionPercent={state.settings.defaultCommissionPercent ?? 10}
+            plans={state.settings.plans || []}
+            organizerPayoutLabel={user.role === 'organizer' ? payoutLabel(user.payoutInfo) || undefined : undefined}
             onCreateEvent={data => mutate(() => op<TicketingEvent>('POST', '/api/events', data), 'Événement créé.')}
             onPurchaseTicketPasses={payload => mutate(async () => (await op<{ passes: EventTicketPass[] }>('POST', '/api/passes/sell', payload)).passes, 'Billets émis.')}
             onGenerateBatch={payload => mutate(() => op<{ batch: TicketBatchRange; passes: EventTicketPass[] }>('POST', '/api/batches', payload), 'Plage générée.')}

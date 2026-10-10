@@ -34,6 +34,10 @@ jobs:
         run: node server/tests/backup.test.mjs
       - name: Vie privée et protection des données (chiffrement, 2FA obligatoire, export, effacement, conservation)
         run: node server/tests/privacy.test.mjs
+      - name: Durcissement 2.2.2 (scan sans signature, codes des agents, limites de connexion, confirmation d'identité)
+        run: node server/tests/durcissement.test.mjs
+      - name: Site public et organisateurs (inscription, contrat, validation par l'administrateur, photos, contact)
+        run: node server/tests/organisateurs.test.mjs
       - name: Contrat de l'application Android (base vierge)
         run: |
           NODE_ENV=production SETUP_CODE=code-and PORT=3101 DATA_DIR=/tmp/kp-and node server/index.mjs &
@@ -146,7 +150,7 @@ jobs:
           sudo rm -rf /opt/ticketndebiso/app/server/tests
           (cd /opt/ticketndebiso/app/server && sudo npm init -y >/dev/null && sudo npm install --no-audit --no-fund mysql2@^3.11.0 >/dev/null)
           sudo chown -R root:tnb /opt/ticketndebiso/app && sudo chmod -R o-rwx /opt/ticketndebiso/app
-          sed -e 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/' -e 's/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/' -e 's|^MYSQL_URL=.*|MYSQL_URL=mysql://tnb:mdp-tnb-ci-2026@127.0.0.1:3306/ticketndebiso|' -e 's/^PAYMENT_PROVIDER=.*/PAYMENT_PROVIDER=off/' -e 's/^REQUIRE_2FA=.*/REQUIRE_2FA=false/' deploy/sans-docker/ticketndebiso.env.example | sudo tee /etc/ticketndebiso/ticketndebiso.env >/dev/null
+          sed -e 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/' -e 's/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/' -e 's|^MYSQL_URL=.*|MYSQL_URL=mysql://tnb:mdp-tnb-ci-2026@127.0.0.1:3306/ticketndebiso|' -e 's/^PAYMENT_PROVIDER=.*/PAYMENT_PROVIDER=off/' deploy/sans-docker/ticketndebiso.env.example | sudo tee /etc/ticketndebiso/ticketndebiso.env >/dev/null
           sudo chown root:tnb /etc/ticketndebiso/ticketndebiso.env && sudo chmod 640 /etc/ticketndebiso/ticketndebiso.env
           sudo cp deploy/sans-docker/ticketndebiso.service /etc/systemd/system/
           sudo systemctl daemon-reload && sudo systemctl start ticketndebiso
@@ -160,6 +164,12 @@ jobs:
             let r = await fetch(B + "/api/setup", { method: "POST", headers: H, body: JSON.stringify({ setupCode: "code-production-ci-2026", name: "Admin", login: "chef", password: "Gombe-Kin-2026", organizationName: "CI" }) });
             if (r.status !== 201) throw new Error("setup " + r.status + " " + await r.text());
             const c = r.headers.get("set-cookie").split(";")[0];
+            // Double authentification obligatoire en exploitation : activation avant toute autre action.
+            const { totpCode } = await import(process.cwd() + "/server/auth.mjs");
+            r = await fetch(B + "/api/auth/2fa/setup", { method: "POST", headers: { ...H, Cookie: c }, body: "{}" });
+            const { secret } = await r.json();
+            r = await fetch(B + "/api/auth/2fa/enable", { method: "POST", headers: { ...H, Cookie: c }, body: JSON.stringify({ code: totpCode(secret, Math.floor(Date.now() / 30000)) }) });
+            if (r.status !== 200) throw new Error("2FA " + r.status + " " + await r.text());
             r = await fetch(B + "/api/backups", { method: "POST", headers: { ...H, Cookie: c }, body: "{}" });
             const j = await r.json();
             if (r.status !== 201 || j.backup.storage !== "MySQL") throw new Error("sauvegarde " + JSON.stringify(j));

@@ -294,6 +294,18 @@ export interface TicketingEvent {
   /** Vente en ligne ouverte (défaut : oui). */
   onlineSale?: boolean;
   createdAt: string;
+  /** Formule tarifaire (onglet Tarifs) : fixe la commission. */
+  plan?: string;
+  /** Propriétaire (organisateur). */
+  ownerId?: string;
+  /** Validation par l'administrateur (absent : validé). */
+  approval?: 'pending' | 'approved' | 'rejected';
+  approvalReason?: string;
+  approvalDecidedAt?: string;
+  /** Modifié par l'organisateur après sa validation (à revoir par l'administrateur). */
+  changedAfterApprovalAt?: string;
+  /** Photo affichée sur la billetterie publique. */
+  imageId?: string;
 }
 
 export type UserRole = 'admin' | 'organizer' | 'agent';
@@ -312,8 +324,10 @@ export interface UserSession {
 
 export interface EventTicketPass {
   id: string;
-  passCode: string; // e.g. EVT123-8F3K9X2Q
+  passCode: string; // e.g. EVT123-8F3K9X2Q (abrégé « E01-•••••••567 » pour les agents de contrôle)
   qrSignature: string;
+  /** Agents : empreinte de la signature du QR, pour le contrôle hors ligne (ni code complet ni signature). */
+  offlineKey?: string;
   jwtToken?: string;
   qrPayload?: string;
   avatarUrl?: string;
@@ -397,6 +411,8 @@ export interface OfflineScanItem {
   id: string;
   timestamp: string;
   passCode: string;
+  /** Contenu complet du QR lu hors ligne : sa signature est vérifiée par le serveur à la synchronisation. */
+  qr?: string;
   gate: string;
   scannedBy: string;
   scannedAtOffline: string;

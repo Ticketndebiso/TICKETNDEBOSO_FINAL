@@ -242,19 +242,33 @@ class ScanActivity : AppCompatActivity() {
     /** Contrôle sans réseau, sur la liste des billets reçue lors de la dernière synchronisation. */
     private fun offlineCheck(raw: String, gate: String, eventId: String) {
         val code = extractCode(raw)
-        val pass = store.passes()[code]
+        val sig = extractSig(raw)
+        // Liste d'agent : seuls les QR lus se vérifient hors ligne (la liste ne contient pas les codes complets).
+        if (sig == null && store.hasOnlyKeys) {
+            showResult(Tone.WARN, "VÉRIFICATION IMPOSSIBLE", "", "Saisie manuelle impossible hors ligne : scannez le QR code, ou attendez le retour du réseau.\nNe laissez pas entrer sans vérification.")
+            updateStatus()
+            return
+        }
+        val pass = if (code.isBlank()) null else store.find(code, sig)
         val suffix = "\n(hors ligne — sera synchronisé)"
         when {
-            code.isBlank() || pass == null -> showResult(Tone.KO, "BILLET INVALIDE", "", "Code inconnu dans la liste locale.\n(hors ligne)")
+            pass == null -> showResult(Tone.KO, "BILLET INVALIDE", "", "Code inconnu dans la liste locale.\n(hors ligne)")
             eventId.isNotBlank() && pass.eventId != eventId -> showResult(Tone.KO, "AUTRE ÉVÉNEMENT", pass.holderName, "Ce billet est pour : ${pass.eventTitle}")
             pass.status == "blacklisted" || pass.status == "cancelled" -> showResult(Tone.KO, "BILLET BLOQUÉ", pass.holderName, pass.tierName)
-            pass.status == "used" || code in store.usedLocally() -> showResult(Tone.WARN, "DÉJÀ ENTRÉ", pass.holderName, "${pass.tierName} · ${pass.code}\n(hors ligne)")
+            pass.status == "used" || pass.uid in store.usedLocally() -> showResult(Tone.WARN, "DÉJÀ ENTRÉ", pass.holderName, "${pass.tierName} · ${pass.code}\n(hors ligne)")
             else -> {
-                store.enqueue(code, gate, isoNow())
+                store.enqueue(pass, code, if (sig != null) raw.trim() else null, gate, isoNow())
                 showResult(Tone.OK, "ENTRÉE OK", pass.holderName, "${pass.tierName} · ${pass.code}$suffix")
             }
         }
         updateStatus()
+    }
+
+    /** Signature contenue dans le QR (null pour un code tapé à la main). */
+    private fun extractSig(raw: String): String? {
+        val s = raw.trim()
+        if (!s.startsWith("{")) return null
+        return runCatching { JSONObject(s).optString("sig").trim().ifBlank { null } }.getOrNull()
     }
 
     private fun extractCode(raw: String): String {
@@ -394,8 +408,8 @@ class ScanActivity : AppCompatActivity() {
     private fun updateStatus() {
         val eventId = eventIds.getOrElse(eventSpinner.selectedItemPosition) { "" }
         val used = store.usedLocally()
-        val list = store.passes().values.filter { (eventId.isBlank() || it.eventId == eventId) && it.status != "cancelled" }
-        val entered = list.count { it.status == "used" || it.code in used }
+        val list = store.allPasses().filter { (eventId.isBlank() || it.eventId == eventId) && it.status != "cancelled" }
+        val entered = list.count { it.status == "used" || it.uid in used }
         val pending = store.queue().length()
         status.text = buildString {
             append(if (online) "● En ligne" else "○ HORS LIGNE")

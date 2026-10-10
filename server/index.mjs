@@ -53,6 +53,11 @@ if (STRICT) {
   if (!['flexpay', 'off'].includes(env.PAYMENT_PROVIDER)) problems.push('PAYMENT_PROVIDER doit valoir « flexpay » (paiement réel) ou « off » : la simulation est interdite en exploitation.');
   if (env.PAYMENT_PROVIDER === 'flexpay' && env.FLEXPAY_ENV !== 'live') problems.push('FLEXPAY_ENV=live est obligatoire en exploitation (sandbox = argent fictif).');
   if (!env.MYSQL_URL) problems.push('MYSQL_URL est obligatoire en exploitation (base MySQL).');
+  // Les comptes qui voient l'argent et les données personnelles doivent avoir la double authentification.
+  if (env.REQUIRE_2FA !== 'true') problems.push('REQUIRE_2FA=true est obligatoire (double authentification des administrateurs et organisateurs).');
+  // En HTTPS, un proxy (Caddy, Synology, Nginx) est forcément devant le serveur : sans TRUST_PROXY, toutes les
+  // requêtes semblent venir du proxy et les limites par adresse IP (anti-force brute) ne servent plus à rien.
+  if (env.TRUST_PROXY !== 'true') problems.push('TRUST_PROXY=true est obligatoire (le site est servi en HTTPS derrière un proxy : Caddy, Synology, Nginx).');
   if (!env.TNB_DATA_KEY || env.TNB_DATA_KEY.trim().length < 32 || /CHANGEZ|REMPLAC/i.test(env.TNB_DATA_KEY)) problems.push('TNB_DATA_KEY : clé de chiffrement d\'au moins 32 caractères obligatoire (générez-la avec : openssl rand -hex 32, et gardez-en une copie à part).');
   if (problems.length) {
     console.error('Démarrage refusé (APP_ENV=production) :\n - ' + problems.join('\n - '));

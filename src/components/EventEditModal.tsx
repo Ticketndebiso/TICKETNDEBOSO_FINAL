@@ -1,6 +1,9 @@
-// Modification d'un événement déjà créé : titre, catégorie, lieu, ville, date, présentation.
-import React, { useState } from 'react';
+// Modification d'un événement déjà créé : photo, titre, catégorie, lieu, ville, date, présentation.
+import React, { useRef, useState } from 'react';
+import { ImagePlus, Trash2 } from 'lucide-react';
 import type { TicketingEvent } from '../types';
+import { api, ApiError } from '../lib/api';
+import { compressImage } from '../utils/image';
 
 export const EVENT_CATEGORIES = ['Concert & Festival', 'Conférence & Business', 'Formation & Masterclass', 'Sport & Match', 'Soirée & Gala'];
 
@@ -20,6 +23,26 @@ export const EventEditModal: React.FC<{ event: TicketingEvent; onClose: () => vo
   });
   const [busy, setBusy] = useState(false);
   const input = 'w-full rounded-xl border-2 border-sky-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800';
+  // Photo : envoyée tout de suite (indépendamment du bouton Enregistrer).
+  const [image, setImage] = useState<string | null>(event.imageId ? `/api/public/media/${event.imageId}` : null);
+  const [imgBusy, setImgBusy] = useState(false);
+  const [imgError, setImgError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const uploadImage = async (file: File) => {
+    setImgBusy(true); setImgError(null);
+    try {
+      const dataUrl = await compressImage(file);
+      const r = await api<{ result: TicketingEvent }>('PUT', `/api/events/${event.id}/image`, { dataUrl });
+      setImage(r.result.imageId ? `/api/public/media/${r.result.imageId}` : null);
+    } catch (e) { setImgError(e instanceof ApiError || e instanceof Error ? e.message : 'Envoi impossible.'); }
+    finally { setImgBusy(false); if (fileRef.current) fileRef.current.value = ''; }
+  };
+  const removeImage = async () => {
+    setImgBusy(true); setImgError(null);
+    try { await api('PUT', `/api/events/${event.id}/image`, { remove: true }); setImage(null); }
+    catch (e) { setImgError(e instanceof ApiError ? e.message : 'Suppression impossible.'); }
+    finally { setImgBusy(false); }
+  };
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <form
@@ -33,6 +56,21 @@ export const EventEditModal: React.FC<{ event: TicketingEvent; onClose: () => vo
       >
         <h2 className="text-base font-black text-slate-950">Modifier l'événement {event.code}</h2>
         <p className="text-slate-500">Les billets déjà vendus prennent automatiquement le nouveau titre, le lieu et la date (leurs QR codes restent valables).</p>
+        <div className="space-y-1.5">
+          <p className="font-bold text-slate-700">Photo (billetterie en ligne)</p>
+          <div className="flex items-center gap-3">
+            <div className="flex aspect-[16/9] w-40 shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 border-sky-200 bg-slate-50 text-[11px] text-slate-400">
+              {image ? <img src={image} alt="" className="h-full w-full object-cover" /> : 'Aucune photo'}
+            </div>
+            <div className="space-y-1.5">
+              <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) uploadImage(f); }} />
+              <button type="button" disabled={imgBusy} onClick={() => fileRef.current?.click()} className="flex items-center gap-1.5 rounded-xl border-2 border-slate-800 px-3 py-1.5 font-bold text-slate-900 disabled:opacity-60"><ImagePlus className="h-4 w-4" /> {imgBusy ? 'Envoi…' : image ? 'Changer la photo' : 'Ajouter une photo'}</button>
+              {image && <button type="button" disabled={imgBusy} onClick={removeImage} className="flex items-center gap-1.5 rounded-xl border-2 border-rose-300 px-3 py-1.5 font-bold text-rose-800 disabled:opacity-60"><Trash2 className="h-4 w-4" /> Retirer</button>}
+              <p className="text-[11px] text-slate-500">Format paysage conseillé (16/9). L'image est compressée automatiquement.</p>
+            </div>
+          </div>
+          {imgError && <p role="alert" className="font-bold text-rose-800">{imgError}</p>}
+        </div>
         <label className="block font-bold text-slate-700">Titre
           <input required maxLength={120} value={f.title} onChange={e => setF({ ...f, title: e.target.value })} className={input} />
         </label>

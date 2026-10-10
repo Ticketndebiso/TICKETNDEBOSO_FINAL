@@ -77,6 +77,9 @@ ajouter_cle() {
     ok "Clé de chiffrement TNB_DATA_KEY ajoutée à $ENV_FILE — recopiez-la en lieu sûr : $(grep '^TNB_DATA_KEY=' "$ENV_FILE" | cut -d= -f2-)"
   fi
   grep -q '^REQUIRE_2FA=' "$ENV_FILE" || echo 'REQUIRE_2FA=true' >> "$ENV_FILE"
+  # v2.2.2 : obligatoires en exploitation (le serveur refuse de démarrer sans eux).
+  grep -q '^TRUST_PROXY=' "$ENV_FILE" || echo 'TRUST_PROXY=true' >> "$ENV_FILE"
+  grep -q '^REQUIRE_2FA=true' "$ENV_FILE" || avert "REQUIRE_2FA n'est pas à true dans $ENV_FILE : le serveur refusera de démarrer (double authentification obligatoire)."
 }
 
 if [ "${1:-}" = "--mise-a-jour" ]; then

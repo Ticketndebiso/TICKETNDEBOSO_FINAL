@@ -1,6 +1,8 @@
-// Billetterie en ligne : vitrine publique (visiteurs) et espace du client connecté.
+// Site public : Accueil, Événements (billetterie), Tarifs, Nous contacter, inscription (client ou organisateur),
+// connexion ; puis l'espace du client connecté (Mes billets, Mes commandes).
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Calendar, KeyRound, Loader2, Lock, MapPin, Search, Share2, Ticket, User, UserPlus } from 'lucide-react';
+import { Briefcase, Calendar, KeyRound, Loader2, Lock, MapPin, Search, Share2, Ticket, User, UserPlus } from 'lucide-react';
+import { ContactSection, DocumentsModal, EventCard, HomeSection, PricingSection, SiteFooter, type PublicView } from './PublicSite';
 import { api, ApiError, DEFAULT_BRAND, withQrPayload, type OnlineOrder, type PublicCatalog, type PublicEvent, type PublicTier, type ServerUser } from '../lib/api';
 import type { EventTicketPass } from '../types';
 import { SvgQrCode } from './SvgQrCode';
@@ -8,7 +10,11 @@ import { formatDateTime } from '../utils/format';
 import { CheckoutModal, Modal, cdf, localPhone, ticketLink, usd } from './CheckoutModal';
 import { ORDER_STATUS, formatAmount } from './OnlineOrdersView';
 
-type View = 'events' | 'tickets' | 'orders';
+type View = PublicView | 'tickets' | 'orders';
+// Adresses partageables (ex. …/#tarifs).
+const SLUG: Record<View, string> = { home: 'accueil', events: 'evenements', tarifs: 'tarifs', contact: 'contact', tickets: 'mes-billets', orders: 'mes-commandes' };
+const viewOfHash = (): View => (Object.entries(SLUG).find(([, v]) => `#${v}` === window.location.hash)?.[0] as View) || 'home';
+type AccountType = 'client' | 'organizer';
 
 interface Props {
   /** Client connecté, ou null pour un visiteur. */
@@ -28,12 +34,25 @@ const longDate = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { we
 export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, onLogout }) => {
   const [catalog, setCatalog] = useState<PublicCatalog | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
-  const [view, setView] = useState<View>('events');
+  const [view, setViewState] = useState<View>(viewOfHash);
+  const setView = useCallback((v: View) => {
+    setViewState(v);
+    if (window.location.hash !== `#${SLUG[v]}`) window.history.pushState(null, '', `${window.location.pathname}${window.location.search}#${SLUG[v]}`);
+    window.scrollTo({ top: 0 });
+  }, []);
+  useEffect(() => {
+    const onHash = () => { setViewState(viewOfHash()); window.scrollTo({ top: 0 }); };
+    window.addEventListener('popstate', onHash);
+    window.addEventListener('hashchange', onHash);
+    return () => { window.removeEventListener('popstate', onHash); window.removeEventListener('hashchange', onHash); };
+  }, []);
+  const [docs, setDocs] = useState<null | 'contract' | 'partnership'>(null);
   const [mine, setMine] = useState<{ passes: EventTicketPass[]; orders: OnlineOrder[] }>({ passes: [], orders: [] });
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('all');
   const [detail, setDetail] = useState<PublicEvent | null>(null);
-  const [auth, setAuth] = useState<null | { mode: 'login' | 'register'; reason?: string }>(null);
+  const [auth, setAuth] = useState<null | { mode: 'login' | 'register'; reason?: string; accountType?: AccountType }>(null);
+  const registerOrganizer = () => setAuth({ mode: 'register', accountType: 'organizer' });
   const [wanted, setWanted] = useState<{ event: PublicEvent; tier: PublicTier } | null>(null);
   const [checkout, setCheckout] = useState<null | { event?: PublicEvent; tier?: PublicTier; resumeOrderId?: string }>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -79,7 +98,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
 
   const buy = (event: PublicEvent, tier: PublicTier) => {
     setDetail(null);
-    if (!user) { setWanted({ event, tier }); setAuth({ mode: 'register', reason: 'Créez votre compte (ou connectez-vous) pour acheter vos billets. Vous les retrouverez dans « Mes billets ».' }); return; }
+    if (!user) { setWanted({ event, tier }); setAuth({ mode: 'register', accountType: 'client', reason: 'Pour acheter un billet, créez votre compte client (ou connectez-vous). Vous retrouverez ensuite vos billets dans « Mes billets ».' }); return; }
     setCheckout({ event, tier });
   };
 
@@ -93,18 +112,27 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
   const brand = { ...DEFAULT_BRAND, ...(catalog?.brand || {}) };
   const orgName = brand.brandName;
   useEffect(() => { document.title = `${brand.brandName} — Billetterie en ligne`; }, [brand.brandName]);
+  const navItems: Array<[View, string]> = [
+    ['home', 'Accueil'], ['events', 'Événements'], ['tarifs', 'Tarifs'], ['contact', 'Nous contacter'],
+    ...(user ? [['tickets', `Mes billets (${mine.passes.length})`], ['orders', `Mes commandes${pendingOrders.length ? ` · ${pendingOrders.length}` : ''}`]] as Array<[View, string]> : []),
+  ];
 
   return (
     <div className="min-h-screen flex flex-col bg-linear-to-b from-sky-50 via-white to-blue-50/60 text-slate-900">
       <header className="sticky top-0 z-30 border-b-2 border-sky-200 bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
-          <button type="button" onClick={() => setView('events')} className="flex items-center gap-2.5 text-left">
+          <button type="button" onClick={() => setView('home')} className="flex items-center gap-2.5 text-left">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-600 bg-rose-700 font-mono text-xs font-bold text-white">{brand.logoText}</span>
             <span>
               <span className="block text-base font-black leading-tight text-slate-950">{orgName}</span>
               <span className="block text-[11px] font-semibold text-slate-500">Billetterie en ligne</span>
             </span>
           </button>
+          <nav aria-label="Navigation principale" className="hidden items-center gap-1 lg:flex">
+            {navItems.map(([id, label]) => (
+              <button key={id} type="button" onClick={() => setView(id)} aria-current={view === id ? 'page' : undefined} className={`rounded-xl px-3 py-2 text-sm font-bold ${view === id ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>{label}</button>
+            ))}
+          </nav>
           {user ? (
             <div className="relative">
               <button type="button" onClick={() => setMenuOpen(o => !o)} className="flex items-center gap-1.5 rounded-xl border-2 border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:border-slate-800">
@@ -114,18 +142,16 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
             </div>
           ) : (
             <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setAuth({ mode: 'register' })} className="rounded-xl border-2 border-rose-700 bg-rose-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-800">S'inscrire</button>
               <button type="button" onClick={() => setAuth({ mode: 'login' })} className="rounded-xl border-2 border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:border-slate-800">Se connecter</button>
-              <button type="button" onClick={() => setAuth({ mode: 'register' })} className="rounded-xl border-2 border-rose-700 bg-rose-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-800">Créer un compte</button>
             </div>
           )}
         </div>
-        {user && (
-          <nav aria-label="Mon espace" className="mx-auto flex max-w-6xl gap-1.5 overflow-x-auto px-4 pb-2">
-            {([['events', 'Événements'], ['tickets', `Mes billets (${mine.passes.length})`], ['orders', `Mes commandes${pendingOrders.length ? ` · ${pendingOrders.length} en attente` : ''}`]] as Array<[View, string]>).map(([id, label]) => (
-              <button key={id} type="button" onClick={() => setView(id)} className={`whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-bold ${view === id ? 'border-slate-800 bg-slate-800 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'}`}>{label}</button>
-            ))}
-          </nav>
-        )}
+        <nav aria-label="Navigation" className="mx-auto flex max-w-6xl gap-1.5 overflow-x-auto px-4 pb-2 lg:hidden">
+          {navItems.map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setView(id)} aria-current={view === id ? 'page' : undefined} className={`whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-bold ${view === id ? 'border-slate-800 bg-slate-800 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'}`}>{label}</button>
+          ))}
+        </nav>
         {catalog?.payment.testMode && (
           <p className="border-t border-amber-300 bg-amber-100 px-4 py-1 text-center text-[11px] font-bold text-amber-950">
             MODE TEST — {catalog.payment.provider === 'simulation' ? 'paiements simulés' : 'paiements FlexPay de test (sandbox)'} : aucun argent réel n'est débité.
@@ -136,11 +162,15 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
         {notice && <p className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{notice}</p>}
 
+        {view === 'home' && <HomeSection brand={brand} catalog={catalog} onGo={setView} onOpenEvent={setDetail} onRegisterOrganizer={registerOrganizer} />}
+        {view === 'tarifs' && <PricingSection brand={brand} onRegisterOrganizer={registerOrganizer} onOpenDocs={setDocs} />}
+        {view === 'contact' && <ContactSection brand={brand} />}
+
         {view === 'events' && (
           <section aria-label="Événements à venir" className="space-y-5">
             <div className="rounded-3xl border-2 border-sky-200 bg-white p-5 shadow-sm">
-              <h1 className="text-2xl font-black text-slate-950">{brand.homeTitle}</h1>
-              {brand.homeSubtitle && <p className="mt-1 text-sm text-slate-600">{brand.homeSubtitle}</p>}
+              <h1 className="text-2xl font-black text-slate-950">Événements</h1>
+              <p className="mt-1 text-sm text-slate-600">Tous les événements en vente : choisissez le vôtre, puis achetez votre billet en quelques minutes.</p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <label className="relative min-w-56 flex-1">
                   <span className="sr-only">Rechercher un événement</span>
@@ -166,35 +196,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
             )}
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {events.map(ev => {
-                const minPrice = Math.min(...ev.tiers.map(t => t.priceUSD));
-                const left = ev.tiers.reduce((n, t) => n + t.available, 0);
-                return (
-                  <article key={ev.id} className="flex flex-col overflow-hidden rounded-3xl border-2 border-sky-200 bg-white shadow-sm transition hover:border-slate-800">
-                    <button type="button" onClick={() => setDetail(ev)} className="flex flex-1 gap-3 p-4 text-left" aria-label={`Voir ${ev.title}`}>
-                      <div className="flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-2xl border-2 border-rose-200 bg-rose-50 text-rose-800">
-                        <span className="text-xl font-black leading-none">{dayOf(ev.eventDate)}</span>
-                        <span className="text-[11px] font-bold uppercase">{monthOf(ev.eventDate)}</span>
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <p className="text-[11px] font-bold uppercase tracking-wide text-sky-700">{ev.category}</p>
-                        <h2 className="text-base font-black leading-snug text-slate-950">{ev.title}</h2>
-                        <p className="flex items-center gap-1 text-xs text-slate-600"><MapPin className="h-3.5 w-3.5 shrink-0" /> {ev.venue}{ev.city ? `, ${ev.city}` : ''}</p>
-                        <p className="flex items-center gap-1 text-xs text-slate-600"><Calendar className="h-3.5 w-3.5 shrink-0" /> {timeOf(ev.eventDate)} · {ev.organizerName}</p>
-                      </div>
-                    </button>
-                    <div className="flex items-center justify-between border-t-2 border-sky-100 bg-slate-50/70 px-4 py-3">
-                      <div>
-                        <p className="text-[11px] text-slate-500">{minPrice === 0 ? 'Entrée' : 'À partir de'}</p>
-                        <p className="font-mono text-base font-black text-rose-800">{minPrice === 0 ? 'Gratuit' : usd(minPrice)}</p>
-                      </div>
-                      {left === 0
-                        ? <span className="rounded-lg border-2 border-slate-300 px-3 py-1.5 text-xs font-black text-slate-500">COMPLET</span>
-                        : <button type="button" onClick={() => setDetail(ev)} className="rounded-xl border-2 border-rose-700 bg-rose-700 px-4 py-2 text-xs font-bold text-white hover:bg-rose-800">Acheter</button>}
-                    </div>
-                  </article>
-                );
-              })}
+              {events.map(ev => <EventCard key={ev.id} ev={ev} onOpen={() => setDetail(ev)} />)}
             </div>
           </section>
         )}
@@ -267,16 +269,13 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
         )}
       </main>
 
-      <footer className="border-t-2 border-sky-100 bg-white px-4 py-4 text-center text-[11px] text-slate-500">
-        {brand.footerText && <span className="block pb-1 font-semibold text-slate-600">{brand.footerText}</span>}
-        {orgName}{brand.organizationName ? ` · ${brand.organizationName}` : ''}{catalog?.phone ? ` · Assistance : ${catalog.phone}` : ''} · Paiement sécurisé{catalog?.payment.provider === 'flexpay' ? ' par FlexPay' : ''} · Billets à QR code signé
-         · <a className="font-bold underline" href="/confidentialite">Confidentialité</a>
-        {!user && <> · <a className="font-bold underline" href="/pro">Espace professionnel</a></>}
-      </footer>
+      <SiteFooter brand={brand} catalog={catalog} onGo={setView} onRegisterOrganizer={registerOrganizer} onOpenDocs={setDocs} showPro={!user} />
+      {docs && <DocumentsModal which={docs} onClose={() => setDocs(null)} />}
 
       {detail && (
         <Modal title={detail.title} onClose={() => setDetail(null)} wide>
           <div className="space-y-4">
+            {detail.imageUrl && <img src={detail.imageUrl} alt="" className="aspect-[16/9] w-full rounded-2xl object-cover" />}
             <div className="space-y-1 text-sm text-slate-700">
               <p className="flex items-center gap-2"><Calendar className="h-4 w-4 text-rose-700" /> <span className="capitalize">{longDate(detail.eventDate)}</span> à {timeOf(detail.eventDate)}</p>
               <p className="flex items-center gap-2"><MapPin className="h-4 w-4 text-rose-700" /> {detail.venue}{detail.city ? `, ${detail.city}` : ''}</p>
@@ -308,6 +307,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
         <AuthModal
           mode={auth.mode}
           reason={auth.reason}
+          accountType={auth.accountType}
           onClose={() => { setAuth(null); setWanted(null); }}
           onAuthenticated={u => { setAuth(null); onAuthenticated(u); }}
         />
@@ -340,14 +340,16 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
   );
 };
 
-/** Connexion / inscription. */
-const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; onClose: () => void; onAuthenticated: (u: ServerUser) => void }> = ({ mode: initial, reason, onClose, onAuthenticated }) => {
+/** Connexion / inscription (client pour acheter, ou organisateur pour vendre ses billets). */
+const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; accountType?: AccountType; onClose: () => void; onAuthenticated: (u: ServerUser) => void }> = ({ mode: initial, reason, accountType: initialType, onClose, onAuthenticated }) => {
   const [mode, setMode] = useState(initial);
+  const [accountType, setAccountType] = useState<AccountType | null>(initialType || null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [organizationName, setOrganizationName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -357,25 +359,32 @@ const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; onClose
 
   const run = async (fn: () => Promise<ServerUser>) => {
     setBusy(true); setError(null);
-    try { onAuthenticated(await fn()); } catch (e) {
+    try {
+      const u = await fn();
+      // Personnel (organisateur, administrateur, agent) : espace professionnel.
+      if (u.role !== 'client') window.history.replaceState(null, '', '/pro');
+      onAuthenticated(u);
+    } catch (e) {
       if (e instanceof ApiError && e.needOtp) setNeedOtp(true);
       setError(e instanceof ApiError ? e.message : 'Erreur inattendue.');
     } finally { setBusy(false); }
   };
+  const organizer = accountType === 'organizer';
+  const title = mode === 'login' ? 'Connexion' : !accountType ? 'Créer mon compte' : organizer ? 'Compte organisateur' : 'Compte client';
 
   return (
-    <Modal title={mode === 'login' ? 'Connexion' : 'Créer mon compte'} onClose={onClose}>
+    <Modal title={title} onClose={onClose}>
       <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm font-bold" role="tablist">
+        <button type="button" role="tab" aria-selected={mode === 'register'} onClick={() => { setMode('register'); setError(null); }} className={`rounded-lg py-1.5 ${mode === 'register' ? 'bg-white shadow-sm text-slate-950' : 'text-slate-500'}`}>S'inscrire</button>
         <button type="button" role="tab" aria-selected={mode === 'login'} onClick={() => { setMode('login'); setError(null); }} className={`rounded-lg py-1.5 ${mode === 'login' ? 'bg-white shadow-sm text-slate-950' : 'text-slate-500'}`}>Se connecter</button>
-        <button type="button" role="tab" aria-selected={mode === 'register'} onClick={() => { setMode('register'); setError(null); }} className={`rounded-lg py-1.5 ${mode === 'register' ? 'bg-white shadow-sm text-slate-950' : 'text-slate-500'}`}>Créer un compte</button>
       </div>
       {reason && <p className="mb-3 rounded-xl border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900">{reason}</p>}
       {error && <p role="alert" className="mb-3 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{error}</p>}
 
       {mode === 'login' ? (
         <form className="space-y-3" onSubmit={e => { e.preventDefault(); run(async () => (await api<{ user: ServerUser }>('POST', '/api/auth/login', { login, password, otp: needOtp ? otp : undefined })).user); }}>
-          <label className="block text-xs font-bold text-slate-700"><span className="flex items-center gap-1.5"><User className="h-3.5 w-3.5" /> Téléphone ou identifiant</span>
-            <input id="auth-login" required autoComplete="username" value={login} onChange={e => setLogin(e.target.value)} className={input} placeholder="0812345678" />
+          <label className="block text-xs font-bold text-slate-700"><span className="flex items-center gap-1.5"><User className="h-3.5 w-3.5" /> Téléphone (client) ou e-mail (organisateur)</span>
+            <input id="auth-login" required autoComplete="username" value={login} onChange={e => setLogin(e.target.value)} className={input} placeholder="0812345678 ou nom@exemple.cd" />
           </label>
           <label className="block text-xs font-bold text-slate-700"><span className="flex items-center gap-1.5"><Lock className="h-3.5 w-3.5" /> Mot de passe</span>
             <input id="auth-password" type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} className={input} />
@@ -388,21 +397,44 @@ const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; onClose
           <button disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-slate-800 bg-slate-800 py-3 text-sm font-bold text-white disabled:opacity-60"><KeyRound className="h-4 w-4" /> {busy ? 'Connexion…' : 'Se connecter'}</button>
           <p className="text-[11px] text-slate-500">Mot de passe oublié : contactez l'assistance de la billetterie, qui vous donnera un mot de passe provisoire.</p>
         </form>
+      ) : !accountType ? (
+        <div className="space-y-3">
+          <p className="text-sm font-bold text-slate-900">Je m'inscris comme :</p>
+          <button type="button" onClick={() => setAccountType('client')} className="flex w-full items-start gap-3 rounded-2xl border-2 border-slate-200 p-4 text-left hover:border-slate-800">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-700"><Ticket className="h-5 w-5" /></span>
+            <span><span className="block font-black text-slate-950">Client</span><span className="block text-xs text-slate-600">J'achète des billets et je réserve mes places pour les événements.</span></span>
+          </button>
+          <button type="button" onClick={() => setAccountType('organizer')} className="flex w-full items-start gap-3 rounded-2xl border-2 border-slate-200 p-4 text-left hover:border-slate-800">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white"><Briefcase className="h-5 w-5" /></span>
+            <span><span className="block font-black text-slate-950">Organisateur</span><span className="block text-xs text-slate-600">Je vends les billets de mes événements, je contrôle les entrées et je suis mes ventes. Compte validé par notre équipe.</span></span>
+          </button>
+        </div>
       ) : (
         <form className="space-y-3" onSubmit={e => {
           e.preventDefault();
           if (password !== confirm) { setError('Les deux mots de passe ne correspondent pas.'); return; }
           if (!acceptPrivacy) { setError('Lisez et acceptez la politique de confidentialité pour créer votre compte.'); return; }
-          run(async () => (await api<{ user: ServerUser }>('POST', '/api/public/register', { name, phone, email, password, acceptPrivacy })).user);
+          run(async () => (await api<{ user: ServerUser }>('POST', '/api/public/register', { accountType, name, organizationName: organizer ? organizationName : undefined, phone, email, password, acceptPrivacy })).user);
         }}>
-          <label className="block text-xs font-bold text-slate-700">Nom complet
+          {!initialType && <button type="button" onClick={() => setAccountType(null)} className="text-xs font-bold text-slate-500 underline">← Changer de type de compte</button>}
+          {organizer && (
+            <p className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+              Après l'inscription, vous lirez et accepterez notre contrat de billetterie et notre accord de partenariat, puis vous renseignerez vos coordonnées de transfert. Notre équipe valide ensuite votre compte et chacun de vos événements avant leur mise en vente.
+            </p>
+          )}
+          <label className="block text-xs font-bold text-slate-700">{organizer ? 'Nom du responsable' : 'Nom complet'}
             <input id="reg-name" required autoComplete="name" value={name} onChange={e => setName(e.target.value)} className={input} placeholder="Prénom et nom" />
           </label>
-          <label className="block text-xs font-bold text-slate-700">Téléphone (sert d'identifiant)
+          {organizer && (
+            <label className="block text-xs font-bold text-slate-700">Structure ou nom d'artiste
+              <input id="reg-org" required autoComplete="organization" value={organizationName} onChange={e => setOrganizationName(e.target.value)} className={input} placeholder="Ex. Kin Events SARL" />
+            </label>
+          )}
+          <label className="block text-xs font-bold text-slate-700">{organizer ? 'Téléphone' : 'Téléphone (sert d\'identifiant)'}
             <input id="reg-phone" required inputMode="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} className={`${input} font-mono`} placeholder="0812345678" />
           </label>
-          <label className="block text-xs font-bold text-slate-700">E-mail (facultatif)
-            <input id="reg-email" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} className={input} />
+          <label className="block text-xs font-bold text-slate-700">{organizer ? 'E-mail (sert d\'identifiant)' : 'E-mail (facultatif)'}
+            <input id="reg-email" type="email" required={organizer} autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} className={input} />
           </label>
           <label className="block text-xs font-bold text-slate-700">Mot de passe
             <input id="reg-password" type="password" required autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} className={input} />
@@ -413,9 +445,9 @@ const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; onClose
           <p className="text-[11px] text-slate-500">Au moins 10 caractères, avec des lettres et des chiffres.</p>
           <label className="flex items-start gap-2 text-xs text-slate-700">
             <input id="reg-privacy" type="checkbox" required className="mt-0.5" checked={acceptPrivacy} onChange={e => setAcceptPrivacy(e.target.checked)} />
-            <span>J'ai lu et j'accepte la <a href="/confidentialite" target="_blank" rel="noreferrer" className="font-bold text-rose-800 underline">politique de confidentialité</a> (mes données servent uniquement à mes billets ; aucune revente).</span>
+            <span>J'ai lu et j'accepte la <a href="/confidentialite" target="_blank" rel="noreferrer" className="font-bold text-rose-800 underline">politique de confidentialité</a> (mes données servent uniquement {organizer ? 'à la gestion de mes événements' : 'à mes billets'} ; aucune revente).</span>
           </label>
-          <button disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-rose-700 bg-rose-700 py-3 text-sm font-bold text-white disabled:opacity-60"><UserPlus className="h-4 w-4" /> {busy ? 'Création…' : 'Créer mon compte'}</button>
+          <button disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-rose-700 bg-rose-700 py-3 text-sm font-bold text-white disabled:opacity-60"><UserPlus className="h-4 w-4" /> {busy ? 'Création…' : organizer ? 'Créer mon compte organisateur' : 'Créer mon compte'}</button>
         </form>
       )}
     </Modal>

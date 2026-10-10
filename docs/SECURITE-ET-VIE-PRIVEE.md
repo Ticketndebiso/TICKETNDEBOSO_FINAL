@@ -1,4 +1,4 @@
-# Sécurité des données et vie privée — Ticket Nde Biso v2.2
+# Sécurité des données et vie privée — Ticket Nde Biso v2.2.2
 
 Ce document présente l'audit de la plateforme (octobre 2026) : comment les données des utilisateurs sont protégées, ce qui a été renforcé dans la version 2.2.0, et ce qui reste à faire de votre côté.
 
@@ -49,6 +49,19 @@ Ce document présente l'audit de la plateforme (octobre 2026) : comment les donn
 | 14 | Un chemin piégé (`/api/auth/../state`) pouvait contourner la 2FA obligatoire *(trouvé par la relecture indépendante)* | accès sans 2FA | exemption limitée à 5 routes exactes, sur le chemin normalisé |
 | 15 | L'anonymisation automatique pouvait bloquer le serveur (calcul clients × commandes) | gel de plusieurs dizaines de secondes | un seul passage sur les données |
 
+### Corrections de la version 2.2.2 (deuxième audit, octobre 2026)
+
+| # | Problème trouvé | Risque | Correction |
+|---|---|---|---|
+| 16 | Le portique acceptait un billet sur son **code seul**, sans signature, et chaque agent recevait **tous les codes** des événements actifs | un agent malhonnête (ou un téléphone volé) pouvait faire entrer des gens avec des codes encore valides : la correction n° 1 était contournée | les agents ne reçoivent plus que le code **abrégé** (`E01-•••••••567`) et une **empreinte** de la signature du QR, qui suffit au contrôle hors ligne sans permettre de fabriquer un QR. Un code tapé à la main reste accepté **en ligne**, signalé « Saisie manuelle » dans le journal et limité à **30 par agent et par heure** ; hors ligne, seuls les QR se vérifient. À la synchronisation, la signature des QR lus hors ligne est revérifiée par le serveur |
+| 17 | Après la suppression d'un compte client, le **journal des scans** gardait son nom | droit à l'effacement incomplet | entrées du journal liées au billet (`passId`) ; effacement aussi par code pour les anciennes entrées |
+| 18 | Une connexion réussie **remettait à zéro** le compteur d'échecs de l'adresse | il suffisait d'alterner avec son propre compte client pour essayer des mots de passe sans limite | seuls les échecs comptent, et une connexion réussie ne les efface plus |
+| 19 | 25 échecs depuis 5 adresses **bloquaient le compte** 15 minutes | bloquer un administrateur le jour d'un événement | plus de blocage global : les adresses qui ont déjà échoué n'ont plus droit qu'à un essai toutes les 10 s (toutes ensemble) ; le titulaire, depuis sa propre adresse, passe toujours ; l'administrateur est prévenu (« Connexion ralentie ») |
+| 20 | Le mode exploitation n'exigeait ni la **2FA obligatoire** ni `TRUST_PROXY` | serveur en production sans 2FA ; limites par adresse inopérantes derrière le proxy | `APP_ENV=production` refuse de démarrer sans `REQUIRE_2FA=true` et `TRUST_PROXY=true` |
+| 21 | Les **actions critiques** d'un administrateur ne demandaient aucune confirmation | une session volée ou un poste resté ouvert suffisait pour tout réinitialiser ou tout télécharger | mot de passe **et** code 2FA redemandés (valables 5 minutes) pour : réinitialiser un mot de passe ou une 2FA, changer un rôle, désactiver ou effacer un compte, créer un administrateur, télécharger, restaurer ou supprimer une sauvegarde, décider d'un reversement, lever la 2FA obligatoire. 5 confirmations erronées ferment la session |
+
+**Mise à jour** : installez la nouvelle application Android des agents. L'ancienne fonctionne encore en ligne, mais plus hors ligne (elle ne reçoit plus les codes).
+
 ---
 
 ## 4. Vie privée : nouveaux droits des utilisateurs
@@ -92,4 +105,4 @@ Ce document présente l'audit de la plateforme (octobre 2026) : comment les donn
 
 ## 7. Vérifications automatiques
 
-`node server/tests/privacy.test.mjs` (65 vérifications, lancé à chaque compilation) contrôle : vues des agents, énumération, blocage par adresse, 2FA obligatoire, chiffrement des secrets et des sauvegardes, refus d'une mauvaise clé, consentement, export, effacement, durée de conservation, permissions des fichiers. Le filtre des journaux Caddy est validé par la compilation automatique (CI).
+`node server/tests/privacy.test.mjs` (65 vérifications) et `node server/tests/durcissement.test.mjs` (46 vérifications), lancés à chaque compilation, contrôlent : vues des agents, énumération, blocage par adresse, 2FA obligatoire, chiffrement des secrets et des sauvegardes, refus d'une mauvaise clé, consentement, export, effacement, durée de conservation, permissions des fichiers. Le filtre des journaux Caddy est validé par la compilation automatique (CI).

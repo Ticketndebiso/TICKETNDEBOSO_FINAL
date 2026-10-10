@@ -20,7 +20,39 @@ export interface ServerUser {
   lockedUntil?: number;
   lastLoginAt?: string;
   createdAt: string;
+  // ----- Organisateurs -----
+  /** Structure (ou nom d'artiste) déclarée à l'inscription. */
+  organizationName?: string;
+  /** Inscrit lui-même sur le site public (sinon créé par l'administrateur). */
+  selfRegistered?: boolean;
+  /** Compte organisateur : en attente, validé ou suspendu par l'administrateur. */
+  organizerStatus?: 'pending' | 'approved' | 'suspended';
+  organizerReason?: string;
+  organizerDecidedAt?: string;
+  /** Contrat de billetterie et accord de partenariat acceptés (version, date). */
+  contractVersion?: string;
+  contractAcceptedAt?: string;
+  /** Coordonnées de transfert des reversements (vérifiées par l'administrateur). */
+  payoutInfo?: PayoutInfo;
+  /** Écran d'accueil obligatoire de l'organisateur. */
+  onboarding?: { documentsAccepted: boolean; payoutInfo: boolean; done: boolean; version: string } | null;
+  mustOnboard?: boolean;
 }
+
+export interface PayoutInfo {
+  method: 'mobile' | 'bank';
+  operator?: string; bankName?: string;
+  accountNumber: string; accountName: string;
+  updatedAt?: string; verifiedAt?: string; verifiedBy?: string;
+}
+/** Coordonnées de transfert lisibles. */
+export const payoutLabel = (i?: PayoutInfo | null) => !i ? '' : i.method === 'bank'
+  ? `${i.bankName} — ${i.accountNumber} — ${i.accountName}`
+  : `${i.operator} +${i.accountNumber} — ${i.accountName}`;
+
+export interface Plan { id: string; name: string; percent: number; description: string }
+export interface PartnerLevel { name: string; percent: number; condition: string }
+export interface ContactMessage { id: string; at: string; name: string; email?: string; phone?: string; topic: string; message: string; handled: boolean; handledBy?: string }
 
 export interface PromoCode { code: string; percent: number; active?: boolean; /** utilisable sur la billetterie en ligne */ online?: boolean }
 
@@ -28,6 +60,8 @@ export interface PromoCode { code: string; percent: number; active?: boolean; /*
 export interface Brand {
   brandName: string; logoText: string; homeTitle: string; homeSubtitle: string; footerText: string;
   organizationName?: string; phone?: string;
+  contactEmail?: string; contactAddress?: string; whatsapp?: string; contactHours?: string;
+  plans?: Plan[]; partnerLevels?: PartnerLevel[];
 }
 export const DEFAULT_BRAND: Brand = { brandName: 'Ticket Nde Biso', logoText: 'TNB', homeTitle: 'Vos billets en quelques minutes', homeSubtitle: '', footerText: '' };
 
@@ -45,6 +79,8 @@ export interface ServerSettings extends Partial<Brand> {
   require2fa?: boolean;
   /** Durée de conservation des données personnelles après l'événement, en mois (0 = sans limite). */
   retentionMonths?: number;
+  contactEmail?: string; contactAddress?: string; whatsapp?: string; contactHours?: string;
+  plans?: Plan[]; partnerLevels?: PartnerLevel[];
 }
 
 export interface AuditEntry { id: string; at: string; userName: string; action: string; details: string }
@@ -54,6 +90,8 @@ export interface PublicTier { name: string; priceUSD: number; available: number 
 export interface PublicEvent {
   id: string; code: string; title: string; category: string; description: string;
   venue: string; city: string; eventDate: string; organizerName: string; tiers: PublicTier[];
+  /** Photo de l'événement (null : pas de photo). */
+  imageUrl?: string | null;
 }
 export interface PaymentInfo { provider: 'simulation' | 'flexpay' | 'off'; label: string; testMode: boolean; methods: Array<'mobile' | 'card'>; available: boolean }
 export interface PublicCatalog { organizationName: string; phone: string; brand?: Brand; rates: { CDF: number }; payment: PaymentInfo; events: PublicEvent[] }
@@ -90,6 +128,10 @@ export interface ServerState {
   payouts: OrganizerPayout[];
   users: ServerUser[];
   audit: AuditEntry[];
+  /** Administrateur : messages du formulaire « Nous contacter ». */
+  messages?: ContactMessage[];
+  /** Administrateur : version en vigueur du contrat et de l'accord de partenariat. */
+  documents?: { version: string; contract: string | null; partnership: string | null; updatedAt: string | null };
 }
 
 /**
@@ -114,13 +156,27 @@ export class ApiError extends Error {
   constructor(public status: number, message: string, public data: any = null) { super(message); }
   /** Le serveur attend le code de double authentification. */
   get needOtp() { return !!this.data?.needOtp; }
+  /** Action sensible : confirmation d'identité demandée (et non faite). */
+  get needConfirm() { return !!this.data?.needConfirm; }
 }
 
 export const SESSION_EXPIRED_EVENT = 'kolapass:session-expired';
 /** La double authentification vient d'être rendue obligatoire pour ce compte : afficher l'écran d'activation. */
 export const NEED_2FA_EVENT = 'kolapass:need-2fa';
 
-export async function api<T = any>(method: string, url: string, body?: unknown): Promise<T> {
+/**
+ * Actions sensibles : le serveur demande de confirmer son identité (mot de passe + code 2FA). L'application
+ * enregistre ici la fenêtre de confirmation ; elle renvoie true une fois l'identité confirmée.
+ */
+let confirmIdentity: (() => Promise<boolean>) | null = null;
+export function setConfirmIdentityHandler(fn: (() => Promise<boolean>) | null) { confirmIdentity = fn; }
+
+/** À appeler avant un téléchargement ou un envoi de fichier sensible : demande la confirmation si besoin. */
+export async function ensureConfirmed(): Promise<void> {
+  await api('GET', '/api/auth/confirmed');
+}
+
+export async function api<T = any>(method: string, url: string, body?: unknown, retried = false): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -139,7 +195,12 @@ export async function api<T = any>(method: string, url: string, body?: unknown):
   try { json = await res.json(); } catch { /* réponse vide */ }
   if (!res.ok) {
     if (res.status === 401 && !url.startsWith('/api/auth/')) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
-    if (res.status === 403 && json?.need2faSetup) window.dispatchEvent(new Event(NEED_2FA_EVENT));
+    // 2FA à activer, ou écran d'accueil de l'organisateur à compléter : on recharge le compte (écran dédié).
+    if (res.status === 403 && (json?.need2faSetup || json?.needOnboarding)) window.dispatchEvent(new Event(NEED_2FA_EVENT));
+    // Confirmation d'identité demandée : on l'affiche, puis on refait la même requête une fois.
+    if (res.status === 403 && json?.needConfirm && !retried && confirmIdentity && await confirmIdentity()) {
+      return api<T>(method, url, body, true);
+    }
     throw new ApiError(res.status, json?.error || `Erreur ${res.status}`, json);
   }
   return json as T;

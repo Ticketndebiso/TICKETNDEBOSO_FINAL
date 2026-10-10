@@ -1,0 +1,394 @@
+// src/components/PublicSite.tsx — pages du site public : Accueil, carte d'événement (avec photo), Tarifs,
+// Nous contacter, pied de page, lecture du contrat et de l'accord de partenariat.
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowRight, BadgeCheck, BarChart3, Calendar, CheckCircle2, Clock, FileText, Handshake, Loader2, Mail, MapPin,
+  MessageCircle, Phone, QrCode, ScanLine, Send, ShieldCheck, Smartphone, Store, Ticket, Wallet,
+} from 'lucide-react';
+import { api, ApiError, waNumber, type Brand, type PartnerLevel, type Plan, type PublicCatalog, type PublicEvent } from '../lib/api';
+import { loadDocuments, type OrganizerDocuments } from '../content/documents';
+import { MarkdownView } from './MarkdownView';
+import { Modal, usd } from './CheckoutModal';
+
+export type PublicView = 'home' | 'events' | 'tarifs' | 'contact';
+
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit' });
+const monthOf = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '');
+const dateLine = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long' })
+  + ' · ' + new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const card = 'rounded-3xl border-2 border-sky-200 bg-white shadow-sm';
+const btnPrimary = 'inline-flex items-center justify-center gap-2 rounded-xl border-2 border-rose-700 bg-rose-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-rose-800';
+const btnOutline = 'inline-flex items-center justify-center gap-2 rounded-xl border-2 border-slate-800 bg-white px-4 py-2.5 text-sm font-bold text-slate-900 hover:bg-slate-50';
+
+export const DEFAULT_PLANS: Plan[] = [
+  { id: 'concert', name: 'Concerts', percent: 15, description: 'Partenariat billetterie concerts : vous indiquez le nombre de places, nous gérons la vente (en ligne, guichet et revendeurs) et le contrôle des entrées.' },
+  { id: 'concert-pro', name: 'Concerts Pro', percent: 22, description: 'Formule complète : billetterie en salle et en ligne, gestion des comptes, émission des billets, contrôle d\'accès aux portes, suivi des paiements et des reversements.' },
+  { id: 'online', name: 'Billetterie en ligne', percent: 10, description: 'Événement standard : page dédiée sur la billetterie, paiement Mobile Money et carte bancaire, billets électroniques nominatifs à QR code signé.' },
+];
+
+/** Carte d'un événement : photo, catégorie, titre, date, lieu, prix, bouton d'achat. */
+export const EventCard: React.FC<{ ev: PublicEvent; onOpen: () => void }> = ({ ev, onOpen }) => {
+  const minPrice = Math.min(...ev.tiers.map(t => t.priceUSD));
+  const left = ev.tiers.reduce((n, t) => n + t.available, 0);
+  return (
+    <article className={`group flex flex-col overflow-hidden ${card} transition hover:border-slate-800`}>
+      <button type="button" onClick={onOpen} className="relative block aspect-[16/9] w-full overflow-hidden bg-linear-to-br from-rose-700 via-rose-600 to-sky-700 text-left" aria-label={`Voir ${ev.title}`}>
+        {ev.imageUrl
+          ? <img src={ev.imageUrl} alt="" loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
+          : <span className="flex h-full items-center justify-center p-4 text-center text-lg font-black leading-tight text-white/90">{ev.title}</span>}
+        <span className="absolute left-3 top-3 flex h-14 w-12 flex-col items-center justify-center rounded-xl border-2 border-white bg-white/95 text-rose-800 shadow">
+          <span className="text-lg font-black leading-none">{dayOf(ev.eventDate)}</span>
+          <span className="text-[10px] font-bold uppercase">{monthOf(ev.eventDate)}</span>
+        </span>
+        <span className="absolute right-3 top-3 rounded-lg bg-slate-950/75 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-white">{ev.category}</span>
+      </button>
+      <div className="flex flex-1 flex-col gap-1 p-4">
+        <h3 className="text-base font-black leading-snug text-slate-950">{ev.title}</h3>
+        <p className="flex items-center gap-1 text-xs text-slate-600"><Calendar className="h-3.5 w-3.5 shrink-0" /> <span className="capitalize">{dateLine(ev.eventDate)}</span></p>
+        <p className="flex items-center gap-1 text-xs text-slate-600"><MapPin className="h-3.5 w-3.5 shrink-0" /> {ev.venue}{ev.city ? `, ${ev.city}` : ''}</p>
+      </div>
+      <div className="flex items-center justify-between border-t-2 border-sky-100 bg-slate-50/70 px-4 py-3">
+        <div>
+          <p className="text-[11px] text-slate-500">{minPrice === 0 ? 'Entrée' : 'À partir de'}</p>
+          <p className="font-mono text-base font-black text-rose-800">{minPrice === 0 ? 'Gratuit' : usd(minPrice)}</p>
+        </div>
+        {left === 0
+          ? <span className="rounded-lg border-2 border-slate-300 px-3 py-1.5 text-xs font-black text-slate-500">COMPLET</span>
+          : <button type="button" onClick={onOpen} className="rounded-xl border-2 border-rose-700 bg-rose-700 px-4 py-2 text-xs font-bold text-white hover:bg-rose-800">Acheter un billet</button>}
+      </div>
+    </article>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Accueil
+// ---------------------------------------------------------------------------
+export const HomeSection: React.FC<{
+  brand: Brand; catalog: PublicCatalog | null; onGo: (v: PublicView) => void; onOpenEvent: (e: PublicEvent) => void;
+  onRegisterOrganizer: () => void;
+}> = ({ brand, catalog, onGo, onOpenEvent, onRegisterOrganizer }) => {
+  const next = (catalog?.events || []).slice(0, 3);
+  const features: Array<[React.ReactNode, string, string]> = [
+    [<Smartphone className="h-5 w-5" />, 'Achat en quelques minutes', 'Mobile Money (M-Pesa, Orange Money, Airtel Money) ou carte bancaire, en dollars ou en francs congolais.'],
+    [<QrCode className="h-5 w-5" />, 'Billets à QR code signé', 'Chaque billet est nominatif et infalsifiable : il arrive aussitôt dans « Mes billets » et se partage par WhatsApp.'],
+    [<ScanLine className="h-5 w-5" />, 'Contrôle des entrées', 'Application Android pour les agents : un billet n\'entre qu\'une seule fois, même avec plusieurs portes, et même sans réseau.'],
+    [<Store className="h-5 w-5" />, 'Guichet et revendeurs', 'Vente au guichet et plages de billets imprimés pour vos points de vente, en plus de la vente en ligne.'],
+    [<BarChart3 className="h-5 w-5" />, 'Tableau de bord en direct', 'Recettes par jour, remplissage par catégorie, entrées par heure : l\'organisateur suit tout en temps réel.'],
+    [<Wallet className="h-5 w-5" />, 'Reversements suivis', 'L\'argent des ventes en ligne est reversé à l\'organisateur sur ses coordonnées vérifiées, avec relevé détaillé.'],
+  ];
+  return (
+    <div className="space-y-10">
+      <section className="overflow-hidden rounded-3xl border-2 border-slate-900 bg-slate-950 text-white shadow-lg">
+        <div className="grid gap-6 p-6 sm:p-10 lg:grid-cols-[1.4fr_1fr] lg:items-center">
+          <div className="space-y-4">
+            <p className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/60 bg-rose-500/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-rose-200">
+              <Ticket className="h-3.5 w-3.5" /> Billetterie et contrôle d'accès · RDC
+            </p>
+            <h1 className="text-3xl font-black leading-tight sm:text-4xl">{brand.homeTitle}</h1>
+            <p className="max-w-xl text-sm text-slate-300 sm:text-base">
+              {brand.homeSubtitle || `${brand.brandName} vend vos billets en ligne, au guichet et chez vos revendeurs, et contrôle les entrées de vos événements avec des QR codes signés.`}
+            </p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button type="button" onClick={() => onGo('events')} className={btnPrimary}>Voir les événements <ArrowRight className="h-4 w-4" /></button>
+              <button type="button" onClick={onRegisterOrganizer} className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-white/70 px-4 py-2.5 text-sm font-bold text-white hover:bg-white/10">Organiser un événement</button>
+            </div>
+          </div>
+          <ul className="space-y-2 text-sm">
+            {[
+              'Paiement Mobile Money et carte bancaire',
+              'Billet QR envoyé immédiatement',
+              'Une seule entrée par billet, contrôlée aux portes',
+              'Données protégées et jamais revendues',
+            ].map(t => (
+              <li key={t} className="flex items-start gap-2 rounded-2xl border border-white/15 bg-white/5 px-3 py-2.5"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" /> {t}</li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <section aria-labelledby="facilite" className="space-y-4">
+        <div>
+          <h2 id="facilite" className="text-xl font-black text-slate-950">Ce que {brand.brandName} vous facilite</h2>
+          <p className="text-sm text-slate-600">Une seule plateforme pour vendre, encaisser, contrôler et suivre vos événements.</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {features.map(([icon, title, text]) => (
+            <div key={title} className={`${card} space-y-2 p-4`}>
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-rose-50 text-rose-700">{icon}</span>
+              <h3 className="font-black text-slate-950">{title}</h3>
+              <p className="text-sm text-slate-600">{text}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="comment" className="grid gap-4 lg:grid-cols-2">
+        <div className={`${card} space-y-3 p-5`}>
+          <h2 id="comment" className="text-lg font-black text-slate-950">Vous achetez un billet</h2>
+          <Steps items={['Choisissez un événement dans l\'onglet Événements.', 'Créez votre compte client (ou connectez-vous), puis payez par Mobile Money ou par carte.', 'Présentez le QR code de « Mes billets » à l\'entrée : c\'est tout.']} />
+          <button type="button" onClick={() => onGo('events')} className={btnOutline}>Voir les événements</button>
+        </div>
+        <div className={`${card} space-y-3 p-5`}>
+          <h2 className="text-lg font-black text-slate-950">Vous organisez un événement</h2>
+          <Steps items={['Inscrivez-vous comme organisateur.', 'Lisez et acceptez le contrat de billetterie et l\'accord de partenariat, puis renseignez vos coordonnées de transfert.', 'Créez votre événement : notre équipe le valide avant sa mise en vente.', 'Suivez vos ventes en direct et demandez vos reversements.']} />
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={onRegisterOrganizer} className={btnPrimary}>S'inscrire comme organisateur</button>
+            <button type="button" onClick={() => onGo('tarifs')} className={btnOutline}>Voir les tarifs</button>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="prochains" className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 id="prochains" className="text-xl font-black text-slate-950">Prochains événements</h2>
+          <button type="button" onClick={() => onGo('events')} className="inline-flex items-center gap-1 text-sm font-bold text-rose-800 hover:underline">Tous les événements <ArrowRight className="h-4 w-4" /></button>
+        </div>
+        {!catalog && <p className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Chargement…</p>}
+        {catalog && next.length === 0 && <p className="rounded-2xl border-2 border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">Aucun événement en vente pour le moment. Revenez bientôt !</p>}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {next.map(ev => <EventCard key={ev.id} ev={ev} onOpen={() => onOpenEvent(ev)} />)}
+        </div>
+      </section>
+    </div>
+  );
+};
+
+const Steps: React.FC<{ items: string[] }> = ({ items }) => (
+  <ol className="space-y-2">
+    {items.map((t, i) => (
+      <li key={t} className="flex gap-3 text-sm text-slate-700">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-black text-white">{i + 1}</span>
+        <span className="pt-0.5">{t}</span>
+      </li>
+    ))}
+  </ol>
+);
+
+// ---------------------------------------------------------------------------
+// Tarifs
+// ---------------------------------------------------------------------------
+export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () => void; onOpenDocs: (which: 'contract' | 'partnership') => void }> = ({ brand, onRegisterOrganizer, onOpenDocs }) => {
+  const plans = brand.plans?.length ? brand.plans : DEFAULT_PLANS;
+  const levels: PartnerLevel[] = brand.partnerLevels || [];
+  const included = [
+    'Frais Mobile Money et carte bancaire inclus dans la commission (contrat, article 6.2)',
+    'Billets électroniques nominatifs à QR code signé',
+    'Contrôle des entrées avec l\'application Android, même sans réseau',
+    'Tableau de bord des ventes et des entrées en temps réel',
+    'Reversements sur demande, vers vos coordonnées de transfert vérifiées',
+    'Aucun abonnement : vous ne payez que sur les billets vendus',
+  ];
+  return (
+    <div className="space-y-8">
+      <div className="space-y-1">
+        <h1 className="text-2xl font-black text-slate-950">Nos tarifs</h1>
+        <p className="max-w-3xl text-sm text-slate-600">
+          {brand.brandName} se rémunère par une commission sur la recette des billets vendus, quel que soit le canal (en ligne, guichet ou revendeurs). Son taux dépend de la formule choisie pour votre événement, conformément au contrat de billetterie (article 6.1).
+        </p>
+      </div>
+      <div className="grid gap-4 md:grid-cols-3">
+        {plans.map((p, i) => (
+          <article key={p.id} className={`relative flex flex-col ${card} p-5 ${i === 1 ? 'border-slate-900 ring-2 ring-slate-900' : ''}`}>
+            {i === 1 && <span className="absolute -top-3 left-5 rounded-full bg-slate-900 px-3 py-0.5 text-[11px] font-bold text-white">La plus complète</span>}
+            <h2 className="text-lg font-black text-slate-950">{p.name}</h2>
+            <p className="mt-2 flex items-baseline gap-1"><span className="text-4xl font-black text-rose-800">{p.percent.toLocaleString('fr-FR')} %</span><span className="text-xs font-semibold text-slate-500">des ventes</span></p>
+            <p className="mt-3 flex-1 text-sm text-slate-600">{p.description}</p>
+            <button type="button" onClick={onRegisterOrganizer} className={`${btnPrimary} mt-4`}>Choisir cette formule</button>
+          </article>
+        ))}
+      </div>
+
+      <section className={`${card} p-5`}>
+        <h2 className="mb-3 text-base font-black text-slate-950">Inclus dans toutes les formules</h2>
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {included.map(t => <li key={t} className="flex items-start gap-2 text-sm text-slate-700"><BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> {t}</li>)}
+        </ul>
+      </section>
+
+      {levels.length > 0 && (
+        <section className={`${card} space-y-3 p-5`}>
+          <h2 className="flex items-center gap-2 text-base font-black text-slate-950"><Handshake className="h-5 w-5 text-rose-700" /> Partenaires : commission réduite</h2>
+          <p className="text-sm text-slate-600">Lieux, médias, points de vente et organisateurs réguliers : l'accord de partenariat réduit la commission sur vos propres événements selon votre niveau.</p>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[28rem] border-collapse text-left text-sm">
+              <thead><tr className="border-b-2 border-slate-200 text-xs uppercase text-slate-500"><th className="py-2 pr-3">Niveau</th><th className="py-2 pr-3">Commission</th><th className="py-2">Condition d'accès</th></tr></thead>
+              <tbody>
+                {levels.map(l => (
+                  <tr key={l.name} className="border-b border-slate-100">
+                    <td className="py-2 pr-3 font-black text-slate-950">{l.name}</td>
+                    <td className="py-2 pr-3 font-mono font-black text-rose-800">{l.percent.toLocaleString('fr-FR')} %</td>
+                    <td className="py-2 text-slate-600">{l.condition}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border-2 border-slate-900 bg-slate-950 p-5 text-white">
+        <div>
+          <h2 className="text-base font-black">Les conditions complètes</h2>
+          <p className="text-sm text-slate-300">Reversements, remboursements, minimum par événement, services complémentaires : tout est dans nos documents.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => onOpenDocs('contract')} className="inline-flex items-center gap-2 rounded-xl border-2 border-white/70 px-3 py-2 text-sm font-bold hover:bg-white/10"><FileText className="h-4 w-4" /> Contrat de billetterie</button>
+          <button type="button" onClick={() => onOpenDocs('partnership')} className="inline-flex items-center gap-2 rounded-xl border-2 border-white/70 px-3 py-2 text-sm font-bold hover:bg-white/10"><Handshake className="h-4 w-4" /> Accord de partenariat</button>
+        </div>
+      </section>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Nous contacter
+// ---------------------------------------------------------------------------
+const TOPICS = ['Acheter un billet', 'Organiser un événement', 'Partenariat', 'Paiement ou remboursement', 'Autre'];
+export const ContactSection: React.FC<{ brand: Brand }> = ({ brand }) => {
+  const [form, setForm] = useState({ name: '', email: '', phone: '', topic: TOPICS[0], message: '', website: '' });
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setForm(f => ({ ...f, [k]: e.target.value }));
+  const input = 'w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-slate-800 focus:outline-none';
+  const wa = brand.whatsapp ? waNumber(brand.whatsapp) : '';
+  const lines: Array<[React.ReactNode, string, string | null]> = [
+    [<Phone className="h-4 w-4" />, brand.phone || '', brand.phone ? `tel:${brand.phone.replace(/\s/g, '')}` : null],
+    [<MessageCircle className="h-4 w-4" />, brand.whatsapp ? `WhatsApp ${brand.whatsapp}` : '', wa ? `https://wa.me/${wa}` : null],
+    [<Mail className="h-4 w-4" />, brand.contactEmail || '', brand.contactEmail ? `mailto:${brand.contactEmail}` : null],
+    [<MapPin className="h-4 w-4" />, brand.contactAddress || '', null],
+    [<Clock className="h-4 w-4" />, brand.contactHours || '', null],
+  ];
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try { await api('POST', '/api/public/contact', form); setSent(true); }
+    catch (err) { setError(err instanceof ApiError ? err.message : 'Serveur injoignable.'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="grid gap-6 lg:grid-cols-[1fr_1.4fr]">
+      <div className="space-y-4">
+        <div>
+          <h1 className="text-2xl font-black text-slate-950">Nous contacter</h1>
+          <p className="text-sm text-slate-600">Une question sur un billet, un paiement, ou un projet d'événement ? Écrivez-nous : notre équipe vous répond.</p>
+        </div>
+        <ul className={`${card} space-y-3 p-5 text-sm`}>
+          {lines.filter(l => l[1]).map(([icon, text, href]) => (
+            <li key={text} className="flex items-start gap-3 text-slate-700">
+              <span className="mt-0.5 text-rose-700">{icon}</span>
+              {href ? <a href={href} target={href.startsWith('http') ? '_blank' : undefined} rel="noreferrer" className="font-semibold hover:underline">{text}</a> : <span>{text}</span>}
+            </li>
+          ))}
+          {!lines.some(l => l[1]) && <li className="text-slate-500">Utilisez le formulaire : nous vous recontactons par e-mail ou par téléphone.</li>}
+        </ul>
+        <p className="flex items-start gap-2 text-xs text-slate-500"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" /> Vos coordonnées servent uniquement à vous répondre ; elles sont supprimées après la durée de conservation prévue par notre <a href="/confidentialite" className="underline">politique de confidentialité</a>.</p>
+      </div>
+      <div className={`${card} p-5`}>
+        {sent ? (
+          <div className="space-y-3 py-8 text-center">
+            <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" />
+            <p className="text-lg font-black text-slate-950">Message envoyé</p>
+            <p className="text-sm text-slate-600">Merci {form.name.split(' ')[0]} ! Nous vous répondons dès que possible.</p>
+            <button type="button" onClick={() => { setSent(false); setForm(f => ({ ...f, message: '' })); }} className={btnOutline}>Envoyer un autre message</button>
+          </div>
+        ) : (
+          <form onSubmit={submit} className="space-y-3">
+            {error && <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{error}</p>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-bold text-slate-700">Nom complet<input required autoComplete="name" value={form.name} onChange={set('name')} className={input} /></label>
+              <label className="block text-xs font-bold text-slate-700">Sujet
+                <select value={form.topic} onChange={set('topic')} className={input}>{TOPICS.map(t => <option key={t}>{t}</option>)}</select>
+              </label>
+              <label className="block text-xs font-bold text-slate-700">E-mail<input type="email" autoComplete="email" value={form.email} onChange={set('email')} className={input} /></label>
+              <label className="block text-xs font-bold text-slate-700">Téléphone / WhatsApp<input inputMode="tel" autoComplete="tel" value={form.phone} onChange={set('phone')} className={`${input} font-mono`} placeholder="0812345678" /></label>
+            </div>
+            <label className="block text-xs font-bold text-slate-700">Votre message<textarea required rows={6} value={form.message} onChange={set('message')} className={input} /></label>
+            {/* Champ piège invisible : les robots le remplissent, les humains non. */}
+            <input type="text" tabIndex={-1} autoComplete="off" aria-hidden="true" value={form.website} onChange={set('website')} className="hidden" />
+            <p className="text-[11px] text-slate-500">Indiquez au moins un e-mail ou un numéro de téléphone pour que nous puissions vous répondre.</p>
+            <button disabled={busy} className={`${btnPrimary} w-full disabled:opacity-60`}><Send className="h-4 w-4" /> {busy ? 'Envoi…' : 'Envoyer le message'}</button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Pied de page
+// ---------------------------------------------------------------------------
+export const SiteFooter: React.FC<{
+  brand: Brand; catalog: PublicCatalog | null; onGo: (v: PublicView) => void; onRegisterOrganizer: () => void;
+  onOpenDocs: (which: 'contract' | 'partnership') => void; showPro: boolean;
+}> = ({ brand, catalog, onGo, onRegisterOrganizer, onOpenDocs, showPro }) => {
+  const link = 'text-left text-slate-300 hover:text-white hover:underline';
+  return (
+    <footer className="mt-10 bg-slate-950 text-sm text-slate-300">
+      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="space-y-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-500 bg-rose-700 font-mono text-xs font-bold text-white">{brand.logoText}</span>
+            <span className="text-base font-black text-white">{brand.brandName}</span>
+          </div>
+          <p>Billetterie en ligne, vente au guichet et contrôle des entrées par QR code signé, pour les événements en RDC.</p>
+          {brand.footerText && <p className="font-semibold text-slate-200">{brand.footerText}</p>}
+        </div>
+        <nav aria-label="Pied de page — navigation" className="space-y-2">
+          <p className="font-black uppercase tracking-wide text-white">Navigation</p>
+          <ul className="space-y-1.5">
+            <li><button type="button" className={link} onClick={() => onGo('home')}>Accueil</button></li>
+            <li><button type="button" className={link} onClick={() => onGo('events')}>Événements</button></li>
+            <li><button type="button" className={link} onClick={() => onGo('tarifs')}>Tarifs</button></li>
+            <li><button type="button" className={link} onClick={() => onGo('contact')}>Nous contacter</button></li>
+          </ul>
+        </nav>
+        <nav aria-label="Pied de page — organisateurs" className="space-y-2">
+          <p className="font-black uppercase tracking-wide text-white">Organisateurs</p>
+          <ul className="space-y-1.5">
+            <li><button type="button" className={link} onClick={onRegisterOrganizer}>Devenir organisateur</button></li>
+            <li><button type="button" className={link} onClick={() => onOpenDocs('contract')}>Contrat de billetterie</button></li>
+            <li><button type="button" className={link} onClick={() => onOpenDocs('partnership')}>Accord de partenariat</button></li>
+            {showPro && <li><a className={link} href="/pro">Espace professionnel</a></li>}
+          </ul>
+        </nav>
+        <div className="space-y-2">
+          <p className="font-black uppercase tracking-wide text-white">Contact</p>
+          <ul className="space-y-1.5">
+            {brand.phone && <li className="flex items-center gap-2"><Phone className="h-4 w-4 text-rose-400" /> <a href={`tel:${brand.phone.replace(/\s/g, '')}`} className="hover:underline">{brand.phone}</a></li>}
+            {brand.contactEmail && <li className="flex items-center gap-2"><Mail className="h-4 w-4 text-rose-400" /> <a href={`mailto:${brand.contactEmail}`} className="hover:underline">{brand.contactEmail}</a></li>}
+            {brand.contactAddress && <li className="flex items-start gap-2"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" /> {brand.contactAddress}</li>}
+            <li><button type="button" className={link} onClick={() => onGo('contact')}>Formulaire de contact</button></li>
+          </ul>
+        </div>
+      </div>
+      <div className="border-t border-white/10">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-slate-400">
+          <p>© {new Date().getFullYear()} {brand.brandName}{brand.organizationName ? ` · ${brand.organizationName}` : ''}</p>
+          <p>Paiement sécurisé{catalog?.payment.provider === 'flexpay' ? ' par FlexPay' : ''} · Billets à QR code signé · <a href="/confidentialite" className="underline hover:text-white">Confidentialité</a></p>
+        </div>
+      </div>
+    </footer>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Contrat de billetterie / accord de partenariat (lecture)
+// ---------------------------------------------------------------------------
+export const DocumentsModal: React.FC<{ which: 'contract' | 'partnership'; onClose: () => void }> = ({ which, onClose }) => {
+  const [docs, setDocs] = useState<OrganizerDocuments | null>(null);
+  const [tab, setTab] = useState(which);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { loadDocuments().then(setDocs).catch(e => setError(e instanceof ApiError ? e.message : 'Serveur injoignable.')); }, []);
+  return (
+    <Modal title="Documents organisateurs" onClose={onClose} wide>
+      <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm font-bold" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === 'contract'} onClick={() => setTab('contract')} className={`rounded-lg py-1.5 ${tab === 'contract' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500'}`}>Contrat de billetterie</button>
+        <button type="button" role="tab" aria-selected={tab === 'partnership'} onClick={() => setTab('partnership')} className={`rounded-lg py-1.5 ${tab === 'partnership' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500'}`}>Accord de partenariat</button>
+      </div>
+      {error && <p role="alert" className="text-sm font-semibold text-rose-800">{error}</p>}
+      {!docs && !error && <p className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Chargement…</p>}
+      {docs && <MarkdownView source={tab === 'contract' ? docs.contract : docs.partnership} />}
+    </Modal>
+  );
+};
