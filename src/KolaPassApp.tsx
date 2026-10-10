@@ -224,7 +224,7 @@ export const KolaPassApp: React.FC = () => {
       </nav>
 
       <main className="flex-1 mx-auto w-full max-w-[1400px] px-3 sm:px-6 py-6">
-        {tab === 'dashboard' && user.role === 'organizer' && <div className="mb-5"><OrganizerAccountPanel user={user} onUserChange={setUser} /></div>}
+        {tab === 'dashboard' && user.role === 'organizer' && <div className="mb-5"><OrganizerAccountPanel user={user} onUserChange={setUser} plans={state.settings.plans || []} /></div>}
         {tab === 'dashboard' && pending && pending.total > 0 && (
           <button type="button" onClick={() => setTab('admin')} className="mb-5 flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-left text-sm text-amber-950 hover:bg-amber-100">
             <span className="font-black">À traiter : {[
@@ -275,6 +275,7 @@ export const KolaPassApp: React.FC = () => {
             balances={state.balances}
             defaultCommissionPercent={state.settings.defaultCommissionPercent ?? 10}
             plans={state.settings.plans || []}
+            organizerAccount={user.role === 'organizer' ? { plan: user.plan, status: user.organizerStatus } : undefined}
             organizerPayoutLabel={user.role === 'organizer' ? payoutLabel(user.payoutInfo) || undefined : undefined}
             onCreateEvent={data => mutate(() => op<TicketingEvent>('POST', '/api/events', data), 'Événement créé.')}
             onPurchaseTicketPasses={payload => mutate(async () => (await op<{ passes: EventTicketPass[] }>('POST', '/api/passes/sell', payload)).passes, 'Billets émis.')}

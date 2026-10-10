@@ -99,16 +99,17 @@ Utilisez **deux navigateurs** (ou une fenêtre de navigation privée) pour être
 - [ ] Créez un compte client (téléphone + mot de passe), achetez un billet, confirmez le **paiement simulé** → le billet QR apparaît dans **Mes billets**.
 
 ### B. Organisateur inscrit en ligne
-- [ ] Dans la fenêtre privée : **S'inscrire → Organisateur** (e-mail + mot de passe).
+- [ ] Dans la fenêtre privée : **S'inscrire → Organisateur** (e-mail + mot de passe + **type d'événements** : Concerts, Concerts Pro ou Billetterie en ligne).
 - [ ] L'écran d'accueil impose de **lire jusqu'au bout et accepter** le contrat et l'accord de partenariat, puis de renseigner les **coordonnées de transfert**.
 - [ ] Le tableau de bord indique « Compte en attente de validation ».
-- [ ] Créez un événement en choisissant une **formule** ; ajoutez sa **photo** (bouton « Modifier ») → il est « En attente de validation » et **absent** du site public.
-- [ ] Essayez de vendre au guichet → refusé tant que l'événement n'est pas validé.
+- [ ] Créez un événement : **aucun choix de formule** (elle est fixée par l'administrateur) ; ajoutez sa **photo** (bouton « Modifier ») → il est « En attente de validation de votre compte » et **absent** du site public.
+- [ ] Essayez de vendre au guichet → refusé tant que le compte n'est pas validé.
 
 ### C. Contrôle par l'administrateur
-- [ ] **Administration → Contrôle → Organisateurs** : validez le compte, puis « Marquer comme vérifiées » les coordonnées de transfert. Une fenêtre redemande votre **mot de passe** (et le code 2FA s'il est activé) : c'est voulu.
-- [ ] **Événements à valider** : validez l'événement → il apparaît sur le site public, avec sa photo.
-- [ ] L'organisateur modifie le titre → l'administration le signale (« Modifié après validation »).
+- [ ] **Administration → Contrôle → Organisateurs** : choisissez la **formule** (proposée d'après le type d'événements déclaré), validez le compte, puis « Marquer comme vérifiées » les coordonnées de transfert. Une fenêtre redemande votre **mot de passe** (et le code 2FA s'il est activé) : c'est voulu.
+- [ ] L'événement préparé apparaît aussitôt sur le site public, avec sa photo et la commission de la formule.
+- [ ] L'organisateur crée un deuxième événement → publié immédiatement, sans validation.
+- [ ] **Événements des organisateurs** : retirez un événement de la vente (motif obligatoire), puis remettez-le en vente.
 - [ ] L'organisateur demande un reversement avant l'événement : au-delà de 50 % du solde, refusé (contrat, article 7.3).
 - [ ] Suspendez l'organisateur → ses événements disparaissent du site.
 

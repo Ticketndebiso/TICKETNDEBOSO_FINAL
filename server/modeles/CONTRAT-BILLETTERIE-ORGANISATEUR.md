@@ -90,9 +90,11 @@ L'Organisateur s'engage à :
 8. assurer l'accueil, la sécurité du public et le déroulement de l'Événement, qui relèvent de sa seule responsabilité ;
 9. respecter les droits des acheteurs, notamment en cas d'annulation ou de report (article 8).
 
+Une fois son compte validé, l'Organisateur publie lui-même ses Événements sur la Plateforme, sans validation préalable de chaque Événement, et en répond seul au titre du présent article. Ticket Nde Biso peut retirer de la vente, en indiquant le motif, tout Événement contraire au présent contrat ou à la loi.
+
 ## Article 6 — Conditions financières
 
-6.1 **Commission.** Pour chaque Événement payant, l'Organisateur doit à Ticket Nde Biso une Commission égale à un pourcentage de la Recette brute, quel que soit le canal de vente (en ligne, guichet ou Plage). Ce pourcentage dépend de la formule choisie pour l'Événement :
+6.1 **Commission.** Pour chaque Événement payant, l'Organisateur doit à Ticket Nde Biso une Commission égale à un pourcentage de la Recette brute, quel que soit le canal de vente (en ligne, guichet ou Plage). Ce pourcentage dépend de la formule attribuée au compte de l'Organisateur :
 
 | Formule | Commission | Contenu |
 | --- | --- | --- |
@@ -100,7 +102,7 @@ L'Organisateur s'engage à :
 | Concerts Pro | **22 %** | billetterie en salle et en ligne, gestion des comptes, émission des Billets, contrôle d'accès, suivi des paiements et des Reversements |
 | Billetterie en ligne | **10 %** | page dédiée sur la billetterie, paiement Mobile Money et carte bancaire, Billets électroniques nominatifs à QR code signé |
 
-Un taux différent peut être fixé à l'Annexe 1 (notamment pour un Partenaire, selon son niveau de partenariat). La formule et le taux sont enregistrés dans la Plateforme pour l'Événement et figurent sur les relevés de l'Organisateur.
+À l'ouverture de son compte, l'Organisateur déclare son type d'événements (Concerts, Concerts Pro ou Billetterie en ligne). Ticket Nde Biso lui attribue la formule correspondante lors de la validation du compte ; l'Organisateur ne peut pas la modifier lui-même. Ticket Nde Biso peut changer cette formule par la suite, pour les Événements créés après le changement, ou celle d'un Événement donné en accord avec l'Organisateur. Un taux différent peut être fixé à l'Annexe 1 (notamment pour un Partenaire, selon son niveau de partenariat). La formule et le taux sont enregistrés dans la Plateforme pour chaque Événement et figurent sur les relevés de l'Organisateur.
 
 6.2 **Frais de paiement.** Les frais facturés par les opérateurs Mobile Money et par le prestataire de paiement sur les Ventes en ligne sont inclus dans la Commission ; aucun autre frais n'est retenu sur ces ventes.
 

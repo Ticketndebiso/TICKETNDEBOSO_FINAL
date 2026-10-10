@@ -302,8 +302,6 @@ export interface TicketingEvent {
   approval?: 'pending' | 'approved' | 'rejected';
   approvalReason?: string;
   approvalDecidedAt?: string;
-  /** Modifié par l'organisateur après sa validation (à revoir par l'administrateur). */
-  changedAfterApprovalAt?: string;
   /** Photo affichée sur la billetterie publique. */
   imageId?: string;
 }

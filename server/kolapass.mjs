@@ -95,7 +95,7 @@ export function partnerLevelsOf(settings = {}) {
 // Tant que l'administrateur n'a pas personnalisé les textes, ce sont les modèles livrés avec l'application
 // (docs/entreprise) ; toute modification crée une nouvelle version, à accepter de nouveau.
 // ---------------------------------------------------------------------------
-export const DEFAULT_DOCUMENTS_VERSION = 'modele-2026-10';
+export const DEFAULT_DOCUMENTS_VERSION = 'modele-2026-10b';
 // Modèles livrés avec le serveur (server/modeles). Ils ne sont JAMAIS publics : seuls les organisateurs connectés
 // et l'administrateur les reçoivent (GET /api/organizer/documents).
 const MODELES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'modeles');
@@ -116,7 +116,6 @@ export const documentsOf = db => ({
 
 /** Événements en attente de validation : 3 tant que le compte n'est pas validé, 10 ensuite. */
 export const MAX_EVENTS_BEFORE_APPROVAL = 3;
-export const MAX_PENDING_EVENTS = 10;
 /** Contrat, article 7.3 : avant la date de l'événement, part du solde reversable (en %). */
 export const DEFAULT_PAYOUT_BEFORE_EVENT_PERCENT = 50;
 
@@ -274,15 +273,20 @@ export function createEvent(db, u, body) {
   const owner = db.users.find(x => x.id === ownerId);
   if (!owner) throw new HttpError(400, 'Organisateur introuvable.');
   if (organizerStatusOf(u) === 'suspended') throw new HttpError(403, 'Compte organisateur suspendu : contactez l\'administrateur.');
-  // Organisateur inscrit en ligne : pas d'accumulation d'événements (ni de photos) avant la validation.
-  if (isControlledOrganizer(u)) {
+  // Compte organisateur inscrit en ligne pas encore validé : il prépare ses événements (3 au plus), qui seront
+  // publiés à la validation de son compte.
+  const waitingAccount = isControlledOrganizer(u) && organizerStatusOf(u) !== 'approved';
+  if (waitingAccount) {
     const waiting = db.events.filter(e => e.ownerId === u.id && e.approval === 'pending').length;
-    const max = organizerStatusOf(u) === 'approved' ? MAX_PENDING_EVENTS : MAX_EVENTS_BEFORE_APPROVAL;
-    if (waiting >= max) throw new HttpError(429, `Vous avez déjà ${waiting} événement(s) en attente de validation : attendez la décision de l'administrateur.`);
+    if (waiting >= MAX_EVENTS_BEFORE_APPROVAL) throw new HttpError(429, `Vous avez déjà ${waiting} événement(s) préparé(s) : ils seront publiés dès la validation de votre compte par l'administrateur.`);
   }
-  // Formule tarifaire (onglet Tarifs) : elle fixe la commission ; seul l'administrateur peut la changer.
+  // Formule tarifaire (type d'événements) : l'organisateur ne la choisit JAMAIS. C'est celle que l'administrateur
+  // a attribuée à son compte lors de la validation. L'administrateur, lui, peut choisir la formule d'un événement
+  // ou négocier un taux.
   const plans = plansOf(db.settings);
-  const plan = plans.find(p => p.id === body.plan) || null;
+  const plan = isAdmin(u)
+    ? plans.find(p => p.id === body.plan) || plans.find(p => p.id === owner.plan) || null
+    : plans.find(p => p.id === u.plan) || null;
   const commission = isAdmin(u) && body.commissionRatePercent !== undefined && body.commissionRatePercent !== '' && Number.isFinite(num(body.commissionRatePercent))
     ? Math.min(50, Math.max(0, num(body.commissionRatePercent)))
     : plan ? plan.percent : db.settings.defaultCommissionPercent;
@@ -314,13 +318,13 @@ export function createEvent(db, u, body) {
     onlineSale: body.onlineSale !== false,
     plan: plan?.id,
     ownerId,
-    // Événement d'un organisateur inscrit en ligne : en attente de validation par l'administrateur (ni vente
-    // ni billetterie publique avant). Créé par l'administrateur ou un organisateur qu'il a créé : validé d'office.
-    approval: isControlledOrganizer(u) ? 'pending' : 'approved',
+    // Publié tout de suite (pas de validation par événement). Seul un organisateur dont le compte attend encore
+    // la validation de l'administrateur voit ses événements en attente : ils sont publiés à cette validation.
+    approval: waitingAccount ? 'pending' : 'approved',
     createdAt: nowIso(),
   };
   db.events.unshift(ev);
-  audit(db, u, 'Création événement', `${ev.code} — ${ev.title}${ev.approval === 'pending' ? ' (à valider)' : ''}`);
+  audit(db, u, 'Création événement', `${ev.code} — ${ev.title}${ev.approval === 'pending' ? ' (publié à la validation du compte)' : ''}`);
   return ev;
 }
 
@@ -347,8 +351,8 @@ export function updateEvent(db, u, id, body) {
   }
   if (body.onlineSale !== undefined) { ev.onlineSale = !!body.onlineSale; changes.push(`vente en ligne → ${ev.onlineSale ? 'ouverte' : 'fermée'}`); }
   if (body.plan !== undefined && body.plan !== ev.plan) {
-    // L'organisateur choisit sa formule tant que l'événement n'est pas validé ; ensuite, seul l'admin la change.
-    if (isControlledOrganizer(u) && isEventApproved(ev)) throw new HttpError(403, 'Formule déjà validée : demandez le changement à l\'administrateur.');
+    // La formule (donc la commission) n'est fixée que par l'administrateur.
+    if (!isAdmin(u)) throw new HttpError(403, 'La formule et la commission sont fixées par l\'administrateur.');
     const plan = plansOf(db.settings).find(p => p.id === body.plan);
     if (!plan) throw new HttpError(400, 'Formule inconnue.');
     ev.plan = plan.id; ev.commissionRatePercent = plan.percent;
@@ -356,8 +360,6 @@ export function updateEvent(db, u, id, body) {
   }
   if (body.description !== undefined) { ev.description = str(body.description, 1500); changes.push('description'); }
   if (Object.keys(next).length) {
-    // Organisateur qui modifie un événement déjà validé : signalé à l'administrateur.
-    if (isControlledOrganizer(u) && ev.approval === 'approved') ev.changedAfterApprovalAt = nowIso();
     Object.assign(ev, next);
     changes.push(...Object.keys(next).map(k => ({ title: 'titre', venue: 'lieu', city: 'ville', category: 'catégorie', eventDate: 'date' })[k]));
     const copy = {};
@@ -1208,12 +1210,37 @@ export function decideOrganizer(db, admin, id, body) {
   requireRole(admin, 'admin');
   const x = db.users.find(y => y.id === id && y.role === 'organizer');
   if (!x) throw new HttpError(404, 'Organisateur introuvable.');
-  if (!['approved', 'suspended', 'pending'].includes(body.status)) throw new HttpError(400, 'Décision invalide.');
+  // Formule (type d'événements → commission) : choisie par l'administrateur, obligatoire pour valider le compte.
+  const plans = plansOf(db.settings);
+  let plan = null;
+  if (body.plan !== undefined) {
+    plan = plans.find(p => p.id === body.plan);
+    if (!plan) throw new HttpError(400, 'Formule inconnue.');
+  }
+  const status = body.status === undefined ? organizerStatusOf(x) : body.status;
+  if (!['approved', 'suspended', 'pending'].includes(status)) throw new HttpError(400, 'Décision invalide.');
   const reason = str(body.reason, 200);
   if (body.status === 'suspended' && !reason) throw new HttpError(400, 'Motif de la suspension obligatoire.');
-  Object.assign(x, { organizerStatus: body.status, organizerDecidedAt: nowIso(), organizerDecidedBy: admin.name, organizerReason: reason || undefined });
-  if (body.status === 'suspended') db.sessions = db.sessions.filter(s => s.userId !== x.id);
-  audit(db, admin, 'Organisateur', `${x.login} → ${({ approved: 'validé', suspended: 'suspendu', pending: 'en attente' })[body.status]}${reason ? ` — ${reason}` : ''}`);
+  if (status === 'approved' && !plan && !plans.some(p => p.id === x.plan)) throw new HttpError(400, 'Choisissez la formule (commission) de cet organisateur pour valider son compte.');
+  const changes = [];
+  if (plan && plan.id !== x.plan) { x.plan = plan.id; changes.push(`formule ${plan.name} (${plan.percent} %)`); }
+  if (body.status !== undefined) {
+    Object.assign(x, { organizerStatus: status, organizerDecidedAt: nowIso(), organizerDecidedBy: admin.name, organizerReason: reason || undefined });
+    changes.unshift(({ approved: 'validé', suspended: 'suspendu', pending: 'en attente' })[status] + (reason ? ` — ${reason}` : ''));
+  }
+  if (status === 'suspended') db.sessions = db.sessions.filter(s => s.userId !== x.id);
+  // Compte validé : les événements préparés en attendant sont publiés, avec la commission de sa formule.
+  if (status === 'approved') {
+    const p = plans.find(y => y.id === x.plan);
+    let n = 0;
+    for (const e of db.events) {
+      if (e.ownerId !== x.id || e.approval !== 'pending') continue;
+      Object.assign(e, { approval: 'approved', plan: p.id, commissionRatePercent: p.percent, approvalDecidedAt: nowIso(), approvalDecidedBy: admin.name });
+      n++;
+    }
+    if (n) changes.push(`${n} événement(s) publié(s)`);
+  }
+  audit(db, admin, 'Organisateur', `${x.login} → ${changes.join(' · ') || 'inchangé'}`);
   return x;
 }
 
@@ -1236,9 +1263,9 @@ export function decideEvent(db, admin, id, body) {
   if (body.decision === 'rejected' && !reason) throw new HttpError(400, 'Motif du refus obligatoire (il est affiché à l\'organisateur).');
   if (body.decision === 'approved') {
     const owner = db.users.find(x => x.id === ev.ownerId);
-    if (owner && organizerStatusOf(owner) !== null && organizerStatusOf(owner) !== 'approved') throw new HttpError(409, 'Validez d\'abord le compte de l\'organisateur.');
+    if (owner && organizerStatusOf(owner) !== null && organizerStatusOf(owner) !== 'approved') throw new HttpError(409, 'Validez d\'abord le compte de l\'organisateur (et choisissez sa formule).');
   }
-  Object.assign(ev, { approval: body.decision, approvalReason: reason || undefined, approvalDecidedAt: nowIso(), approvalDecidedBy: admin.name, changedAfterApprovalAt: undefined });
+  Object.assign(ev, { approval: body.decision, approvalReason: reason || undefined, approvalDecidedAt: nowIso(), approvalDecidedBy: admin.name });
   audit(db, admin, 'Validation événement', `${ev.code} — ${({ approved: 'validé', rejected: 'refusé', pending: 'en attente' })[body.decision]}${reason ? ` — ${reason}` : ''}`);
   return ev;
 }
@@ -1285,7 +1312,6 @@ export function setEventImage(db, u, id, body) {
   const media = { id: `img-${crypto.randomBytes(12).toString('hex')}`, mime: m[1], data: clean.toString('base64'), size: clean.length, eventId: ev.id, createdAt: nowIso() };
   db.media.unshift(media);
   ev.imageId = media.id;
-  if (isControlledOrganizer(u) && ev.approval === 'approved') ev.changedAfterApprovalAt = nowIso();
   audit(db, u, 'Photo de l\'événement', ev.code);
   return ev;
 }
