@@ -8,6 +8,8 @@ Le but est de vérifier, avec de vraies personnes et de vrais téléphones, que 
 
 Il n'y a **aucune donnée de démonstration** : l'administrateur crée tout à la main.
 
+> Version **2.3.1**. Pour installer et lancer Ticket Nde Biso sur un ordinateur, suivez d'abord [EXECUTION-LOCALE.md](EXECUTION-LOCALE.md). Les nouveautés de la 2.3 (site public, organisateurs inscrits en ligne, contrôle par l'administrateur) se testent aux sections G et H.
+
 ## 0. Préparation (administrateur, 15 min)
 
 1. Démarrez le serveur (voir le README) et notez son adresse, par exemple `http://192.168.1.20:3000`.
@@ -62,6 +64,7 @@ Cochez chaque ligne et notez tout écart dans le tableau de la section 3.
 - [ ] Synchroniser avant de couper : ouvrir le portique quand le réseau fonctionne encore, pour que le téléphone reçoive la liste des billets.
 - [ ] Passer en **Mode Stade (hors-ligne)** puis couper le Wi-Fi ou les données.
 - [ ] Scanner un billet valide → accepté. Le scanner une deuxième fois → **refusé sur le même téléphone**.
+- [ ] Compte agent, hors ligne : taper un code à la main → **« Saisie manuelle impossible hors ligne »** (l'agent n'a plus les codes ; seul le QR se vérifie sans réseau).
 - [ ] Ne rechargez pas la page tant que le réseau est coupé : l'application a besoin du serveur pour s'ouvrir. Si cela arrive, rien n'est perdu : la file des scans hors-ligne réapparaît dès que le serveur répond.
 - [ ] Rétablir le réseau → **Synchroniser maintenant**. Le serveur rejoue les scans, et un billet déjà entré à une autre porte apparaît comme doublon dans le journal.
 
@@ -71,7 +74,9 @@ Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-and
 - [ ] Le nom de l'organisation, les événements et les portes s'affichent.
 - [ ] Scanner un billet vendu → écran **vert « ENTRÉE OK »**, avec un bip.
 - [ ] Le rescanner (même téléphone, ou sur le site web) → écran **orange « DÉJÀ ENTRÉ »**, avec l'heure.
-- [ ] Taper un code inventé avec « Saisir un code » → écran **rouge**.
+- [ ] Taper un code inventé avec « Saisir un code » → écran **rouge**. Taper le code d'un vrai billet → **vert**, et le journal indique « Saisie manuelle ».
+- [ ] La liste des billets de l'appli n'affiche que des codes abrégés (`E01-•••••••567`).
+- [ ] Mode avion : « Saisir un code » → écran orange **« VÉRIFICATION IMPOSSIBLE »** ; scanner un QR → vert « hors ligne ».
 - [ ] Ouvrir un lien de billet envoyé par WhatsApp sur un autre téléphone, puis scanner le QR affiché → **vert**.
 - [ ] Mode avion après une synchronisation : scanner un billet valide → vert « hors ligne », et la ligne d'état affiche « 1 en attente d'envoi ».
 - [ ] Remettre le réseau → la file se vide toute seule, et le journal des scans sur le site montre l'entrée.
@@ -95,8 +100,34 @@ Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-and
 - [ ] L'organisateur demande un reversement **supérieur** à son solde → refusé.
 - [ ] Il demande un reversement possible → statut « En attente de l'administrateur ».
 - [ ] L'administrateur effectue le transfert, puis clique sur **Marquer payé** avec la référence. Le statut devient « Payé ».
-- [ ] L'administrateur **télécharge une sauvegarde** (fichier `.json`) et la range en lieu sûr.
+- [ ] L'administrateur **télécharge une sauvegarde** (fichier `.json.gz`, ou `.json.gz.enc` avec la clé de chiffrement) et la range en lieu sûr. Une fenêtre redemande son mot de passe (et son code 2FA) : c'est voulu.
 - [ ] Redémarrer le serveur ou le NAS : toutes les données sont toujours là.
+
+### G. Site public et organisateurs inscrits en ligne (v2.3)
+- [ ] Le site public affiche la barre **Accueil · Événements · Tarifs · Nous contacter** et les boutons **S'inscrire** / **Se connecter**, sur ordinateur et sur téléphone.
+- [ ] **Tarifs** : Concerts 15 %, Concerts Pro 22 %, Billetterie en ligne 10 %, niveaux de partenariat ; les liens ouvrent le contrat et l'accord de partenariat.
+- [ ] **Événements** : chaque carte montre la photo, le prix et la date ; « Acheter un billet » sans compte demande de créer un compte client.
+- [ ] **Nous contacter** : le message envoyé arrive dans Administration → Contrôle → **Messages** ; « Marquer comme traité ».
+- [ ] **S'inscrire → Organisateur** : e-mail obligatoire ; connexion ensuite avec l'e-mail.
+- [ ] À la première connexion, impossible d'accéder à l'espace sans **lire jusqu'au bout et accepter** les deux documents, puis renseigner les **coordonnées de transfert**.
+- [ ] L'organisateur crée un événement avec une formule : commission de la formule, statut « En attente de validation », absent du site public, vente au guichet refusée.
+- [ ] Sans validation du compte : au plus 3 événements en attente.
+- [ ] L'administrateur valide le compte, puis l'événement → visible sur le site ; vente possible.
+- [ ] L'administrateur « Marque comme vérifiées » les coordonnées de transfert ; le reversement part vers elles, quelle que soit la destination tapée.
+- [ ] Avant l'événement, un reversement de plus de 50 % du solde est refusé.
+- [ ] L'organisateur modifie ses coordonnées → confirmation d'identité demandée ; elles redeviennent « à vérifier ».
+- [ ] L'organisateur modifie le titre d'un événement validé → signalé dans « Événements à valider ».
+- [ ] L'administrateur suspend l'organisateur (motif obligatoire) → ses événements disparaissent du site ; il est déconnecté.
+- [ ] L'administrateur publie une nouvelle version du contrat → l'organisateur doit l'accepter de nouveau à sa connexion.
+- [ ] Un organisateur créé par l'administrateur (Comptes du personnel) fonctionne comme avant : pas d'écran d'accueil, événements validés d'office.
+
+### H. Sécurité et données personnelles
+- [ ] Administrateur resté connecté plus de 5 minutes : « Réinitialiser » un compte, changer un rôle, télécharger ou restaurer une sauvegarde → **fenêtre de confirmation** (mot de passe + code 2FA). 5 erreurs → déconnexion.
+- [ ] Agent : ni montant, ni téléphone, ni code complet de billet, nulle part.
+- [ ] Organisateur : dans « Ventes en ligne », le numéro Mobile Money qui a payé n'apparaît pas.
+- [ ] Client : « Télécharger mes données », puis « Supprimer mon compte » → nom effacé des billets, commandes et journal des scans ; les billets restent valables.
+- [ ] Personnel : menu du compte → « Télécharger mes données ».
+- [ ] La page `/confidentialite` mentionne le formulaire de contact et les données des organisateurs.
 
 ## 2. Pendant l'événement test
 

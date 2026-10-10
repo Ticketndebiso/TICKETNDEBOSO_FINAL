@@ -38,6 +38,8 @@ jobs:
         run: node server/tests/durcissement.test.mjs
       - name: Site public et organisateurs (inscription, contrat, validation par l'administrateur, photos, contact)
         run: node server/tests/organisateurs.test.mjs
+      - name: Audit final 2.3.1 (minimisation, photos, reversements, conservation, copie chiffrée, secours)
+        run: node server/tests/audit-final.test.mjs
       - name: Contrat de l'application Android (base vierge)
         run: |
           NODE_ENV=production SETUP_CODE=code-and PORT=3101 DATA_DIR=/tmp/kp-and node server/index.mjs &

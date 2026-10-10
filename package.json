@@ -14,6 +14,7 @@
     "test:privacy": "node server/tests/privacy.test.mjs",
     "test:durcissement": "node server/tests/durcissement.test.mjs",
     "test:organisateurs": "node server/tests/organisateurs.test.mjs",
+    "test:audit": "node server/tests/audit-final.test.mjs",
     "lint": "tsc --noEmit",
     "clean": "rm -rf dist"
   },

@@ -543,6 +543,8 @@ docker compose --env-file .env.production -f docker-compose.externe.yml run --rm
 docker compose --env-file .env.production -f docker-compose.externe.yml start app
 ```
 
+**Mot de passe oublié du seul administrateur** : mêmes commandes avec `--reset-password IDENTIFIANT` à la place de `--reset-2fa IDENTIFIANT` (un mot de passe provisoire s'affiche, à changer à la connexion).
+
 ---
 
 ## 12. Aide-mémoire

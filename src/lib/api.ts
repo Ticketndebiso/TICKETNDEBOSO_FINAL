@@ -81,6 +81,8 @@ export interface ServerSettings extends Partial<Brand> {
   retentionMonths?: number;
   contactEmail?: string; contactAddress?: string; whatsapp?: string; contactHours?: string;
   plans?: Plan[]; partnerLevels?: PartnerLevel[];
+  /** Contrat, article 7.3 : part du solde reversable avant l'événement (organisateurs inscrits en ligne). */
+  payoutBeforeEventPercent?: number;
 }
 
 export interface AuditEntry { id: string; at: string; userName: string; action: string; details: string }

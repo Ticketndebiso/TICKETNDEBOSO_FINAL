@@ -100,6 +100,12 @@ export const documentsOf = db => ({
   updatedAt: db.documents?.updatedAt || null,
 });
 
+/** Événements en attente de validation : 3 tant que le compte n'est pas validé, 10 ensuite. */
+export const MAX_EVENTS_BEFORE_APPROVAL = 3;
+export const MAX_PENDING_EVENTS = 10;
+/** Contrat, article 7.3 : avant la date de l'événement, part du solde reversable (en %). */
+export const DEFAULT_PAYOUT_BEFORE_EVENT_PERCENT = 50;
+
 /** Organisateur : statut de son compte (validé par l'administrateur). Comptes créés par l'admin : validés. */
 export const organizerStatusOf = u => (u?.role === 'organizer' ? u.organizerStatus || 'approved' : null);
 /**
@@ -153,9 +159,12 @@ export function stateFor(db, u) {
   const orders = db.orders || [];
   // Le contenu du QR (qrPayload) se déduit du code et de la signature : on ne l'envoie pas en double.
   const lean = ({ qrPayload, jwtToken, ...p }) => p;
+  // Organisateur : ni le numéro Mobile Money qui a payé (donnée financière inutile à l'organisation), ni les
+  // détails techniques de la passerelle. Il garde le nom et le téléphone du client (contrat, article 9).
+  const orderForOrganizer = ({ payPhone, paymentAction, providerOrderNumber, providerCandidates, gatewayUncertain, ...o }) => o;
   const staffView = eventIds => {
     const inScope = x => !eventIds || eventIds.has(x.eventId);
-    const scopedOrders = orders.filter(inScope);
+    const scopedOrders = eventIds ? orders.filter(inScope).map(orderForOrganizer) : orders;
     const events = eventIds ? db.events.filter(e => eventIds.has(e.id)) : db.events;
     return {
       version: db.version, settings, events,
@@ -251,6 +260,12 @@ export function createEvent(db, u, body) {
   const owner = db.users.find(x => x.id === ownerId);
   if (!owner) throw new HttpError(400, 'Organisateur introuvable.');
   if (organizerStatusOf(u) === 'suspended') throw new HttpError(403, 'Compte organisateur suspendu : contactez l\'administrateur.');
+  // Organisateur inscrit en ligne : pas d'accumulation d'événements (ni de photos) avant la validation.
+  if (isControlledOrganizer(u)) {
+    const waiting = db.events.filter(e => e.ownerId === u.id && e.approval === 'pending').length;
+    const max = organizerStatusOf(u) === 'approved' ? MAX_PENDING_EVENTS : MAX_EVENTS_BEFORE_APPROVAL;
+    if (waiting >= max) throw new HttpError(429, `Vous avez déjà ${waiting} événement(s) en attente de validation : attendez la décision de l'administrateur.`);
+  }
   // Formule tarifaire (onglet Tarifs) : elle fixe la commission ; seul l'administrateur peut la changer.
   const plans = plansOf(db.settings);
   const plan = plans.find(p => p.id === body.plan) || null;
@@ -838,6 +853,14 @@ export function requestPayout(db, u, body) {
   if (!(amount > 0)) throw new HttpError(400, 'Montant invalide.');
   const available = payoutBalance(db, ev.id);
   if (amount > available) throw new HttpError(409, `Montant supérieur au solde reversable (${available} $ : ventes en ligne et ventes encaissées par l'administration, moins les reversements déjà demandés).`);
+  // Contrat, article 7.3 : avant l'événement, l'organisateur inscrit en ligne ne retire qu'une part du solde
+  // (le reste couvre d'éventuels remboursements aux acheteurs). L'administrateur peut toujours décider autrement.
+  if (isControlledOrganizer(u) && Date.parse(ev.eventDate) > Date.now()) {
+    const pct = Number.isFinite(db.settings.payoutBeforeEventPercent) ? db.settings.payoutBeforeEventPercent : DEFAULT_PAYOUT_BEFORE_EVENT_PERCENT;
+    const requested = db.payouts.filter(p => p.eventId === ev.id && p.status !== 'rejected').reduce((n, p) => n + p.amountUSD, 0);
+    const cap = round2(Math.max(0, (available + requested) * pct / 100 - requested));
+    if (amount > cap) throw new HttpError(409, `Avant l'événement, les reversements sont limités à ${pct} % du solde (contrat, article 7.3) : ${cap} $ disponibles maintenant ; le reste est reversable après l'événement.`);
+  }
   // Organisateur : l'argent part uniquement vers les coordonnées de transfert enregistrées sur son compte
   // et vérifiées par l'administrateur (un compte piraté ne peut pas détourner un reversement).
   let dest = str(body.destinationAccount, 80);
@@ -946,6 +969,11 @@ export function updateSettings(db, u, body) {
     s.ratesUpdatedAt = nowIso();
   }
   if (body.require2fa !== undefined) s.require2fa = body.require2fa === true;
+  if (body.payoutBeforeEventPercent !== undefined) {
+    const v = num(body.payoutBeforeEventPercent);
+    if (!(v >= 0 && v <= 100)) throw new HttpError(400, 'Part reversable avant l\'événement : entre 0 et 100 %.');
+    s.payoutBeforeEventPercent = v;
+  }
   if (body.retentionMonths !== undefined) {
     const r = Math.round(num(body.retentionMonths));
     if (!(r === 0 || (r >= 6 && r <= 120))) throw new HttpError(400, 'Conservation des données personnelles : 0 (illimitée) ou entre 6 et 120 mois.');
@@ -1072,6 +1100,17 @@ export function applyRetention(db, now = Date.now()) {
       a.anonymized = true; n++;
     }
   }
+  // Journal d'audit : adresses IP (donnée personnelle) masquées après la même durée.
+  const IP_RE = /\b(?:\d{1,3}\.){3}\d{1,3}\b|\b(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}\b/gi;
+  for (const a of db.audit) {
+    if (!a.ipMasked && Date.parse(a.at) < cutoff && IP_RE.test(String(a.details))) {
+      IP_RE.lastIndex = 0;
+      a.details = String(a.details).replace(IP_RE, 'adresse masquée');
+      a.ipMasked = true; n++;
+    }
+    IP_RE.lastIndex = 0;
+  }
+  for (const u of db.users) if (u.contractAcceptedIp && Date.parse(u.contractAcceptedAt) < cutoff) { u.contractAcceptedIp = undefined; n++; }
   // Messages du formulaire de contact : supprimés après la même durée.
   const before = (db.messages || []).length;
   if (before) db.messages = db.messages.filter(m => !(Date.parse(m.at) < cutoff));
@@ -1194,6 +1233,26 @@ export function decideEvent(db, admin, id, body) {
 // Photo d'un événement (billetterie publique). Stockée à part (collection « media »), jamais dans l'état.
 // ---------------------------------------------------------------------------
 export const MAX_IMAGE_BYTES = 700 * 1024;
+/**
+ * Retire d'une photo JPEG les métadonnées (EXIF : position GPS, modèle du téléphone, date ; XMP ; commentaires).
+ * Les segments APP1 à APP15 et COM sont supprimés ; l'image elle-même n'est pas modifiée.
+ */
+export function stripJpegMetadata(buf) {
+  if (buf[0] !== 0xff || buf[1] !== 0xd8) return buf;
+  const parts = [buf.subarray(0, 2)];
+  let i = 2;
+  while (i + 4 <= buf.length && buf[i] === 0xff) {
+    const marker = buf[i + 1];
+    if (marker === 0xda) break; // début des données de l'image : le reste est copié tel quel
+    const len = buf.readUInt16BE(i + 2);
+    if (len < 2 || i + 2 + len > buf.length) return buf; // structure inattendue : on ne touche à rien
+    const drop = (marker >= 0xe1 && marker <= 0xef) || marker === 0xfe;
+    if (!drop) parts.push(buf.subarray(i, i + 2 + len));
+    i += 2 + len;
+  }
+  parts.push(buf.subarray(i));
+  return Buffer.concat(parts);
+}
 const IMAGE_TYPES = { 'image/jpeg': [0xff, 0xd8, 0xff], 'image/png': [0x89, 0x50, 0x4e, 0x47], 'image/webp': [0x52, 0x49, 0x46, 0x46] };
 export function setEventImage(db, u, id, body) {
   const ev = findEvent(db, id);
@@ -1208,7 +1267,8 @@ export function setEventImage(db, u, id, body) {
   const magic = IMAGE_TYPES[m[1]];
   if (!magic.every((b, i) => buf[i] === b)) throw new HttpError(400, 'Le fichier n\'est pas une image valide.');
   drop();
-  const media = { id: `img-${crypto.randomBytes(12).toString('hex')}`, mime: m[1], data: buf.toString('base64'), size: buf.length, eventId: ev.id, createdAt: nowIso() };
+  const clean = m[1] === 'image/jpeg' ? stripJpegMetadata(buf) : buf;
+  const media = { id: `img-${crypto.randomBytes(12).toString('hex')}`, mime: m[1], data: clean.toString('base64'), size: clean.length, eventId: ev.id, createdAt: nowIso() };
   db.media.unshift(media);
   ev.imageId = media.id;
   if (isControlledOrganizer(u) && ev.approval === 'approved') ev.changedAfterApprovalAt = nowIso();
