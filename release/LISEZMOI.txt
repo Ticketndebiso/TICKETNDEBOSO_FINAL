@@ -19,6 +19,7 @@ Données : dossier « data ». Sauvegardes : Administration → Sauvegardes (aut
 restauration en un clic) — fichiers dans data\sauvegardes.
 Vente en ligne : MODE TEST (paiements simulés) tant que FlexPay n'est pas configuré.
 
+Exécuter et tester en local, pas à pas : docs\EXECUTION-LOCALE.md
 Essais et réseau local : docs\DEPLOIEMENT.md
 Déployer vous-même avec votre propre base MySQL (pas à pas) : docs\DEPLOYER-SOI-MEME.md
 Déployer sur un NAS Synology DS923+ (DSM 7.4) : docs\DEPLOIEMENT-SYNOLOGY.md

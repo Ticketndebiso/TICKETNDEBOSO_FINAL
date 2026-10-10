@@ -8,6 +8,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+import { encryptBuffer, hasDataKey } from './auth.mjs';
 
 export const EMPTY_DB = () => ({
   schema: 1,
@@ -73,8 +75,10 @@ export function createFileStore(dataDir) {
     if (day !== lastBackupDay) {
       lastBackupDay = day;
       // Copie du jour sans les sessions de connexion (jetons), lisible par le seul compte du serveur.
+      // Avec TNB_DATA_KEY : copie chiffrée (AES-256-GCM), comme les sauvegardes de l'administration.
       const { sessions, ...copy } = db;
-      fs.writeFileSync(path.join(backupDir, `kolapass-${day}.json`), JSON.stringify(copy), { mode: 0o600 });
+      if (hasDataKey()) fs.writeFileSync(path.join(backupDir, `kolapass-${day}.json.gz.enc`), encryptBuffer(zlib.gzipSync(JSON.stringify(copy))), { mode: 0o600 });
+      else fs.writeFileSync(path.join(backupDir, `kolapass-${day}.json`), JSON.stringify(copy), { mode: 0o600 });
       const old = fs.readdirSync(backupDir).filter(f => f.startsWith('kolapass-')).sort();
       for (const f of old.slice(0, Math.max(0, old.length - 14))) fs.unlinkSync(path.join(backupDir, f));
     }

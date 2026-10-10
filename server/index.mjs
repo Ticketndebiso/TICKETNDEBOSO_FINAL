@@ -20,8 +20,10 @@
 //   REQUIRE_2FA=true    double authentification obligatoire pour les administrateurs et organisateurs
 //   BACKUP_MIRROR_DIR   second dossier (autre disque, partage réseau) où chaque sauvegarde est aussi copiée
 //
-// Commande de secours : node server/index.mjs --reset-2fa <identifiant>
-//   désactive la double authentification d'un compte (téléphone perdu), puis s'arrête.
+// Commandes de secours (sur le serveur, avec la même configuration, SERVEUR ARRÊTÉ puis redémarré ensuite :
+// le serveur en marche garde les données en mémoire et écraserait la modification) :
+//   node server/index.mjs --reset-2fa <identifiant>       désactive la double authentification (téléphone perdu)
+//   node server/index.mjs --reset-password <identifiant>  donne un mot de passe provisoire (à changer à la connexion)
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -29,7 +31,7 @@ import { createApp, randomSetupCode } from './app.mjs';
 import { createPaymentProvider } from './payments.mjs';
 import { createFileStore } from './store.mjs';
 import { createBackupManager } from './backups.mjs';
-import { hasDataKey, openSecret, sealDatabaseSecrets } from './auth.mjs';
+import { hasDataKey, hashPassword, openSecret, sealDatabaseSecrets, temporaryPassword } from './auth.mjs';
 
 const env = process.env;
 const PROD = env.NODE_ENV === 'production' || process.argv.includes('--production');
@@ -104,6 +106,25 @@ if (resetIdx > 0) {
   });
   await store.flush();
   console.log(ok ? `Double authentification désactivée pour « ${login} ». Reconnectez-vous avec le mot de passe seul.` : `Compte « ${login} » introuvable.`);
+  process.exit(ok ? 0 : 1);
+}
+
+// ----- Commande de secours : mot de passe oublié (seul administrateur, par exemple) -----
+const pwdIdx = process.argv.indexOf('--reset-password');
+if (pwdIdx > 0) {
+  const login = String(process.argv[pwdIdx + 1] || '').trim().toLowerCase();
+  const temp = temporaryPassword();
+  const passwordHash = await hashPassword(temp);
+  const ok = await store.write(d => {
+    const u = d.users.find(x => x.login === login);
+    if (!u) return false;
+    Object.assign(u, { passwordHash, mustChangePassword: true, lockedUntil: undefined, failedAttempts: 0 });
+    d.sessions = d.sessions.filter(s => s.userId !== u.id);
+    d.audit.unshift({ id: `aud-${Date.now().toString(36)}`, at: new Date().toISOString(), userId: u.id, userName: 'Système', action: 'Mot de passe réinitialisé', details: `${login} (commande de secours sur le serveur)` });
+    return true;
+  });
+  await store.flush();
+  console.log(ok ? `Mot de passe provisoire de « ${login} » : ${temp}\nÀ changer à la première connexion. Les sessions ouvertes de ce compte sont fermées.` : `Compte « ${login} » introuvable.`);
   process.exit(ok ? 0 : 1);
 }
 

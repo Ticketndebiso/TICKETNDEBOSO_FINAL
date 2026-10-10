@@ -332,6 +332,7 @@ const AccountMenu: React.FC<{ user: ServerUser; onUserChange: (u: ServerUser) =>
         <button disabled={busy} className="w-full rounded-lg border-2 border-slate-800 bg-slate-800 py-1.5 font-bold text-white disabled:opacity-50">Enregistrer</button>
       </form>
       {(user.role === 'admin' || user.role === 'organizer') && <TwoFactorBox user={user} onUserChange={onUserChange} notify={notify} />}
+      <a href="/api/me/donnees" download className="block w-full rounded-lg border-2 border-slate-300 py-1.5 text-center font-bold text-slate-700 hover:border-slate-800">Télécharger mes données</a>
       <button type="button" onClick={onLogout} className="w-full rounded-lg border-2 border-rose-400 py-1.5 font-bold text-rose-800 hover:bg-rose-50">Se déconnecter</button>
     </div>
   );

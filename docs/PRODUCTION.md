@@ -263,6 +263,8 @@ docker compose --env-file .env.production -f docker-compose.production.yml start
   docker compose --env-file .env.production -f docker-compose.production.yml start app
   ```
 
+**Mot de passe oublié du seul administrateur** : même procédure, avec `--reset-password <identifiant>` à la place de `--reset-2fa`. Un mot de passe provisoire s'affiche ; il est à changer à la connexion, et l'opération est tracée dans le journal d'audit.
+
 ---
 
 ## 8. Modifier les titres et les textes

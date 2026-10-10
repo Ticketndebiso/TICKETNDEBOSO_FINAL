@@ -216,6 +216,7 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
   const [contact, setContact] = useState({ contactEmail: s.contactEmail || '', contactAddress: s.contactAddress || '', whatsapp: s.whatsapp || '', contactHours: s.contactHours || '' });
   const [plans, setPlans] = useState((s.plans?.length ? s.plans : DEFAULT_PLANS).map(p => ({ id: p.id, name: p.name, percent: String(p.percent), description: p.description })));
   const [levels, setLevels] = useState((s.partnerLevels || []).map(l => ({ name: l.name, percent: String(l.percent) })));
+  const [beforeEvent, setBeforeEvent] = useState(String(s.payoutBeforeEventPercent ?? 50));
   return (
     <form className="space-y-5" onSubmit={e => {
       e.preventDefault();
@@ -223,6 +224,7 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
         ...contact,
         plans: plans.map(p => ({ id: p.id, percent: Number(p.percent.replace(',', '.')), description: p.description })),
         partnerLevels: levels.map(l => ({ name: l.name, percent: Number(l.percent.replace(',', '.')) })),
+        payoutBeforeEventPercent: Number(beforeEvent.replace(',', '.')),
       }), 'Tarifs et coordonnées enregistrés : visibles tout de suite sur le site.');
     }}>
       <fieldset className="space-y-2">
@@ -256,6 +258,13 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
           </div>
         </fieldset>
       )}
+      <fieldset className="space-y-1">
+        <legend className="text-sm font-black text-slate-950">Reversements avant l'événement (contrat, article 7.3)</legend>
+        <label className="flex items-center gap-2 text-xs font-bold text-slate-700">Part du solde reversable avant la date de l'événement
+          <input inputMode="decimal" value={beforeEvent} onChange={e => setBeforeEvent(e.target.value)} className={`${input} w-20 font-mono`} /> %
+        </label>
+        <p className="text-[11px] text-slate-500">S'applique aux organisateurs inscrits en ligne ; le reste couvre d'éventuels remboursements et devient reversable après l'événement.</p>
+      </fieldset>
       <button disabled={!!busy} className={`${btn} border-slate-800 bg-slate-800 px-4 py-2 text-white`}>{busy === 'pricing' ? 'Enregistrement…' : 'Enregistrer'}</button>
     </form>
   );

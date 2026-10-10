@@ -337,5 +337,6 @@ Retour en arrière : ré-extrayez l'ancien zip de la même façon, puis **Constr
 | Les paiements restent « en attente » | adresse de retour FlexPay (section 8.2), et `PUBLIC_URL` identique à l'adresse du site |
 | « Sauvegarde en retard » dans l'application | espace disque : **Gestionnaire de stockage** ; droits du dossier `data` |
 | Téléphone de double authentification perdu, sans autre administrateur | **Conteneur → ticketndebiso-app → Terminal → Créer** (`sh`), tapez `node server/index.mjs --reset-2fa IDENTIFIANT`, puis **redémarrez aussitôt** le conteneur (**Action → Redémarrer**) et reconnectez-vous avec le mot de passe seul |
+| Mot de passe oublié du seul administrateur | Comme ci-dessus, avec `node server/index.mjs --reset-password IDENTIFIANT` : notez le mot de passe provisoire affiché, **redémarrez aussitôt** le conteneur, puis connectez-vous et choisissez un nouveau mot de passe |
 
 Les autres questions d'utilisation (ventes, portique, reversements) sont traitées dans le **Manuel utilisateur**.

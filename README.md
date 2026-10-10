@@ -2,6 +2,10 @@
 
 Billets à QR code signé, vendus au guichet ou par plages, contrôlés au portique depuis plusieurs téléphones ou postes. Toutes les données sont sur **un seul serveur** : un billet ne peut entrer qu'une fois, même avec plusieurs portes.
 
+## Tester en local
+
+Guide pas à pas (Windows, macOS, Linux ; paquet prêt à lancer ou code source ; téléphones sur le même Wi-Fi ; parcours de test) : **[docs/EXECUTION-LOCALE.md](docs/EXECUTION-LOCALE.md)**. Plan de test complet : [docs/PHASE_TEST.md](docs/PHASE_TEST.md).
+
 ## Mise en production
 
 Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en ligne :
@@ -26,6 +30,14 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 **Garder le projet sur votre ordinateur et le retirer de GitHub** : [docs/COPIE-LOCALE-ET-GITHUB.md](docs/COPIE-LOCALE-ET-GITHUB.md).
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
+
+## Nouveautés 2.3.1 — audit final (version de test)
+
+- Organisateurs : plus de numéro Mobile Money des payeurs dans leur vue ; au plus 3 événements en attente avant validation du compte ; reversements avant l'événement plafonnés (contrat, article 7.3 ; 50 % par défaut).
+- Photos : métadonnées (position GPS, appareil) retirées par le serveur.
+- Conservation : adresses IP du journal d'audit et de l'acceptation du contrat masquées après la durée de conservation ; copie quotidienne du stockage fichier chiffrée.
+- Commande de secours `--reset-password IDENTIFIANT` (mot de passe oublié du seul administrateur) ; « Télécharger mes données » pour le personnel.
+- Détail : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md), section 3 bis.
 
 ## Nouveautés 2.3 — site public et organisateurs
 
@@ -173,6 +185,7 @@ node server/tests/security.test.mjs   # sécurité : 19 vérifications (2FA, dé
 npm run test:backup    # sauvegardes : 81 vérifications (création, restauration, planification, intégrité)
 npm run test:durcissement   # durcissement 2.2.2 : 46 vérifications (portique, connexion, confirmation d'identité)
 npm run test:organisateurs  # site public et organisateurs : 70 vérifications
+node server/tests/audit-final.test.mjs   # audit final 2.3.1 : 22 vérifications
 # MySQL (base MySQL 8 nécessaire, lancé automatiquement par GitHub Actions) :
 MYSQL_URL=mysql://u:p@127.0.0.1/tnb MYSQL_URL_IMPORT=mysql://u:p@127.0.0.1/tnb2 node server/tests/mysql.test.mjs
 ```
