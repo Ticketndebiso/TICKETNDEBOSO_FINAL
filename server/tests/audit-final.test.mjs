@@ -38,7 +38,7 @@ await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'ch
 
 // Organisateur inscrit en ligne, prêt à vendre
 const orga = client(B);
-let r = await orga('POST', '/api/public/register', { accountType: 'organizer', name: 'Grace Ilunga', organizationName: 'Ndako Prod', phone: '0821000001', email: 'grace@ndako.cd', password: 'Ndako-Prod-2026', acceptPrivacy: true });
+let r = await orga('POST', '/api/public/register', { accountType: 'organizer', name: 'Grace Ilunga', organizationName: 'Ndako Prod', phone: '0821000001', email: 'grace@ndako.cd', password: 'Ndako-Prod-2026', acceptPrivacy: true, eventType: 'online' });
 const orgaId = r.json.user.id;
 await orga('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: true });
 await orga('PUT', '/api/organizer/payout', { method: 'mobile', operator: 'Orange Money', accountNumber: '0891000001', accountName: 'Grace Ilunga' });
@@ -48,9 +48,8 @@ const evBody = i => ({ title: `Soirée ${i}`, venue: 'Salle', eventDate: new Dat
 const ids = [];
 for (let i = 0; i < MAX_EVENTS_BEFORE_APPROVAL; i++) ids.push((await orga('POST', '/api/events', evBody(i))).json.result.id);
 r = await orga('POST', '/api/events', evBody(99));
-ok(r.status === 429, `compte non validé : au plus ${MAX_EVENTS_BEFORE_APPROVAL} événements en attente (pas d'accumulation d'événements ni de photos)`, r);
-await admin('PATCH', `/api/organizers/${orgaId}`, { status: 'approved' });
-await admin('POST', `/api/events/${ids[0]}/approval`, { decision: 'approved' });
+ok(r.status === 429, `compte non validé : au plus ${MAX_EVENTS_BEFORE_APPROVAL} événements préparés (pas d'accumulation d'événements ni de photos)`, r);
+await admin('PATCH', `/api/organizers/${orgaId}`, { status: 'approved', plan: 'online' });
 r = await orga('POST', '/api/events', evBody(4));
 ok(r.status === 200, 'compte validé : la limite s\'élargit');
 

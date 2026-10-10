@@ -2,7 +2,7 @@
 // connexion ; puis l'espace du client connecté (Mes billets, Mes commandes).
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Briefcase, Calendar, KeyRound, Loader2, Lock, MapPin, Search, Share2, Ticket, User, UserPlus } from 'lucide-react';
-import { ContactSection, EventCard, HomeSection, PricingSection, SiteFooter, type PublicView } from './PublicSite';
+import { ContactSection, DEFAULT_PLANS, EventCard, HomeSection, PricingSection, SiteFooter, type PublicView } from './PublicSite';
 import { api, ApiError, DEFAULT_BRAND, withQrPayload, type OnlineOrder, type PublicCatalog, type PublicEvent, type PublicTier, type ServerUser } from '../lib/api';
 import type { EventTicketPass } from '../types';
 import { SvgQrCode } from './SvgQrCode';
@@ -348,6 +348,7 @@ const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; account
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [organizationName, setOrganizationName] = useState('');
+  const [eventType, setEventType] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -411,13 +412,14 @@ const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; account
         <form className="space-y-3" onSubmit={e => {
           e.preventDefault();
           if (password !== confirm) { setError('Les deux mots de passe ne correspondent pas.'); return; }
+          if (organizer && !eventType) { setError('Choisissez votre type d\'événements : Concerts, Concerts Pro ou Billetterie en ligne.'); return; }
           if (!acceptPrivacy) { setError('Lisez et acceptez la politique de confidentialité pour créer votre compte.'); return; }
-          run(async () => (await api<{ user: ServerUser }>('POST', '/api/public/register', { accountType, name, organizationName: organizer ? organizationName : undefined, phone, email, password, acceptPrivacy })).user);
+          run(async () => (await api<{ user: ServerUser }>('POST', '/api/public/register', { accountType, name, organizationName: organizer ? organizationName : undefined, eventType: organizer ? eventType : undefined, phone, email, password, acceptPrivacy })).user);
         }}>
           {!initialType && <button type="button" onClick={() => setAccountType(null)} className="text-xs font-bold text-slate-500 underline">← Changer de type de compte</button>}
           {organizer && (
             <p className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700">
-              Après l'inscription, vous lirez et accepterez notre contrat de billetterie et notre accord de partenariat, puis vous renseignerez vos coordonnées de transfert. Notre équipe valide ensuite votre compte et chacun de vos événements avant leur mise en vente.
+              Après l'inscription, vous lirez et accepterez notre contrat de billetterie et notre accord de partenariat, puis vous renseignerez vos coordonnées de transfert. Notre équipe valide ensuite votre compte et fixe votre formule (commission) selon votre type d'événements. Une fois votre compte validé, vous publiez vos événements vous-même, sans autre validation.
             </p>
           )}
           <label className="block text-xs font-bold text-slate-700">{organizer ? 'Nom du responsable' : 'Nom complet'}
@@ -427,6 +429,18 @@ const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; account
             <label className="block text-xs font-bold text-slate-700">Structure ou nom d'artiste
               <input id="reg-org" required autoComplete="organization" value={organizationName} onChange={e => setOrganizationName(e.target.value)} className={input} placeholder="Ex. Kin Events SARL" />
             </label>
+          )}
+          {organizer && (
+            <fieldset className="space-y-1.5">
+              <legend className="text-xs font-bold text-slate-700">Type d'événements</legend>
+              {DEFAULT_PLANS.map(p => (
+                <label key={p.id} className={`flex cursor-pointer items-start gap-2 rounded-xl border-2 px-3 py-2 text-xs ${eventType === p.id ? 'border-slate-800 bg-slate-50' : 'border-slate-200'}`}>
+                  <input type="radio" name="reg-event-type" value={p.id} checked={eventType === p.id} onChange={() => setEventType(p.id)} className="mt-0.5" />
+                  <span><span className="block font-black text-slate-950">{p.name}</span><span className="block text-slate-600">{p.description}</span></span>
+                </label>
+              ))}
+              <p className="text-[11px] text-slate-500">La commission correspondante est fixée par notre équipe à la validation de votre compte.</p>
+            </fieldset>
           )}
           <label className="block text-xs font-bold text-slate-700">{organizer ? 'Téléphone' : 'Téléphone (sert d\'identifiant)'}
             <input id="reg-phone" required inputMode="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} className={`${input} font-mono`} placeholder="0812345678" />

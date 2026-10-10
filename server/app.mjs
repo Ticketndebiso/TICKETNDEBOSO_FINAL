@@ -12,7 +12,7 @@ import {
   CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
   scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
-  CONTACT_TOPICS, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
+  CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
   setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
 } from './kolapass.mjs';
 import { PaymentError, createPaymentProvider, normalizePhone } from './payments.mjs';
@@ -341,6 +341,10 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const login = validateLogin(email.toLowerCase());
         const organizationName = String(body.organizationName ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
         if (organizationName.length < 2) throw new HttpError(400, 'Indiquez le nom de votre structure (ou votre nom d\'artiste).');
+        // Type d'événements (Concerts, Concerts Pro, Billetterie en ligne) : l'administrateur en déduit la formule
+        // (la commission) lorsqu'il valide le compte.
+        const requestedPlan = plansOf(store.read().settings).find(x => x.id === body.eventType)?.id;
+        if (!requestedPlan) throw new HttpError(400, 'Choisissez votre type d\'événements : Concerts, Concerts Pro ou Billetterie en ligne.');
         const problem = passwordProblem(body.password, login);
         if (problem) throw new HttpError(400, problem);
         a.n++; ipSignups.set(ip, a);
@@ -348,9 +352,9 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const created = await store.write(d => {
           if (d.users.some(x => x.login === login || (x.email && x.email.toLowerCase() === login))) throw new HttpError(409, 'Un compte existe déjà avec cette adresse e-mail : connectez-vous.');
           const now = new Date().toISOString();
-          const u = { id: newId('usr'), name, login, phone: `+${phone}`, email: login, organizationName, role: 'organizer', organizerStatus: 'pending', selfRegistered: true, passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: now, consentAt: now, privacyVersion: PRIVACY_VERSION };
+          const u = { id: newId('usr'), name, login, phone: `+${phone}`, email: login, organizationName, role: 'organizer', organizerStatus: 'pending', selfRegistered: true, requestedPlan, passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: now, consentAt: now, privacyVersion: PRIVACY_VERSION };
           d.users.push(u);
-          audit(d, u, 'Inscription organisateur', `${login} — ${organizationName} (à valider)`);
+          audit(d, u, 'Inscription organisateur', `${login} — ${organizationName} — type d'événements : ${requestedPlan} (à valider)`);
           return u;
         });
         const cookie = await createSession(res, created.id);

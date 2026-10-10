@@ -4,7 +4,8 @@
 // 2. sur son tableau de bord : statut du compte (validé par l'administrateur), coordonnées, documents.
 import React, { useEffect, useRef, useState } from 'react';
 import { BadgeCheck, Clock, FileText, Handshake, Loader2, LogOut, Pin, ShieldAlert, Wallet, X } from 'lucide-react';
-import { api, ApiError, payoutLabel, type PayoutInfo, type ServerUser } from '../lib/api';
+import { api, ApiError, payoutLabel, type PayoutInfo, type Plan, type ServerUser } from '../lib/api';
+import { DEFAULT_PLANS } from './PublicSite';
 import { loadDocuments, type OrganizerDocuments } from '../content/documents';
 import { MarkdownView } from './MarkdownView';
 
@@ -207,11 +208,14 @@ export const PinnedDocuments: React.FC<{ user: ServerUser }> = ({ user }) => {
 };
 
 /** Sur le tableau de bord de l'organisateur : documents épinglés, statut du compte, coordonnées de transfert. */
-export const OrganizerAccountPanel: React.FC<{ user: ServerUser; onUserChange: (u: ServerUser) => void }> = ({ user, onUserChange }) => {
+export const OrganizerAccountPanel: React.FC<{ user: ServerUser; onUserChange: (u: ServerUser) => void; plans?: Plan[] }> = ({ user, onUserChange, plans = [] }) => {
+  const list = plans.length ? plans : DEFAULT_PLANS;
+  const requested = list.find(p => p.id === user.requestedPlan);
+  const assigned = list.find(p => p.id === user.plan);
   const [editing, setEditing] = useState(false);
   const status = user.organizerStatus || 'approved';
   const banner = status === 'pending'
-    ? { cls: 'border-amber-300 bg-amber-50 text-amber-950', icon: <Clock className="h-5 w-5" />, title: 'Compte en attente de validation', text: 'Notre équipe vérifie votre inscription. Vous pouvez déjà préparer vos événements : ils seront mis en vente dès la validation de votre compte puis de chaque événement.' }
+    ? { cls: 'border-amber-300 bg-amber-50 text-amber-950', icon: <Clock className="h-5 w-5" />, title: 'Compte en attente de validation', text: 'Notre équipe vérifie votre inscription. Vous pouvez déjà préparer vos événements : ils seront publiés automatiquement dès la validation de votre compte, avec la formule (commission) que l\'administrateur vous attribuera selon votre type d\'événements.' }
     : status === 'suspended'
       ? { cls: 'border-rose-300 bg-rose-50 text-rose-950', icon: <ShieldAlert className="h-5 w-5" />, title: 'Compte suspendu', text: `${user.organizerReason ? `Motif : ${user.organizerReason}. ` : ''}Vos événements ne sont plus en vente. Contactez l\'administrateur.` }
       : null;
@@ -224,6 +228,14 @@ export const OrganizerAccountPanel: React.FC<{ user: ServerUser; onUserChange: (
           <div><p className="font-black">{banner.title}</p><p className="text-sm">{banner.text}</p></div>
         </div>
       )}
+      <section className="space-y-1 rounded-2xl border-2 border-sky-200 bg-white p-4 text-sm">
+        <h2 className="text-sm font-black text-slate-950">Votre formule</h2>
+        <p className="text-slate-700">Type d'événements déclaré : <strong>{requested?.name || 'non précisé'}</strong></p>
+        <p className="text-slate-700">Commission : {assigned
+          ? <><strong>{assigned.name}</strong> — <span className="font-mono font-black text-rose-800">{assigned.percent.toLocaleString('fr-FR')} %</span></>
+          : status === 'pending' ? <strong>fixée par l'administrateur à la validation de votre compte</strong> : <strong>commission par défaut de la plateforme</strong>}</p>
+        <p className="text-xs text-slate-500">La formule est attribuée par l'administrateur ; vous publiez vos événements vous-même une fois votre compte validé.</p>
+      </section>
       <section className="space-y-2 rounded-2xl border-2 border-sky-200 bg-white p-4">
         <h2 className="flex items-center gap-2 text-sm font-black text-slate-950"><Wallet className="h-4 w-4 text-rose-700" /> Coordonnées de transfert</h2>
         {editing ? (

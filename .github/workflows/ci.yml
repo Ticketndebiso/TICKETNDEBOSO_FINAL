@@ -39,7 +39,7 @@ jobs:
         run: node server/tests/privacy.test.mjs
       - name: Durcissement 2.2.2 (scan sans signature, codes des agents, limites de connexion, confirmation d'identité)
         run: node server/tests/durcissement.test.mjs
-      - name: Site public et organisateurs (inscription, contrat, validation par l'administrateur, photos, contact)
+      - name: Site public et organisateurs (inscription avec type d'événements, contrat, formule fixée par l'administrateur, publication libre, photos, contact)
         run: node server/tests/organisateurs.test.mjs
       - name: Audit final 2.3.1 (minimisation, photos, reversements, conservation, copie chiffrée, secours)
         run: node server/tests/audit-final.test.mjs

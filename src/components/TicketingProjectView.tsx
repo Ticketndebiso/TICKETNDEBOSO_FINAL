@@ -175,6 +175,8 @@ interface TicketingProjectViewProps {
   defaultCommissionPercent?: number;
   /** Formules tarifaires (onglet Tarifs du site public). */
   plans?: Plan[];
+  /** Organisateur connecté : formule attribuée par l'administrateur et état du compte (il ne choisit jamais sa formule). */
+  organizerAccount?: { plan?: string; status?: 'pending' | 'approved' | 'suspended' };
   /** Organisateur : coordonnées de transfert enregistrées (les reversements y partent obligatoirement). */
   organizerPayoutLabel?: string;
   /** Ouvre le menu du compte connecté (remplace l'ancienne fenêtre de changement de rôle). */
@@ -272,6 +274,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   balances,
   defaultCommissionPercent = 10,
   plans = [],
+  organizerAccount,
   organizerPayoutLabel,
   onUpdateEvent,
   promoCodes = [],
@@ -548,7 +551,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       commissionRatePercent: isAdminUser ? chosenCommission : undefined,
       description: evtDescription.trim(),
       onlineSale: evtOnlineSale,
-      plan: plans.length ? evtPlan : undefined,
+      plan: plans.length && isAdminUser ? evtPlan : undefined,
     });
     } catch {
       return; // message d'erreur affiché par l'application
@@ -1123,7 +1126,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                           </span>
                           {ev.approval === 'pending' ? (
                             <span className="rounded-md border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
-                              En attente de validation
+                              En attente de validation de votre compte
                             </span>
                           ) : ev.approval === 'rejected' ? (
                             <span title={ev.approvalReason} className="rounded-md border border-rose-400 bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-900">
@@ -2526,7 +2529,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
               </div>
 
               {/* Formule tarifaire (onglet Tarifs) : elle fixe la commission de l'événement. */}
-              {plans.length > 0 && (
+              {plans.length > 0 && isAdminUser && (
                 <fieldset className="rounded-xl border-2 border-slate-200 bg-white p-3.5 space-y-2">
                   <legend className="px-1 text-[11px] font-bold uppercase text-slate-900">Formule tarifaire</legend>
                   <div className="grid gap-2 sm:grid-cols-3">
@@ -2539,10 +2542,27 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                     ))}
                   </div>
                   <p className="text-[11px] text-slate-500">{plans.find(p => p.id === evtPlan)?.description}</p>
-                  {!isAdminUser && <p className="text-[11px] font-semibold text-amber-800">Votre événement sera vérifié et validé par l'administrateur avant sa mise en vente.</p>}
                   <p className="text-[11px] text-slate-500">Après la création, ajoutez la photo de l'événement avec le bouton « Modifier ».</p>
                 </fieldset>
               )}
+              {!isAdminUser && (() => {
+                const assigned = plans.find(p => p.id === organizerAccount?.plan);
+                const approved = !organizerAccount?.status || organizerAccount.status === 'approved';
+                return (
+                  <div className="rounded-xl border-2 border-slate-200 bg-white p-3.5 space-y-1 text-xs">
+                    <p className="text-[11px] font-bold uppercase text-slate-900">Votre formule</p>
+                    {assigned
+                      ? <p className="text-slate-800"><strong>{assigned.name}</strong> — commission <span className="font-mono font-black text-rose-800">{assigned.percent.toLocaleString('fr-FR')} %</span>, fixée par l'administrateur.</p>
+                      : approved
+                        ? <p className="text-slate-800">Commission par défaut de la plateforme : <span className="font-mono font-black text-rose-800">{defaultCommissionPercent.toLocaleString('fr-FR')} %</span> (fixée par l'administrateur).</p>
+                        : <p className="text-slate-800">Votre formule (commission) sera fixée par l'administrateur à la validation de votre compte, selon votre type d'événements.</p>}
+                    <p className={`text-[11px] font-semibold ${approved ? 'text-emerald-800' : 'text-amber-800'}`}>
+                      {approved ? 'Votre compte est validé : l\'événement est publié dès sa création.' : 'Votre compte est en attente de validation : l\'événement sera publié automatiquement dès la validation.'}
+                    </p>
+                    <p className="text-[11px] text-slate-500">Après la création, ajoutez la photo de l'événement avec le bouton « Modifier ».</p>
+                  </div>
+                );
+              })()}
 
               {/* Configuration du Taux de Commission plateforme : administrateur seulement (taux négocié). */}
               {isAdminUser && (

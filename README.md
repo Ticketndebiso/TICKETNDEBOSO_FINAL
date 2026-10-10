@@ -31,6 +31,14 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.3.3 — type d'événements et publication libre
+
+- À l'inscription, l'organisateur choisit son **type d'événements** : Concerts, Concerts Pro ou Billetterie en ligne.
+- Il ne choisit **jamais** sa formule ni sa commission. L'administrateur la fixe en validant le compte (proposée d'après le type déclaré) et peut la changer ensuite.
+- Une fois son compte validé, l'organisateur **publie ses événements sans validation**. Les événements préparés avant la validation sont publiés automatiquement à la validation du compte, avec la commission de la formule.
+- L'administrateur garde la main : il peut changer la formule d'un événement, le retirer de la vente (avec motif) et le remettre en vente.
+- Le contrat (articles 5 et 6.1) est mis à jour ; les organisateurs déjà inscrits doivent l'accepter de nouveau à leur connexion.
+
 ## Nouveautés 2.3.2 — contrat et partenariat confidentiels
 
 - Le contrat de billetterie et l'accord de partenariat ne sont plus publics : plus de lien ni de texte sur le site, ni dans le code de l'application web. Le serveur (`server/modeles/`) les remet aux seuls organisateurs connectés et à l'administrateur.

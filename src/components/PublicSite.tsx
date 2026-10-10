@@ -128,7 +128,7 @@ export const HomeSection: React.FC<{
         </div>
         <div className={`${card} space-y-3 p-5`}>
           <h2 className="text-lg font-black text-slate-950">Vous organisez un événement</h2>
-          <Steps items={['Inscrivez-vous comme organisateur.', 'Lisez et acceptez le contrat de billetterie et l\'accord de partenariat, puis renseignez vos coordonnées de transfert.', 'Créez votre événement : notre équipe le valide avant sa mise en vente.', 'Suivez vos ventes en direct et demandez vos reversements.']} />
+          <Steps items={['Inscrivez-vous comme organisateur.', 'Lisez et acceptez le contrat de billetterie et l\'accord de partenariat, puis renseignez vos coordonnées de transfert.', 'Notre équipe valide votre compte et fixe votre commission selon votre type d\'événements ; vous publiez ensuite vos événements vous-même.', 'Suivez vos ventes en direct et demandez vos reversements.']} />
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={onRegisterOrganizer} className={btnPrimary}>S'inscrire comme organisateur</button>
             <button type="button" onClick={() => onGo('tarifs')} className={btnOutline}>Voir les tarifs</button>

@@ -19,14 +19,14 @@ export function pendingCounts(state: ServerState) {
   const orgs = state.users.filter(u => u.role === 'organizer');
   const organizers = orgs.filter(u => u.organizerStatus === 'pending' && u.active).length;
   const payouts = orgs.filter(u => u.payoutInfo && !u.payoutInfo.verifiedAt).length;
-  const events = state.events.filter(e => e.approval === 'pending' || e.changedAfterApprovalAt).length;
   const messages = (state.messages || []).filter(m => !m.handled).length;
-  return { organizers, payouts, events, messages, total: organizers + payouts + events + messages };
+  // Les événements ne sont plus validés un par un : ceux d'un compte en attente sont publiés à la validation du compte.
+  return { organizers, payouts, messages, total: organizers + payouts + messages };
 }
 
 export const AdminControl: React.FC<{ state: ServerState; onChanged: () => void; onNotify: (t: 'success' | 'error', m: string) => void }> = ({ state, onChanged, onNotify }) => {
   const counts = pendingCounts(state);
-  const [section, setSection] = useState<Section>(counts.events ? 'events' : 'organizers');
+  const [section, setSection] = useState<Section>('organizers');
   const [busy, setBusy] = useState<string | null>(null);
   const run = async (key: string, fn: () => Promise<unknown>, success: string) => {
     setBusy(key);
@@ -36,7 +36,7 @@ export const AdminControl: React.FC<{ state: ServerState; onChanged: () => void;
   };
   const sections: Array<[Section, string, React.ReactNode, number]> = [
     ['organizers', 'Organisateurs', <Users className="h-4 w-4" />, counts.organizers + counts.payouts],
-    ['events', 'Événements à valider', <CalendarCheck className="h-4 w-4" />, counts.events],
+    ['events', 'Événements des organisateurs', <CalendarCheck className="h-4 w-4" />, 0],
     ['messages', 'Messages', <Inbox className="h-4 w-4" />, counts.messages],
     ['pricing', 'Tarifs et contact', <Settings2 className="h-4 w-4" />, 0],
     ['documents', 'Contrat et partenariat', <FileText className="h-4 w-4" />, 0],
@@ -45,7 +45,7 @@ export const AdminControl: React.FC<{ state: ServerState; onChanged: () => void;
     <section className={`${box} space-y-4`} aria-labelledby="ctrl-title">
       <div>
         <h2 id="ctrl-title" className="text-base font-black text-slate-950">Contrôle des organisateurs et du site public</h2>
-        <p className="text-xs text-slate-500">Les organisateurs ne vendent rien sans votre validation : compte, coordonnées de transfert et chaque événement.</p>
+        <p className="text-xs text-slate-500">Vous validez chaque compte organisateur et lui attribuez sa formule (commission) selon son type d'événements ; il publie ensuite ses événements lui-même. Vous pouvez retirer un événement à tout moment.</p>
       </div>
       <nav className="flex flex-wrap gap-1.5" aria-label="Sections du contrôle">
         {sections.map(([id, label, icon, n]) => (
@@ -76,7 +76,17 @@ const OrganizersSection: React.FC<SectionProps> = ({ state, busy, run }) => {
   const docsVersion = state.documents?.version;
   const orgs = useMemo(() => state.users.filter(u => u.role === 'organizer')
     .sort((a, b) => Number(b.organizerStatus === 'pending') - Number(a.organizerStatus === 'pending') || Number(!!b.payoutInfo && !b.payoutInfo.verifiedAt) - Number(!!a.payoutInfo && !a.payoutInfo.verifiedAt)), [state.users]);
+  const plans = state.settings.plans?.length ? state.settings.plans : DEFAULT_PLANS;
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const planOf = (u: ServerUser) => chosen[u.id] ?? u.plan ?? u.requestedPlan ?? '';
+  const planLabel = (id?: string) => { const p = plans.find(x => x.id === id); return p ? `${p.name} (${p.percent} %)` : '—'; };
   const decide = (u: ServerUser, status: 'approved' | 'suspended' | 'pending') => {
+    if (status === 'approved') {
+      const plan = planOf(u);
+      if (!plan) { window.alert('Choisissez d\'abord la formule (commission) de cet organisateur.'); return; }
+      run(`${u.id}-approved`, () => api('PATCH', `/api/organizers/${u.id}`, { status, plan }), `Organisateur validé (formule ${planLabel(plan)}) : ses événements préparés sont publiés.`);
+      return;
+    }
     let reason = '';
     if (status === 'suspended') { reason = window.prompt(`Motif de la suspension de ${u.name} (affiché à l'organisateur) :`) || ''; if (!reason.trim()) return; }
     run(`${u.id}-${status}`, () => api('PATCH', `/api/organizers/${u.id}`, { status, reason }), status === 'approved' ? 'Organisateur validé.' : status === 'suspended' ? 'Organisateur suspendu : ses événements sont retirés de la vente.' : 'Organisateur remis en attente.');
@@ -94,8 +104,24 @@ const OrganizersSection: React.FC<SectionProps> = ({ state, busy, run }) => {
                 <p className="text-sm font-black text-slate-950">{u.organizationName || u.name} <span className={`ml-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${st[1]}`}>{st[0]}</span>{!u.active && <span className="ml-1 rounded-md border border-slate-300 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">Désactivé</span>}</p>
                 <p className="text-slate-600">{u.name} · {u.login} · {u.phone} · {evCount} événement(s) · {u.selfRegistered ? `inscrit en ligne le ${fmt(u.createdAt)}` : 'créé par l\'administration'}</p>
                 {u.organizerReason && <p className="text-rose-800">Motif : {u.organizerReason}</p>}
+                <p className="mt-1 text-slate-700">Type d'événements demandé : <strong>{u.requestedPlan ? plans.find(p => p.id === u.requestedPlan)?.name || u.requestedPlan : 'non précisé'}</strong>
+                  {' · '}Formule attribuée : <strong className="text-rose-800">{u.plan ? planLabel(u.plan) : 'aucune (à choisir)'}</strong></p>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <label className="flex items-center gap-1 font-bold text-slate-700">Formule
+                  <select value={planOf(u)} disabled={!!busy} aria-label={`Formule de ${u.organizationName || u.name}`}
+                    onChange={ev => {
+                      const plan = ev.target.value;
+                      if (u.organizerStatus === 'approved' && plan && plan !== u.plan) {
+                        if (!window.confirm(`Passer ${u.organizationName || u.name} en formule ${planLabel(plan)} ? Ses prochains événements seront créés à ce taux (la formule d\'un événement déjà publié se change dans « Événements des organisateurs »).`)) return;
+                        run(`${u.id}-plan`, () => api('PATCH', `/api/organizers/${u.id}`, { plan }), 'Formule de l\'organisateur modifiée.');
+                      } else setChosen({ ...chosen, [u.id]: plan });
+                    }}
+                    className="rounded-lg border-2 border-slate-300 px-1.5 py-0.5">
+                    <option value="">— Choisir —</option>
+                    {plans.map(p => <option key={p.id} value={p.id}>{p.name} ({p.percent} %)</option>)}
+                  </select>
+                </label>
                 {u.organizerStatus !== 'approved' && <button type="button" disabled={!!busy} onClick={() => decide(u, 'approved')} className={`${btn} border-emerald-600 bg-emerald-600 text-white`}>Valider</button>}
                 {u.organizerStatus !== 'suspended' && <button type="button" disabled={!!busy} onClick={() => decide(u, 'suspended')} className={`${btn} border-rose-400 text-rose-800`}>Suspendre</button>}
                 {u.organizerStatus === 'suspended' && <button type="button" disabled={!!busy} onClick={() => decide(u, 'pending')} className={`${btn} border-slate-300 text-slate-700`}>Remettre en attente</button>}
@@ -134,51 +160,69 @@ const OrganizersSection: React.FC<SectionProps> = ({ state, busy, run }) => {
 
 const EventsSection: React.FC<SectionProps> = ({ state, busy, run }) => {
   const plans = state.settings.plans?.length ? state.settings.plans : DEFAULT_PLANS;
-  const list = state.events.filter(e => e.approval === 'pending' || e.changedAfterApprovalAt || e.approval === 'rejected')
-    .sort((a, b) => Number(b.approval === 'pending') - Number(a.approval === 'pending'));
+  const [filter, setFilter] = useState<'all' | 'published' | 'waiting' | 'withdrawn'>('all');
   const owner = (e: TicketingEvent) => state.users.find(u => u.id === e.ownerId);
-  const decide = (e: TicketingEvent, decision: 'approved' | 'rejected') => {
-    let reason = '';
-    if (decision === 'rejected') { reason = window.prompt(`Motif du refus de « ${e.title} » (affiché à l'organisateur) :`) || ''; if (!reason.trim()) return; }
-    run(`${e.id}-${decision}`, () => op('POST', `/api/events/${e.id}/approval`, { decision, reason }), decision === 'approved' ? 'Événement validé : il peut être mis en vente.' : 'Événement refusé.');
+  const orgaEvents = state.events.filter(e => owner(e)?.role === 'organizer')
+    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const list = orgaEvents.filter(e => filter === 'all' || (filter === 'published' ? e.approval === 'approved' || !e.approval : filter === 'waiting' ? e.approval === 'pending' : e.approval === 'rejected'));
+  const withdraw = (e: TicketingEvent) => {
+    const reason = window.prompt(`Motif du retrait de « ${e.title} » (affiché à l'organisateur) :`) || '';
+    if (!reason.trim()) return;
+    run(`${e.id}-rejected`, () => op('POST', `/api/events/${e.id}/approval`, { decision: 'rejected', reason }), 'Événement retiré de la vente.');
   };
-  if (!list.length) return <p className="text-sm text-slate-500">Aucun événement en attente. Les nouveaux événements des organisateurs apparaîtront ici.</p>;
+  const republish = (e: TicketingEvent) => run(`${e.id}-approved`, () => op('POST', `/api/events/${e.id}/approval`, { decision: 'approved' }), 'Événement remis en vente.');
   return (
-    <ul className="space-y-3">
-      {list.map(e => {
-        const o = owner(e);
-        const ownerOk = !o || !o.organizerStatus || o.organizerStatus === 'approved';
-        return (
-          <li key={e.id} className="flex flex-col gap-3 rounded-xl border-2 border-slate-200 p-3 text-xs sm:flex-row">
-            <div className="flex aspect-[16/9] w-full shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 text-[11px] text-slate-400 sm:w-44">
-              {e.imageId ? <img src={`/api/public/media/${e.imageId}`} alt="" className="h-full w-full object-cover" /> : 'Pas de photo'}
-            </div>
-            <div className="min-w-0 flex-1 space-y-1">
-              <p className="text-sm font-black text-slate-950">{e.title} <span className="font-mono text-[11px] text-slate-500">{e.code}</span></p>
-              <p className="text-slate-600">{fmt(e.eventDate)} · {e.venue}{e.city ? `, ${e.city}` : ''} · {e.category}</p>
-              <p className="text-slate-600">Organisateur : <strong>{o?.organizationName || e.organizerName}</strong>{o && !ownerOk && <span className="ml-1 font-bold text-amber-800">(compte non validé)</span>}</p>
-              <p className="text-slate-600">{e.tiers.filter(t => t.capacity > 0).map(t => `${t.name} ${t.priceUSD} $ × ${t.capacity}`).join(' · ')}</p>
-              {e.description && <p className="line-clamp-3 text-slate-500">{e.description}</p>}
-              {e.approval === 'rejected' && <p className="font-bold text-rose-800">Refusé : {e.approvalReason}</p>}
-              {e.changedAfterApprovalAt && e.approval === 'approved' && <p className="font-bold text-amber-800">Modifié par l'organisateur le {fmt(e.changedAfterApprovalAt)} après validation : vérifiez.</p>}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <label className="flex items-center gap-1 font-bold text-slate-700">Formule
-                  <select value={e.plan || ''} disabled={!!busy} onChange={ev => run(`${e.id}-plan`, () => op('PATCH', `/api/events/${e.id}`, { plan: ev.target.value }), 'Formule modifiée.')} className="rounded-lg border-2 border-slate-300 px-1.5 py-0.5">
-                    {!e.plan && <option value="">— ({e.commissionRatePercent} %)</option>}
-                    {plans.map(p => <option key={p.id} value={p.id}>{p.name} ({p.percent} %)</option>)}
-                  </select>
-                </label>
-                <span className="font-mono font-bold text-rose-800">Commission : {e.commissionRatePercent} %</span>
+    <div className="space-y-3">
+      <p className="text-xs text-slate-600">Les organisateurs validés publient leurs événements eux-mêmes, à la commission de la formule que vous leur avez attribuée. Ceux d'un compte en attente sont publiés automatiquement à la validation du compte. Vous pouvez retirer un événement de la vente (avec motif) ou le remettre en vente.</p>
+      <div className="flex flex-wrap gap-1.5">
+        {([['all', 'Tous'], ['published', 'Publiés'], ['waiting', 'Compte en attente'], ['withdrawn', 'Retirés']] as const).map(([id, label]) => (
+          <button key={id} type="button" onClick={() => setFilter(id)} aria-pressed={filter === id} className={`${btn} ${filter === id ? 'border-slate-800 bg-slate-800 text-white' : 'border-slate-300 text-slate-700'}`}>{label}</button>
+        ))}
+      </div>
+      {!list.length && <p className="text-sm text-slate-500">Aucun événement dans cette liste.</p>}
+      <ul className="space-y-3">
+        {list.map(e => {
+          const o = owner(e);
+          const ownerOk = !o || !o.organizerStatus || o.organizerStatus === 'approved';
+          return (
+            <li key={e.id} className="flex flex-col gap-3 rounded-xl border-2 border-slate-200 p-3 text-xs sm:flex-row">
+              <div className="flex aspect-[16/9] w-full shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 text-[11px] text-slate-400 sm:w-44">
+                {e.imageId ? <img src={`/api/public/media/${e.imageId}`} alt="" className="h-full w-full object-cover" /> : 'Pas de photo'}
               </div>
-            </div>
-            <div className="flex shrink-0 flex-row gap-1.5 sm:flex-col">
-              {(e.approval !== 'approved' || e.changedAfterApprovalAt) && <button type="button" disabled={!!busy || !ownerOk} title={ownerOk ? '' : 'Validez d\'abord le compte de l\'organisateur'} onClick={() => decide(e, 'approved')} className={`${btn} border-emerald-600 bg-emerald-600 text-white`}>{e.changedAfterApprovalAt && e.approval === 'approved' ? 'Modifications vues' : 'Valider'}</button>}
-              {e.approval !== 'rejected' && <button type="button" disabled={!!busy} onClick={() => decide(e, 'rejected')} className={`${btn} border-rose-400 text-rose-800`}>Refuser</button>}
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="text-sm font-black text-slate-950">{e.title} <span className="font-mono text-[11px] text-slate-500">{e.code}</span>
+                  {e.approval === 'pending' && <span className="ml-1 rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">Compte en attente</span>}
+                  {e.approval === 'rejected' && <span className="ml-1 rounded-md border border-rose-300 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-900">Retiré</span>}
+                  {(e.approval === 'approved' || !e.approval) && <span className="ml-1 rounded-md border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900">Publié</span>}
+                </p>
+                <p className="text-slate-600">{fmt(e.eventDate)} · {e.venue}{e.city ? `, ${e.city}` : ''} · {e.category}</p>
+                <p className="text-slate-600">Organisateur : <strong>{o?.organizationName || e.organizerName}</strong>{o && !ownerOk && <span className="ml-1 font-bold text-amber-800">(compte non validé)</span>}</p>
+                <p className="text-slate-600">{e.tiers.filter(t => t.capacity > 0).map(t => `${t.name} ${t.priceUSD} $ × ${t.capacity}`).join(' · ')}</p>
+                {e.description && <p className="line-clamp-3 text-slate-500">{e.description}</p>}
+                {e.approval === 'rejected' && <p className="font-bold text-rose-800">Motif du retrait : {e.approvalReason}</p>}
+                {e.approval === 'pending' && !e.plan
+                  ? <p className="font-mono font-bold text-rose-800">Commission : fixée à la validation du compte</p>
+                  : (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <label className="flex items-center gap-1 font-bold text-slate-700">Formule
+                        <select value={e.plan || ''} disabled={!!busy} onChange={ev => run(`${e.id}-plan`, () => op('PATCH', `/api/events/${e.id}`, { plan: ev.target.value }), 'Formule de l\'événement modifiée.')} className="rounded-lg border-2 border-slate-300 px-1.5 py-0.5">
+                          {!e.plan && <option value="">— ({e.commissionRatePercent} %)</option>}
+                          {plans.map(p => <option key={p.id} value={p.id}>{p.name} ({p.percent} %)</option>)}
+                        </select>
+                      </label>
+                      <span className="font-mono font-bold text-rose-800">Commission : {e.commissionRatePercent} %</span>
+                    </div>
+                  )}
+              </div>
+              <div className="flex shrink-0 flex-row gap-1.5 sm:flex-col">
+                {e.approval === 'rejected' && <button type="button" disabled={!!busy || !ownerOk} title={ownerOk ? '' : 'Validez d\'abord le compte de l\'organisateur'} onClick={() => republish(e)} className={`${btn} border-emerald-600 bg-emerald-600 text-white`}>Remettre en vente</button>}
+                {e.approval !== 'rejected' && <button type="button" disabled={!!busy} onClick={() => withdraw(e)} className={`${btn} border-rose-400 text-rose-800`}>Retirer de la vente</button>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 };
 

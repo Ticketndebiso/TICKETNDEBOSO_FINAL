@@ -54,10 +54,12 @@ r = await orga('POST', '/api/public/register', { accountType: 'organizer', name:
 ok(r.status === 400 && /e-mail/i.test(r.json.error), 'organisateur : e-mail obligatoire (identifiant)');
 r = await orga('POST', '/api/public/register', { accountType: 'organizer', name: 'Patrick Mbala', phone: '0812000001', email: 'patrick@kinevents.cd', password: 'Kin-Events-2026', acceptPrivacy: true });
 ok(r.status === 400 && /structure/.test(r.json.error), 'organisateur : nom de la structure obligatoire');
-r = await orga('POST', '/api/public/register', { accountType: 'organizer', name: 'Patrick Mbala', organizationName: 'Kin Events', phone: '0812000001', email: 'Patrick@KinEvents.cd', password: 'Kin-Events-2026', acceptPrivacy: true });
+r = await orga('POST', '/api/public/register', { accountType: 'organizer', name: 'Patrick Mbala', organizationName: 'Kin Events', phone: '0812000001', email: 'patrick@kinevents.cd', password: 'Kin-Events-2026', acceptPrivacy: true });
+ok(r.status === 400 && /type d'événements/.test(r.json.error), 'organisateur : type d\'événements obligatoire (Concerts, Concerts Pro ou Billetterie en ligne)');
+r = await orga('POST', '/api/public/register', { accountType: 'organizer', name: 'Patrick Mbala', organizationName: 'Kin Events', phone: '0812000001', email: 'Patrick@KinEvents.cd', password: 'Kin-Events-2026', acceptPrivacy: true, eventType: 'concert-pro' });
 const me = r.json?.user;
-ok(r.status === 201 && me.role === 'organizer' && me.login === 'patrick@kinevents.cd' && me.organizerStatus === 'pending' && me.mustOnboard === true, 'organisateur inscrit : compte en attente, écran d\'accueil obligatoire', r.json);
-r = await client(B)('POST', '/api/public/register', { accountType: 'organizer', name: 'Autre', organizationName: 'XY Events', phone: '0812000002', email: 'patrick@kinevents.cd', password: 'Kin-Events-2026', acceptPrivacy: true });
+ok(r.status === 201 && me.role === 'organizer' && me.login === 'patrick@kinevents.cd' && me.organizerStatus === 'pending' && me.mustOnboard === true && me.requestedPlan === 'concert-pro' && !me.plan, 'organisateur inscrit : compte en attente, écran d\'accueil obligatoire', r.json);
+r = await client(B)('POST', '/api/public/register', { accountType: 'organizer', name: 'Autre', organizationName: 'XY Events', phone: '0812000002', email: 'patrick@kinevents.cd', password: 'Kin-Events-2026', acceptPrivacy: true, eventType: 'online' });
 ok(r.status === 409, 'organisateur : e-mail déjà utilisé refusé', r);
 r = await client(B)('POST', '/api/auth/login', { login: 'PATRICK@kinevents.cd', password: 'Kin-Events-2026' });
 ok(r.status === 200 && r.json.user.mustOnboard, 'connexion de l\'organisateur avec son e-mail');
@@ -81,37 +83,41 @@ ok(r.status === 400, 'coordonnées : numéro invalide refusé');
 r = await orga('PUT', '/api/organizer/payout', { method: 'mobile', operator: 'M-Pesa', accountNumber: '0812000001', accountName: 'Patrick Mbala' });
 ok(r.status === 200 && r.json.user.mustOnboard === false && r.json.user.payoutInfo.accountNumber === '243812000001' && !r.json.user.payoutInfo.verifiedAt, 'coordonnées de transfert enregistrées (à vérifier par l\'administrateur)');
 
-// ----- Événement : formule, validation -----
-r = await orga('POST', '/api/events', { title: 'Concert Fleuve', venue: 'Stade des Martyrs', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString(), standardPriceUSD: 20, standardCap: 100, vipPriceUSD: 0, vipCap: 0, vvipPriceUSD: 0, vvipCap: 0, plan: 'concert-pro', commissionRatePercent: 1 });
+// ----- Événement : préparé avant la validation du compte ; formule fixée par l'administrateur -----
+r = await orga('POST', '/api/events', { title: 'Concert Fleuve', venue: 'Stade des Martyrs', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString(), standardPriceUSD: 20, standardCap: 100, vipPriceUSD: 0, vipCap: 0, vvipPriceUSD: 0, vvipCap: 0, plan: 'online', commissionRatePercent: 1 });
 const ev = r.json.result;
-ok(r.status === 200 && ev.commissionRatePercent === 22 && ev.plan === 'concert-pro' && ev.approval === 'pending', 'événement créé : formule Concerts Pro (22 %), taux imposé par l\'organisateur ignoré, en attente de validation', ev);
+ok(r.status === 200 && ev.approval === 'pending' && !ev.plan && ev.commissionRatePercent !== 1, 'compte pas encore validé : événement préparé, formule et taux demandés par l\'organisateur ignorés', ev);
 r = await visitor('GET', '/api/public/events');
-ok(!r.json.events.some(e => e.id === ev.id), 'événement non validé absent de la billetterie publique');
+ok(!r.json.events.some(e => e.id === ev.id), 'événement d\'un compte non validé absent de la billetterie publique');
 r = await orga('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'X' });
-ok(r.status === 409 && /validation/.test(r.json.error), 'vente au guichet impossible avant validation');
+ok(r.status === 409, 'vente au guichet impossible avant la validation du compte');
 r = await orga('POST', '/api/batches', { eventId: ev.id, tierName: 'Standard', startNumber: 1, endNumber: 5 });
-ok(r.status === 409, 'plages impossibles avant validation');
+ok(r.status === 409, 'plages impossibles avant la validation du compte');
 r = await orga('PATCH', `/api/events/${ev.id}`, { plan: 'online' });
-ok(r.status === 200 && r.json.result.commissionRatePercent === 10, 'avant validation, l\'organisateur peut changer de formule (10 %)');
-await orga('PATCH', `/api/events/${ev.id}`, { plan: 'concert-pro' });
+ok(r.status === 403 && /administrateur/.test(r.json.error), 'l\'organisateur ne choisit jamais la formule (commission)');
 
-r = await admin('POST', `/api/events/${ev.id}/approval`, { decision: 'approved' });
-ok(r.status === 409 && /compte/.test(r.json.error), 'admin : validation de l\'événement impossible tant que le compte organisateur n\'est pas validé');
-r = await admin('POST', `/api/events/${ev.id}/approval`, { decision: 'rejected' });
-ok(r.status === 400, 'admin : refus sans motif impossible');
 const orgaId = me.id;
 r = await admin('PATCH', `/api/organizers/${orgaId}`, { status: 'approved' });
-ok(r.status === 200 && r.json.user.organizerStatus === 'approved', 'admin : compte organisateur validé');
-r = await admin('POST', `/api/events/${ev.id}/approval`, { decision: 'approved' });
-ok(r.status === 200 && r.json.result.approval === 'approved', 'admin : événement validé');
+ok(r.status === 400 && /formule/.test(r.json.error), 'admin : validation du compte impossible sans choisir la formule');
+r = await admin('PATCH', `/api/organizers/${orgaId}`, { status: 'approved', plan: 'concert-pro' });
+ok(r.status === 200 && r.json.user.organizerStatus === 'approved' && r.json.user.plan === 'concert-pro', 'admin : compte validé avec la formule Concerts Pro (type demandé)');
+const evNow = store.read().events.find(e => e.id === ev.id);
+ok(evNow.approval === 'approved' && evNow.plan === 'concert-pro' && evNow.commissionRatePercent === 22, 'à la validation du compte, l\'événement préparé est publié avec la commission de la formule (22 %)');
 r = await visitor('GET', '/api/public/events');
-ok(r.json.events.some(e => e.id === ev.id && e.imageUrl === null), 'événement validé visible sur la billetterie publique');
+ok(r.json.events.some(e => e.id === ev.id && e.imageUrl === null), 'événement visible sur la billetterie publique');
+r = await orga('POST', '/api/events', { title: 'Afterwork Gombe', venue: 'Salle Kin', eventDate: new Date(Date.now() + 25 * 86400_000).toISOString(), standardPriceUSD: 15, standardCap: 50, plan: 'online', commissionRatePercent: 0 });
+ok(r.status === 200 && r.json.result.approval === 'approved' && r.json.result.plan === 'concert-pro' && r.json.result.commissionRatePercent === 22, 'compte validé : nouvel événement publié SANS validation, avec la commission fixée par l\'admin (formule et taux demandés ignorés)', r.json.result);
+r = await visitor('GET', '/api/public/events');
+ok(r.json.events.some(e => e.title === 'Afterwork Gombe'), 'nouvel événement aussitôt sur la billetterie publique');
 r = await orga('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Guichet' });
-ok(r.status === 200, 'après validation : vente au guichet possible');
-r = await orga('PATCH', `/api/events/${ev.id}`, { plan: 'online' });
-ok(r.status === 403, 'après validation : seul l\'administrateur change la formule');
+ok(r.status === 200, 'vente au guichet possible');
 r = await orga('PATCH', `/api/events/${ev.id}`, { title: 'Concert Fleuve — 2e édition' });
-ok(r.status === 200 && r.json.result.changedAfterApprovalAt, 'modification après validation signalée à l\'administrateur');
+ok(r.status === 200 && r.json.result.approval === 'approved', 'l\'organisateur modifie son événement librement (toujours publié)');
+r = await admin('PATCH', `/api/events/${ev.id}`, { plan: 'online' });
+ok(r.status === 200 && r.json.result.commissionRatePercent === 10, 'admin : peut changer la formule d\'un événement');
+await admin('PATCH', `/api/events/${ev.id}`, { plan: 'concert-pro' });
+r = await admin('POST', `/api/events/${ev.id}/approval`, { decision: 'rejected' });
+ok(r.status === 400, 'admin : retrait d\'un événement sans motif impossible');
 
 // ----- Photo de l'événement -----
 r = await orga('PUT', `/api/events/${ev.id}/image`, { dataUrl: 'data:image/png;base64,AAAA' });
@@ -126,14 +132,14 @@ r = await visitor('GET', pub.imageUrl);
 ok(r.status === 200 && r.type === 'image/jpeg' && r.bytes.equals(Buffer.from(JPEG, 'base64')), 'photo servie telle quelle (image/jpeg)');
 ok(!JSON.stringify((await admin('GET', '/api/state')).json).includes(JPEG.slice(0, 40)), 'la photo n\'alourdit pas l\'état envoyé aux postes');
 const other = client(B);
-r = await other('POST', '/api/public/register', { accountType: 'organizer', name: 'Autre Orga', organizationName: 'Autre', phone: '0812000003', email: 'autre@orga.cd', password: 'Second-Promo-2026', acceptPrivacy: true });
+r = await other('POST', '/api/public/register', { accountType: 'organizer', name: 'Autre Orga', organizationName: 'Autre', phone: '0812000003', email: 'autre@orga.cd', password: 'Second-Promo-2026', acceptPrivacy: true, eventType: 'online' });
 ok(r.status === 201, 'second organisateur inscrit', r);
 await other('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: true });
 await other('PUT', '/api/organizer/payout', { method: 'bank', bankName: 'Rawbank', accountNumber: '0001234567890', accountName: 'Autre SARL' });
 r = await other('PUT', `/api/events/${ev.id}/image`, { dataUrl: `data:image/jpeg;base64,${JPEG}` });
 ok(r.status === 403, 'un autre organisateur ne peut pas changer la photo', r);
 r = await other('POST', '/api/events', { title: 'Autre', venue: 'Y', eventDate: new Date(Date.now() + 9 * 86400_000).toISOString(), standardPriceUSD: 5, standardCap: 10 });
-ok(r.status === 200 && r.json.result.approval === 'pending', 'organisateur non validé : peut préparer un événement (en attente)');
+ok(r.status === 200 && r.json.result.approval === 'pending', 'organisateur non validé : peut préparer un événement (publié à la validation du compte)');
 
 // ----- Reversements : uniquement vers les coordonnées vérifiées -----
 await store.write(d => { d.passes.filter(p => p.eventId === ev.id).forEach(p => { p.onlineSale = true; }); });
@@ -226,8 +232,10 @@ const maison = client(B);
 await maison('POST', '/api/auth/login', { login: 'orga.maison', password: r.json.temporaryPassword });
 r = await maison('POST', '/api/auth/password', { currentPassword: r.json.temporaryPassword, newPassword: 'Matonge-2026-ok' });
 ok(r.status === 200 && !r.json.user.mustOnboard, 'organisateur créé par l\'admin : pas d\'écran d\'accueil (contrat signé hors ligne)');
-r = await maison('POST', '/api/events', { title: 'Gala', venue: 'Fleuve Congo Hôtel', eventDate: new Date(Date.now() + 9 * 86400_000).toISOString(), standardPriceUSD: 50, standardCap: 10, plan: 'concert' });
-ok(r.status === 200 && r.json.result.approval === 'approved' && r.json.result.commissionRatePercent === 16, 'organisateur créé par l\'admin : événement validé d\'office (formule Concerts)');
+const maisonId = store.read().users.find(u => u.login === 'orga.maison').id;
+await admin('PATCH', `/api/organizers/${maisonId}`, { plan: 'concert' });
+r = await maison('POST', '/api/events', { title: 'Gala', venue: 'Fleuve Congo Hôtel', eventDate: new Date(Date.now() + 9 * 86400_000).toISOString(), standardPriceUSD: 50, standardCap: 10, plan: 'online' });
+ok(r.status === 200 && r.json.result.approval === 'approved' && r.json.result.plan === 'concert' && r.json.result.commissionRatePercent === 16, 'organisateur créé par l\'admin : publié d\'office, avec la formule que l\'admin lui a attribuée (Concerts, 16 %)', r.json.result);
 
 srv.close();
 console.log(`\n${passed} vérifications réussies (site public et organisateurs).`);

@@ -27,6 +27,10 @@ export interface ServerUser {
   selfRegistered?: boolean;
   /** Compte organisateur : en attente, validé ou suspendu par l'administrateur. */
   organizerStatus?: 'pending' | 'approved' | 'suspended';
+  /** Type d'événements choisi à l'inscription (concert, concert-pro, online). */
+  requestedPlan?: string;
+  /** Formule (commission) attribuée par l'administrateur à la validation du compte. */
+  plan?: string;
   organizerReason?: string;
   organizerDecidedAt?: string;
   /** Contrat de billetterie et accord de partenariat acceptés (version, date). */

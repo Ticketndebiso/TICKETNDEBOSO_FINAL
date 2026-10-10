@@ -109,18 +109,20 @@ Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-and
 - [ ] Organisateur : après l'acceptation, les deux documents sont **épinglés** en tête de son tableau de bord (« Documents épinglés ») et s'ouvrent dans la page. Un client ou un visiteur n'y a pas accès.
 - [ ] **Événements** : chaque carte montre la photo, le prix et la date ; « Acheter un billet » sans compte demande de créer un compte client.
 - [ ] **Nous contacter** : le message envoyé arrive dans Administration → Contrôle → **Messages** ; « Marquer comme traité ».
-- [ ] **S'inscrire → Organisateur** : e-mail obligatoire ; connexion ensuite avec l'e-mail.
+- [ ] **S'inscrire → Organisateur** : e-mail obligatoire et **type d'événements** obligatoire (Concerts, Concerts Pro ou Billetterie en ligne) ; connexion ensuite avec l'e-mail.
 - [ ] À la première connexion, impossible d'accéder à l'espace sans **lire jusqu'au bout et accepter** les deux documents, puis renseigner les **coordonnées de transfert**.
-- [ ] L'organisateur crée un événement avec une formule : commission de la formule, statut « En attente de validation », absent du site public, vente au guichet refusée.
-- [ ] Sans validation du compte : au plus 3 événements en attente.
-- [ ] L'administrateur valide le compte, puis l'événement → visible sur le site ; vente possible.
+- [ ] L'organisateur ne voit **aucun choix de formule** ni de commission ; « Votre formule » indique qu'elle sera fixée à la validation du compte.
+- [ ] Compte non validé : l'événement créé est « En attente de validation de votre compte », absent du site public, vente au guichet refusée ; au plus 3 événements préparés.
+- [ ] L'administrateur tente de valider le compte sans formule → refusé. Il choisit la formule (proposée d'après le type d'événements déclaré) puis valide → les événements préparés sont **publiés aussitôt** avec la commission de cette formule.
+- [ ] Compte validé : un nouvel événement est **publié dès sa création**, sans validation, avec la commission attribuée par l'administrateur.
+- [ ] L'administrateur change la formule d'un organisateur validé → ses prochains événements prennent le nouveau taux ; il peut aussi changer la formule d'un événement, ou le **retirer de la vente** (motif obligatoire) puis le remettre en vente.
 - [ ] L'administrateur « Marque comme vérifiées » les coordonnées de transfert ; le reversement part vers elles, quelle que soit la destination tapée.
 - [ ] Avant l'événement, un reversement de plus de 50 % du solde est refusé.
 - [ ] L'organisateur modifie ses coordonnées → confirmation d'identité demandée ; elles redeviennent « à vérifier ».
-- [ ] L'organisateur modifie le titre d'un événement validé → signalé dans « Événements à valider ».
+- [ ] L'organisateur modifie le titre d'un événement publié → il reste en vente (plus de nouvelle validation).
 - [ ] L'administrateur suspend l'organisateur (motif obligatoire) → ses événements disparaissent du site ; il est déconnecté.
 - [ ] L'administrateur publie une nouvelle version du contrat → l'organisateur doit l'accepter de nouveau à sa connexion.
-- [ ] Un organisateur créé par l'administrateur (Comptes du personnel) fonctionne comme avant : pas d'écran d'accueil, événements validés d'office.
+- [ ] Un organisateur créé par l'administrateur (Comptes du personnel) fonctionne comme avant : pas d'écran d'accueil, événements publiés d'office, à la formule fixée par l'administrateur (commission par défaut s'il n'en a pas fixé).
 
 ### H. Sécurité et données personnelles
 - [ ] Administrateur resté connecté plus de 5 minutes : « Réinitialiser » un compte, changer un rôle, télécharger ou restaurer une sauvegarde → **fenêtre de confirmation** (mot de passe + code 2FA). 5 erreurs → déconnexion.
