@@ -31,6 +31,11 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.3.2 — contrat et partenariat confidentiels
+
+- Le contrat de billetterie et l'accord de partenariat ne sont plus publics : plus de lien ni de texte sur le site, ni dans le code de l'application web. Le serveur (`server/modeles/`) les remet aux seuls organisateurs connectés et à l'administrateur.
+- Ils sont **épinglés** en tête de l'écran d'accueil de chaque organisateur (« Documents épinglés »), après leur lecture et leur acceptation obligatoires à l'ouverture du compte.
+
 ## Nouveautés 2.3.1 — audit final (version de test)
 
 - Organisateurs : plus de numéro Mobile Money des payeurs dans leur vue ; au plus 3 événements en attente avant validation du compte ; reversements avant l'événement plafonnés (contrat, article 7.3 ; 50 % par défaut).

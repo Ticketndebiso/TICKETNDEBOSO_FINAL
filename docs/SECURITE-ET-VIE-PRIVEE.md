@@ -85,7 +85,7 @@ Tout le serveur (authentification, sessions, API, contrôle des droits, données
 | Messages « Nous contacter » | — | — | — | — | tout |
 | Journal d'audit, comptes, sauvegardes | — | — | — | — | tout (téléchargement : identité confirmée) |
 
-### Failles corrigées dans la version 2.3.1
+### Failles corrigées dans la version 2.3.1 (et 2.3.2 pour le n° 29)
 
 | # | Problème trouvé | Risque | Correction |
 |---|---|---|---|
@@ -96,6 +96,7 @@ Tout le serveur (authentification, sessions, API, contrôle des droits, données
 | 26 | Les **adresses IP** restaient sans limite de durée dans le journal d'audit et sur l'acceptation du contrat | donnée personnelle conservée trop longtemps | masquées après la durée de conservation (date et version de l'acceptation gardées) |
 | 27 | La **copie quotidienne** du stockage fichier (`data/sauvegardes/kolapass-AAAA-MM-JJ`) était en clair | une copie du disque exposait toutes les données | chiffrée avec `TNB_DATA_KEY` (`.json.gz.enc`) ; les anciennes copies en clair disparaissent au bout de 14 jours (supprimez-les à la main pour aller plus vite) |
 | 28 | Politique de confidentialité muette sur les nouvelles données (formulaire de contact, organisateurs) | information des personnes incomplète | page `/confidentialite` complétée |
+| 29 | Le **contrat** et l'**accord de partenariat** étaient lisibles par tous (adresse publique de l'API, liens du site, et texte intégré au code JavaScript du site) | documents commerciaux confidentiels exposés à la concurrence | textes rangés côté serveur (`server/modeles/`) et remis aux seuls organisateurs connectés et à l'administrateur ; épinglés sur l'écran d'accueil de l'organisateur, lecture et acceptation obligatoires avant toute opération ; plus aucune trace sur le site public |
 
 ### Points vérifiés et solides
 

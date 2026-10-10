@@ -20,6 +20,9 @@ jobs:
         continue-on-error: true
       - name: Compilation de l'application
         run: npm run build
+      - name: Contrat et accord de partenariat absents du site public (documents privés)
+        run: |
+          if grep -rqE "Entre les soussignés|Niveaux de partenariat et fiche du Partenaire" dist/; then echo "::error::Le texte du contrat ou de l'accord de partenariat se trouve dans le site compilé"; exit 1; fi
       - name: Tests de l'API (serveur de production, base vierge)
         run: |
           NODE_ENV=production SETUP_CODE=code-ci PORT=3100 DATA_DIR=/tmp/kp-ci node server/index.mjs &

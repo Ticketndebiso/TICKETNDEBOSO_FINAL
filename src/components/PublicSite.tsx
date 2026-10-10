@@ -6,9 +6,7 @@ import {
   MessageCircle, Phone, QrCode, ScanLine, Send, ShieldCheck, Smartphone, Store, Ticket, Wallet,
 } from 'lucide-react';
 import { api, ApiError, waNumber, type Brand, type PartnerLevel, type Plan, type PublicCatalog, type PublicEvent } from '../lib/api';
-import { loadDocuments, type OrganizerDocuments } from '../content/documents';
-import { MarkdownView } from './MarkdownView';
-import { Modal, usd } from './CheckoutModal';
+import { usd } from './CheckoutModal';
 
 export type PublicView = 'home' | 'events' | 'tarifs' | 'contact';
 
@@ -167,7 +165,7 @@ const Steps: React.FC<{ items: string[] }> = ({ items }) => (
 // ---------------------------------------------------------------------------
 // Tarifs
 // ---------------------------------------------------------------------------
-export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () => void; onOpenDocs: (which: 'contract' | 'partnership') => void }> = ({ brand, onRegisterOrganizer, onOpenDocs }) => {
+export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () => void }> = ({ brand, onRegisterOrganizer }) => {
   const plans = brand.plans?.length ? brand.plans : DEFAULT_PLANS;
   const levels: PartnerLevel[] = brand.partnerLevels || [];
   const included = [
@@ -227,14 +225,14 @@ export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () =>
       )}
 
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border-2 border-slate-900 bg-slate-950 p-5 text-white">
-        <div>
-          <h2 className="text-base font-black">Les conditions complètes</h2>
-          <p className="text-sm text-slate-300">Reversements, remboursements, minimum par événement, services complémentaires : tout est dans nos documents.</p>
+        <div className="flex items-start gap-3">
+          <FileText className="mt-0.5 h-5 w-5 shrink-0 text-rose-300" />
+          <div>
+            <h2 className="text-base font-black">Les conditions complètes</h2>
+            <p className="text-sm text-slate-300">Reversements, remboursements, minimum par événement, services complémentaires : le contrat de billetterie et l'accord de partenariat sont remis à chaque organisateur dans son espace, dès l'ouverture de son compte, et doivent être lus et acceptés avant toute vente.</p>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => onOpenDocs('contract')} className="inline-flex items-center gap-2 rounded-xl border-2 border-white/70 px-3 py-2 text-sm font-bold hover:bg-white/10"><FileText className="h-4 w-4" /> Contrat de billetterie</button>
-          <button type="button" onClick={() => onOpenDocs('partnership')} className="inline-flex items-center gap-2 rounded-xl border-2 border-white/70 px-3 py-2 text-sm font-bold hover:bg-white/10"><Handshake className="h-4 w-4" /> Accord de partenariat</button>
-        </div>
+        <button type="button" onClick={onRegisterOrganizer} className="inline-flex items-center gap-2 rounded-xl border-2 border-white/70 px-3 py-2 text-sm font-bold hover:bg-white/10"><Handshake className="h-4 w-4" /> Ouvrir un compte organisateur</button>
       </section>
     </div>
   );
@@ -320,8 +318,8 @@ export const ContactSection: React.FC<{ brand: Brand }> = ({ brand }) => {
 // ---------------------------------------------------------------------------
 export const SiteFooter: React.FC<{
   brand: Brand; catalog: PublicCatalog | null; onGo: (v: PublicView) => void; onRegisterOrganizer: () => void;
-  onOpenDocs: (which: 'contract' | 'partnership') => void; showPro: boolean;
-}> = ({ brand, catalog, onGo, onRegisterOrganizer, onOpenDocs, showPro }) => {
+  showPro: boolean;
+}> = ({ brand, catalog, onGo, onRegisterOrganizer, showPro }) => {
   const link = 'text-left text-slate-300 hover:text-white hover:underline';
   return (
     <footer className="mt-10 bg-slate-950 text-sm text-slate-300">
@@ -347,8 +345,7 @@ export const SiteFooter: React.FC<{
           <p className="font-black uppercase tracking-wide text-white">Organisateurs</p>
           <ul className="space-y-1.5">
             <li><button type="button" className={link} onClick={onRegisterOrganizer}>Devenir organisateur</button></li>
-            <li><button type="button" className={link} onClick={() => onOpenDocs('contract')}>Contrat de billetterie</button></li>
-            <li><button type="button" className={link} onClick={() => onOpenDocs('partnership')}>Accord de partenariat</button></li>
+            <li><button type="button" className={link} onClick={() => onGo('tarifs')}>Tarifs et formules</button></li>
             {showPro && <li><a className={link} href="/pro">Espace professionnel</a></li>}
           </ul>
         </nav>
@@ -369,26 +366,5 @@ export const SiteFooter: React.FC<{
         </div>
       </div>
     </footer>
-  );
-};
-
-// ---------------------------------------------------------------------------
-// Contrat de billetterie / accord de partenariat (lecture)
-// ---------------------------------------------------------------------------
-export const DocumentsModal: React.FC<{ which: 'contract' | 'partnership'; onClose: () => void }> = ({ which, onClose }) => {
-  const [docs, setDocs] = useState<OrganizerDocuments | null>(null);
-  const [tab, setTab] = useState(which);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { loadDocuments().then(setDocs).catch(e => setError(e instanceof ApiError ? e.message : 'Serveur injoignable.')); }, []);
-  return (
-    <Modal title="Documents organisateurs" onClose={onClose} wide>
-      <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm font-bold" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === 'contract'} onClick={() => setTab('contract')} className={`rounded-lg py-1.5 ${tab === 'contract' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500'}`}>Contrat de billetterie</button>
-        <button type="button" role="tab" aria-selected={tab === 'partnership'} onClick={() => setTab('partnership')} className={`rounded-lg py-1.5 ${tab === 'partnership' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500'}`}>Accord de partenariat</button>
-      </div>
-      {error && <p role="alert" className="text-sm font-semibold text-rose-800">{error}</p>}
-      {!docs && !error && <p className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Chargement…</p>}
-      {docs && <MarkdownView source={tab === 'contract' ? docs.contract : docs.partnership} />}
-    </Modal>
   );
 };

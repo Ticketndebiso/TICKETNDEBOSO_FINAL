@@ -1,11 +1,11 @@
 // src/components/AdminControl.tsx — contrôle par l'administrateur de tout ce que font les organisateurs :
 // comptes (validation, suspension), coordonnées de transfert (vérification), événements (validation avant mise
 // en vente), messages du site, grille tarifaire et coordonnées publiques, contrat et accord de partenariat.
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BadgeCheck, CalendarCheck, FileText, Inbox, Mail, MessageCircle, Phone, Settings2, Users } from 'lucide-react';
 import { api, ApiError, op, payoutLabel, waNumber, type ServerState, type ServerUser } from '../lib/api';
 import type { TicketingEvent } from '../types';
-import { CONTRACT_TEMPLATE, PARTNERSHIP_TEMPLATE } from '../content/documents';
+import { loadDocuments } from '../content/documents';
 import { DEFAULT_PLANS } from './PublicSite';
 
 type Section = 'organizers' | 'events' | 'messages' | 'pricing' | 'documents';
@@ -272,8 +272,12 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
 
 const DocumentsSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
   const docs = state.documents;
-  const [contract, setContract] = useState(docs?.contract || CONTRACT_TEMPLATE);
-  const [partnership, setPartnership] = useState(docs?.partnership || PARTNERSHIP_TEMPLATE);
+  // Textes en vigueur demandés au serveur (ils ne sont pas dans le code du site).
+  const [contract, setContract] = useState('');
+  const [partnership, setPartnership] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  const reload = () => loadDocuments().then(d => { setContract(d.contract); setPartnership(d.partnership); setLoaded(true); }).catch(() => setLoaded(true));
+  useEffect(() => { reload(); }, [docs?.version]);
   const placeholders = (contract.match(/\\\[[^\]]*\\\]/g) || []).length + (partnership.match(/\\\[[^\]]*\\\]/g) || []).length;
   const accepted = state.users.filter(u => u.role === 'organizer' && u.contractVersion === docs?.version).length;
   return (
@@ -288,8 +292,8 @@ const DocumentsSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
         <textarea rows={12} value={partnership} onChange={e => setPartnership(e.target.value)} className={`${input} font-mono`} />
       </label>
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={!!busy} onClick={() => { if (window.confirm('Publier cette nouvelle version ? Tous les organisateurs devront l\'accepter de nouveau.')) run('docs', () => api('PUT', '/api/documents', { contract, partnership }), 'Nouvelle version publiée.'); }} className={`${btn} border-slate-800 bg-slate-800 px-4 py-2 text-white`}>Publier la nouvelle version</button>
-        {(docs?.contract || docs?.partnership) && <button type="button" disabled={!!busy} onClick={() => { if (window.confirm('Revenir aux modèles livrés avec l\'application ? Une nouvelle version sera à accepter.')) { setContract(CONTRACT_TEMPLATE); setPartnership(PARTNERSHIP_TEMPLATE); run('docs', () => api('PUT', '/api/documents', { contract: null, partnership: null }), 'Modèles rétablis.'); } }} className={`${btn} border-slate-300 px-4 py-2 text-slate-700`}>Revenir aux modèles</button>}
+        <button type="button" disabled={!!busy || !loaded || !contract.trim() || !partnership.trim()} onClick={() => { if (window.confirm('Publier cette nouvelle version ? Tous les organisateurs devront l\'accepter de nouveau.')) run('docs', () => api('PUT', '/api/documents', { contract, partnership }), 'Nouvelle version publiée.'); }} className={`${btn} border-slate-800 bg-slate-800 px-4 py-2 text-white`}>Publier la nouvelle version</button>
+        {(docs?.contract || docs?.partnership) && <button type="button" disabled={!!busy} onClick={() => { if (window.confirm('Revenir aux modèles livrés avec l\'application ? Une nouvelle version sera à accepter.')) { run('docs', () => api('PUT', '/api/documents', { contract: null, partnership: null }), 'Modèles rétablis.'); } }} className={`${btn} border-slate-300 px-4 py-2 text-slate-700`}>Revenir aux modèles</button>}
       </div>
     </div>
   );
