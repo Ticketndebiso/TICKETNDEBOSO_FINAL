@@ -4,16 +4,33 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 
-/** Billet tel que l'agent le reçoit (sans téléphone, montant ni signature). */
+/**
+ * Billet tel que l'agent le reçoit : ni téléphone, ni montant, ni signature, ni code complet.
+ * `code` est le code abrégé (« E01-•••••••567 ») pour l'affichage ; `key` est l'empreinte de la signature
+ * du QR (contrôle hors ligne). Pour un administrateur ou un organisateur, `code` est le code complet et
+ * `key` est vide.
+ */
 data class CachedPass(
     val code: String,
+    val key: String,
     val eventId: String,
     val holderName: String,
     val tierName: String,
     val status: String,
     val eventTitle: String,
-)
+) {
+    /** Identifiant local unique (empreinte, ou code complet si pas d'empreinte). */
+    val uid: String get() = key.ifBlank { code }
+}
+
+/** Même calcul que le serveur (offlineKeyOf dans server/kolapass.mjs). */
+fun offlineKeyOf(sig: String): String {
+    val clean = sig.removePrefix("HMAC-SHA256:").lowercase()
+    val d = MessageDigest.getInstance("SHA-256").digest("tnb-off|$clean".toByteArray(Charsets.UTF_8))
+    return d.joinToString("") { "%02x".format(it) }.take(32)
+}
 
 /**
  * Préférences et cache local : session, choix événement/porte, dernière liste de billets reçue
@@ -60,6 +77,7 @@ class Store(context: Context) {
     // ----- État (événements, portes, billets) -----
     @Volatile private var cached: JSONObject? = null
     @Volatile private var passIndex: Map<String, CachedPass> = emptyMap()
+    @Volatile private var keyIndex: Map<String, CachedPass> = emptyMap()
 
     val hasState: Boolean get() = cached != null || stateFile.exists()
 
@@ -80,30 +98,45 @@ class Store(context: Context) {
     }
 
     private fun index(json: JSONObject) {
-        val map = HashMap<String, CachedPass>()
+        val byCode = HashMap<String, CachedPass>()
+        val byKey = HashMap<String, CachedPass>()
         val arr = json.optJSONArray("passes") ?: JSONArray()
         for (i in 0 until arr.length()) {
             val p = arr.optJSONObject(i) ?: continue
             val code = p.optString("passCode").uppercase()
-            if (code.isBlank()) continue
-            map[code] = CachedPass(code, p.optString("eventId"), p.optString("holderName"), p.optString("tierName"), p.optString("status"), p.optString("eventTitle"))
+            val key = p.optString("offlineKey").lowercase()
+            if (code.isBlank() && key.isBlank()) continue
+            val c = CachedPass(code, key, p.optString("eventId"), p.optString("holderName"), p.optString("tierName"), p.optString("status"), p.optString("eventTitle"))
+            if (key.isNotBlank()) byKey[key] = c else byCode[code] = c
         }
-        passIndex = map
+        passIndex = byCode
+        keyIndex = byKey
         cached = json
     }
 
-    fun passes(): Map<String, CachedPass> = passIndex
+    /** Tous les billets de la liste locale (pour les compteurs). */
+    fun allPasses(): Collection<CachedPass> = passIndex.values + keyIndex.values
+
+    /** Billet correspondant à un QR (signature) ou à un code complet ; null si inconnu. */
+    fun find(code: String, sig: String?): CachedPass? =
+        (if (sig != null) keyIndex[offlineKeyOf(sig)] else null) ?: passIndex[code]
+
+    /** Liste d'agent : les codes complets n'y sont pas (seul un QR lu peut être vérifié hors ligne). */
+    val hasOnlyKeys: Boolean get() = passIndex.isEmpty() && keyIndex.isNotEmpty()
 
     fun state(): JSONObject? = cached
 
     // ----- File hors connexion -----
     fun queue(): JSONArray = runCatching { JSONArray(prefs.getString("queue", "[]")) }.getOrDefault(JSONArray())
 
-    fun enqueue(code: String, gate: String, timestamp: String) {
+    /** `qr` : contenu complet du QR lu (le serveur revérifie sa signature à la synchronisation). */
+    fun enqueue(pass: CachedPass, code: String, qr: String?, gate: String, timestamp: String) {
         val q = queue()
-        q.put(JSONObject().put("passCode", code).put("gate", gate).put("timestamp", timestamp))
+        val item = JSONObject().put("passCode", code).put("gate", gate).put("timestamp", timestamp)
+        if (qr != null) item.put("qr", qr)
+        q.put(item)
         prefs.edit().putString("queue", q.toString()).apply()
-        markUsedLocally(code)
+        markUsedLocally(pass.uid)
     }
 
     /** Retire les n premiers éléments (synchronisés avec succès). */
@@ -132,5 +165,6 @@ class Store(context: Context) {
         stateFile.delete()
         cached = null
         passIndex = emptyMap()
+        keyIndex = emptyMap()
     }
 }

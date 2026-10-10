@@ -114,13 +114,27 @@ export class ApiError extends Error {
   constructor(public status: number, message: string, public data: any = null) { super(message); }
   /** Le serveur attend le code de double authentification. */
   get needOtp() { return !!this.data?.needOtp; }
+  /** Action sensible : confirmation d'identité demandée (et non faite). */
+  get needConfirm() { return !!this.data?.needConfirm; }
 }
 
 export const SESSION_EXPIRED_EVENT = 'kolapass:session-expired';
 /** La double authentification vient d'être rendue obligatoire pour ce compte : afficher l'écran d'activation. */
 export const NEED_2FA_EVENT = 'kolapass:need-2fa';
 
-export async function api<T = any>(method: string, url: string, body?: unknown): Promise<T> {
+/**
+ * Actions sensibles : le serveur demande de confirmer son identité (mot de passe + code 2FA). L'application
+ * enregistre ici la fenêtre de confirmation ; elle renvoie true une fois l'identité confirmée.
+ */
+let confirmIdentity: (() => Promise<boolean>) | null = null;
+export function setConfirmIdentityHandler(fn: (() => Promise<boolean>) | null) { confirmIdentity = fn; }
+
+/** À appeler avant un téléchargement ou un envoi de fichier sensible : demande la confirmation si besoin. */
+export async function ensureConfirmed(): Promise<void> {
+  await api('GET', '/api/auth/confirmed');
+}
+
+export async function api<T = any>(method: string, url: string, body?: unknown, retried = false): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -140,6 +154,10 @@ export async function api<T = any>(method: string, url: string, body?: unknown):
   if (!res.ok) {
     if (res.status === 401 && !url.startsWith('/api/auth/')) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
     if (res.status === 403 && json?.need2faSetup) window.dispatchEvent(new Event(NEED_2FA_EVENT));
+    // Confirmation d'identité demandée : on l'affiche, puis on refait la même requête une fois.
+    if (res.status === 403 && json?.needConfirm && !retried && confirmIdentity && await confirmIdentity()) {
+      return api<T>(method, url, body, true);
+    }
     throw new ApiError(res.status, json?.error || `Erreur ${res.status}`, json);
   }
   return json as T;

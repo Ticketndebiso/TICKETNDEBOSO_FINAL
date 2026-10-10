@@ -27,6 +27,14 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.2.2 — durcissement
+
+- **Portique** : les agents ne reçoivent plus les codes complets des billets (code abrégé à l'écran, empreinte du QR pour le contrôle hors ligne). Un code tapé à la main reste accepté en ligne, mais il est signalé dans le journal et limité à 30 par agent et par heure. Hors ligne, seuls les QR codes se vérifient. **Mettez à jour l'application Android des agents.**
+- **Effacement d'un compte client** : le nom disparaît aussi du journal des scans.
+- **Connexion** : une connexion réussie ne remet plus à zéro le compteur d'échecs d'une adresse ; une attaque répartie sur plusieurs adresses ralentit les essais au lieu de bloquer le titulaire.
+- **Mode exploitation** : `REQUIRE_2FA=true` et `TRUST_PROXY=true` sont obligatoires (déjà le cas dans toutes les configurations fournies).
+- **Actions sensibles** (réinitialiser un compte, changer un rôle, créer un administrateur, télécharger ou restaurer les données, décider d'un reversement, lever la 2FA obligatoire) : mot de passe et code 2FA redemandés, valables 5 minutes.
+
 ## Nouveautés 2.2 — sécurité et vie privée
 
 - **Chiffrement** (`TNB_DATA_KEY`) : clé de signature des billets, secrets 2FA et sauvegardes chiffrés (AES-256-GCM).
@@ -154,6 +162,7 @@ BASE_URL=http://localhost:3001 SETUP_CODE=code-test npm run test:android   # 23 
 npm run test:online    # vente en ligne : 72 vérifications (serveurs en mémoire + faux FlexPay, autonome)
 node server/tests/security.test.mjs   # sécurité : 19 vérifications (2FA, débit, mode exploitation)
 npm run test:backup    # sauvegardes : 81 vérifications (création, restauration, planification, intégrité)
+npm run test:durcissement   # durcissement 2.2.2 : 46 vérifications (portique, connexion, confirmation d'identité)
 # MySQL (base MySQL 8 nécessaire, lancé automatiquement par GitHub Actions) :
 MYSQL_URL=mysql://u:p@127.0.0.1/tnb MYSQL_URL_IMPORT=mysql://u:p@127.0.0.1/tnb2 node server/tests/mysql.test.mjs
 ```

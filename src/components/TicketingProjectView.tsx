@@ -72,6 +72,7 @@ import {
   playBlacklistAlarm,
   playSuccessChime,
 } from '../utils/audioAlerts';
+import { offlineKeyOf } from '../utils/sha256';
 import { SvgQrCode } from './SvgQrCode';
 import { TicketPassDetailModal } from './TicketPassDetailModal';
 import { TicketBatchModal } from './TicketBatchModal';
@@ -191,6 +192,16 @@ export interface ScanOutcome {
 }
 
 /** Code du billet contenu dans ce qui a été scanné (QR JSON signé, code seul ou code#suffixe). */
+/** Signature contenue dans un QR code (null pour un code tapé à la main ou lu sur un billet sans QR). */
+export function extractQrSig(raw: string): string | null {
+  const s = raw.trim();
+  if (!s.startsWith('{')) return null;
+  try {
+    const o = JSON.parse(s);
+    return o && typeof o.sig === 'string' && o.sig ? o.sig : null;
+  } catch { return null; }
+}
+
 export function extractPassCode(raw: string): string {
   const s = raw.trim();
   if (s.startsWith('{')) {
@@ -594,7 +605,23 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
 
     // MODE HORS-LIGNE : contrôle sur la dernière liste reçue + billets déjà entrés sur CE poste.
     if (isOfflineMode) {
-      const localPass = passes.find((p) => p.passCode.toUpperCase() === cleanCode);
+      // Agents : la liste ne contient pas les codes complets, seulement l'empreinte de la signature de chaque
+      // QR. Un QR lu est donc vérifié hors ligne ; un code tapé à la main ne peut l'être qu'en ligne.
+      const sig = extractQrSig(raw);
+      const agentList = passes.some((p) => !!p.offlineKey);
+      let localPass: EventTicketPass | undefined;
+      if (sig) {
+        const key = offlineKeyOf(sig);
+        localPass = passes.find((p) => p.offlineKey
+          ? p.offlineKey === key
+          : p.passCode.toUpperCase() === cleanCode && (!p.qrSignature || p.qrSignature.replace(/^HMAC-SHA256:/, '').toLowerCase() === sig.toLowerCase()));
+      } else if (agentList) {
+        if (soundEnabled) playAlertBuzzer();
+        window.alert('Saisie manuelle impossible hors ligne : ce billet ne peut être vérifié qu\'avec son QR code, ou dès le retour du réseau.\n\nNe laissez pas entrer sans vérification : faites appel à un responsable.');
+        return;
+      } else {
+        localPass = passes.find((p) => p.passCode.toUpperCase() === cleanCode);
+      }
       let outcome: ScanOutcome['outcome'];
       if (!localPass) outcome = 'not_found';
       else if (localPass.status === 'blacklisted' || localPass.status === 'cancelled') outcome = 'blacklisted';
@@ -606,6 +633,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
         id: `off-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: new Date().toISOString(),
         passCode: cleanCode,
+        qr: sig ? raw : undefined, // le serveur revérifie la signature à la synchronisation
         gate: selectedGate,
         scannedBy: currentUserSession.name,
         scannedAtOffline: new Date().toLocaleTimeString('fr-FR'),
@@ -626,6 +654,9 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       setScanResult(null);
       if (soundEnabled) playAlertBuzzer();
       const msg = (err as Error)?.message || 'Serveur injoignable.';
+      const status = (err as { status?: number })?.status || 0;
+      // Refus du serveur (limite des saisies manuelles, droits…) : ce n'est pas une panne réseau.
+      if (status >= 400 && status < 500) { window.alert(`${msg}\n\nLe billet n'a PAS été validé.`); return; }
       if (window.confirm(`${msg}\n\nLe billet n'a PAS été validé. Passer en mode hors ligne (contrôle sur la dernière liste reçue) ?`)) setIsOfflineMode(true);
     } finally {
       scanBusyRef.current = false;

@@ -133,10 +133,28 @@ export function stateFor(db, u) {
   };
 }
 
-/** Billet vu par un agent de contrôle (liste blanche) : jamais de signature, de téléphone ni de montant. */
+/**
+ * Les agents ne reçoivent ni la signature ni le code complet des billets : sinon un agent (ou un téléphone
+ * volé) pourrait faire entrer quelqu'un en tapant un code encore valide. Pour le contrôle hors ligne, chaque
+ * billet porte une EMPREINTE de sa signature : l'application calcule l'empreinte de la signature lue dans le
+ * QR et la cherche dans la liste. L'empreinte ne permet pas de retrouver la signature, donc pas de fabriquer
+ * un QR. La saisie manuelle d'un code (QR abîmé) reste possible en ligne, tracée et limitée.
+ */
+export const offlineKeyOf = sig => crypto.createHash('sha256').update(`tnb-off|${String(sig || '').replace(/^HMAC-SHA256:/, '').toLowerCase()}`).digest('hex').slice(0, 32);
+/** Code abrégé pour l'affichage chez les agents : « E01-•••••••567 ». */
+export const codeHint = code => {
+  const c = String(code || '');
+  const i = c.indexOf('-');
+  return i < 0 || c.length - i <= 4 ? c : `${c.slice(0, i + 1)}${'•'.repeat(c.length - i - 4)}${c.slice(-3)}`;
+};
+/** Saisies manuelles (sans QR signé) autorisées par agent et par heure. */
+export const MAX_MANUAL_SCANS_PER_HOUR = 30;
+
+/** Billet vu par un agent de contrôle (liste blanche) : jamais de signature, de code complet, de téléphone ni de montant. */
 export function agentPassView(p) {
   return {
-    id: p.id, passCode: p.passCode, eventId: p.eventId, eventTitle: p.eventTitle, eventDate: p.eventDate, venue: p.venue,
+    id: p.id, passCode: codeHint(p.passCode), offlineKey: p.qrSignature ? offlineKeyOf(p.qrSignature) : '',
+    eventId: p.eventId, eventTitle: p.eventTitle, eventDate: p.eventDate, venue: p.venue,
     tierName: p.tierName, holderName: p.holderName, status: p.status, checkedInAt: p.checkedInAt, checkedInGate: p.checkedInGate,
     checkedInBy: p.checkedInBy, blacklistReason: p.blacklistReason, rangeIndex: p.rangeIndex, batchNumber: p.batchNumber,
     isBatchTicket: p.isBatchTicket, testPayment: p.testPayment, scanAttempts: p.scanAttempts,
@@ -151,7 +169,7 @@ export function agentEventView(e) {
     commissionRatePercent: 0, tiers: (e.tiers || []).map(t => ({ id: t.id, name: t.name, capacity: t.capacity, sold: t.sold, priceUSD: 0 })),
   };
 }
-const agentLogView = l => ({ ...l, holderPhone: undefined });
+const agentLogView = l => ({ ...l, passCode: codeHint(l.passCode), holderPhone: undefined });
 
 // ---------------------------------------------------------------------------
 // Événements
@@ -436,12 +454,30 @@ export function scan(db, u, body, opts = {}) {
   const gate = str(body.gate, 60) || 'Portique';
   const at = opts.timestamp || nowIso();
   const restrictEvent = str(body.eventId, 80);
+  // Sans signature : code tapé à la main (QR abîmé, billet imprimé illisible). Accepté, mais tracé, et
+  // limité pour les agents (qui n'ont plus les codes : un agent ne peut taper que ce qu'il voit sur un billet).
+  const manual = sig === null;
+  if (manual && u.role === 'agent') {
+    // Compté à l'heure d'ENREGISTREMENT (un scan hors ligne antidaté n'échappe pas à la limite).
+    const since = Date.now() - 3600_000;
+    let n = 0;
+    for (let i = 0; i < db.logs.length && i < 20000; i++) {
+      const l = db.logs[i];
+      if (l.manual && l.scannedById === u.id && Date.parse(l.recordedAt || l.timestamp) >= since) n++;
+    }
+    if (n >= MAX_MANUAL_SCANS_PER_HOUR) {
+      throw new HttpError(429, `Limite de ${MAX_MANUAL_SCANS_PER_HOUR} saisies manuelles par heure atteinte : scannez le QR code, ou faites contrôler ce billet par un responsable.`);
+    }
+  }
   const pass = db.passes.find(p => p.passCode.toUpperCase() === code);
   const log = (result, notes, p) => {
     const entry = {
-      id: newId('log'), timestamp: at, passCode: p?.passCode || code,
+      id: newId('log'), timestamp: at, passId: p?.id, passCode: p?.passCode || code,
       holderName: p?.holderName || 'Inconnu', eventId: p?.eventId || '', eventTitle: p?.eventTitle || 'Non identifié',
-      tierName: p?.tierName || '—', gate, scannedBy: u.name, scannedById: u.id, result, notes,
+      tierName: p?.tierName || '—', gate, scannedBy: u.name, scannedById: u.id, result,
+      notes: manual ? `Saisie manuelle — ${notes}` : notes,
+      manual: manual || undefined,
+      recordedAt: manual ? nowIso() : undefined,
       offlineSynced: opts.offline || undefined,
     };
     db.logs.unshift(entry);
@@ -496,13 +532,22 @@ export function syncOfflineScans(db, u, scans, opts = {}) {
   requireRole(u, 'admin', 'organizer', 'agent');
   if (!Array.isArray(scans)) throw new HttpError(400, 'Liste de scans attendue.');
   const now = Date.now();
+  // « qr » : contenu complet du QR lu hors ligne (signature vérifiée ici) ; « passCode » seul : saisie manuelle
+  // (ou ancienne version de l'application), comptée dans la limite des saisies manuelles.
   const ordered = scans
     .slice(0, 5000)
-    .map(s => ({ code: s.passCode ?? s.code, gate: s.gate, t: Date.parse(s.timestamp) }))
+    .map(s => ({ raw: String(s?.qr || s?.passCode || s?.code || ''), gate: s?.gate, t: Date.parse(s?.timestamp) }))
     .map(s => ({ ...s, t: Number.isFinite(s.t) && s.t <= now && s.t > now - 7 * 86400000 ? s.t : now }))
     .sort((a, b) => a.t - b.t);
-  return ordered.map(s => ({ code: s.code, ...scan(db, u, { code: s.code, gate: s.gate }, { ...opts, timestamp: new Date(s.t).toISOString(), offline: true }) }))
-    .map(r => ({ code: r.code, outcome: r.outcome }));
+  return ordered.map(s => {
+    const code = parseScanned(s.raw).code;
+    try {
+      return { code, outcome: scan(db, u, { code: s.raw, gate: s.gate }, { ...opts, timestamp: new Date(s.t).toISOString(), offline: true }).outcome };
+    } catch (e) {
+      if (e instanceof HttpError && e.status !== 500) return { code, outcome: 'refused', error: e.message };
+      throw e;
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -837,12 +882,15 @@ function anonymizeClients(db, users, reason, { cleanAudit }) {
     Object.assign(o, { userName: label, userPhone: '', payPhone: o.payPhone ? '••••' : o.payPhone, holderNames: (o.holderNames || []).map(() => ANON) });
   }
   const passIds = new Set();
+  const passCodes = new Set();
   for (const p of db.passes) {
     if (!ids.has(p.buyerUserId)) continue;
     passIds.add(p.id);
+    passCodes.add(p.passCode);
     Object.assign(p, { holderName: ANON, holderPhone: '' }); // le billet reste valable (il n'est pas lié au nom)
   }
-  if (passIds.size) for (const l of db.logs) if (passIds.has(l.passId)) l.holderName = ANON;
+  // Journal des scans : par l'identifiant du billet, ou par son code (entrées enregistrées avant la v2.2.2).
+  if (passIds.size) for (const l of db.logs) if (passIds.has(l.passId) || passCodes.has(l.passCode)) { l.holderName = ANON; l.holderPhone = undefined; }
   const traces = cleanAudit ? users.flatMap(u => [u.name, u.login, u.phone, u.phone?.replace(/^\+/, ''), u.email]).filter(x => x && String(x).length >= 4) : [];
   for (const u of users) {
     Object.assign(u, {

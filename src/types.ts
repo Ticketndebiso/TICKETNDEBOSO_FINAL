@@ -312,8 +312,10 @@ export interface UserSession {
 
 export interface EventTicketPass {
   id: string;
-  passCode: string; // e.g. EVT123-8F3K9X2Q
+  passCode: string; // e.g. EVT123-8F3K9X2Q (abrégé « E01-•••••••567 » pour les agents de contrôle)
   qrSignature: string;
+  /** Agents : empreinte de la signature du QR, pour le contrôle hors ligne (ni code complet ni signature). */
+  offlineKey?: string;
   jwtToken?: string;
   qrPayload?: string;
   avatarUrl?: string;
@@ -397,6 +399,8 @@ export interface OfflineScanItem {
   id: string;
   timestamp: string;
   passCode: string;
+  /** Contenu complet du QR lu hors ligne : sa signature est vérifiée par le serveur à la synchronisation. */
+  qr?: string;
   gate: string;
   scannedBy: string;
   scannedAtOffline: string;

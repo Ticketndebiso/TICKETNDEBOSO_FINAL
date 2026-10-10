@@ -1,7 +1,8 @@
 // src/KolaPassApp.tsx — application Ticket Nde Biso reliée au serveur (données partagées entre postes).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CurrencyCode, EventTicketPass, OfflineScanItem, StoreSettings, TicketBatchRange, TicketingEvent, UserSession } from './types';
-import { api, ApiError, NEED_2FA_EVENT, op, SESSION_EXPIRED_EVENT, withQrPayload, type ServerState, type ServerUser } from './lib/api';
+import { api, ApiError, NEED_2FA_EVENT, op, SESSION_EXPIRED_EVENT, setConfirmIdentityHandler, withQrPayload, type ServerState, type ServerUser } from './lib/api';
+import { ConfirmIdentityModal } from './components/ConfirmIdentityModal';
 import { LoginScreen } from './components/LoginScreen';
 import { AdminPanel } from './components/AdminPanel';
 import { SubTab, TicketingProjectView } from './components/TicketingProjectView';
@@ -71,6 +72,20 @@ export const KolaPassApp: React.FC = () => {
   }, []);
 
   const ready = !!user && !user.mustChangePassword && !user.mustSetup2fa && user.role !== 'client';
+
+  // Confirmation d'identité demandée par le serveur avant une action sensible : fenêtre, puis la requête repart.
+  const [confirming, setConfirming] = useState(false);
+  const confirmResolve = useRef<((ok: boolean) => void) | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    setConfirmIdentityHandler(() => new Promise<boolean>(resolve => {
+      confirmResolve.current?.(false);
+      confirmResolve.current = resolve;
+      setConfirming(true);
+    }));
+    return () => { setConfirmIdentityHandler(null); confirmResolve.current?.(false); confirmResolve.current = null; setConfirming(false); };
+  }, [ready]);
+  const endConfirm = (ok: boolean) => { setConfirming(false); confirmResolve.current?.(ok); confirmResolve.current = null; };
   useEffect(() => { if (state?.settings.brandName) document.title = `${state.settings.brandName} — Espace professionnel`; }, [state?.settings.brandName]);
 
   // Chargement + actualisation automatique (toutes les 5 s, ou au retour sur l'onglet).
@@ -167,6 +182,7 @@ export const KolaPassApp: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-linear-to-b from-sky-50 via-sky-100/30 to-blue-50/50 text-slate-900">
+      {confirming && <ConfirmIdentityModal needOtp={!!user.totpEnabled} onDone={endConfirm} />}
       <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b-2 border-sky-300 bg-white/95 backdrop-blur-xs px-4 sm:px-6 py-3 shadow-2xs">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 min-w-8 px-1 items-center justify-center rounded-lg border border-rose-600 bg-rose-700 text-white font-mono text-xs font-bold">{state.settings.logoText || 'TNB'}</span>

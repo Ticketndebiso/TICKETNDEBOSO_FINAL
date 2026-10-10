@@ -2,7 +2,7 @@
 // restauration (avec sauvegarde de sécurité de l'état actuel), import d'un fichier, réglages.
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Download, RotateCcw, Save, ShieldCheck, Trash2, Upload } from 'lucide-react';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, ensureConfirmed } from '../lib/api';
 
 export interface BackupItem {
   name: string; size: number; createdAt: string; kind: 'auto' | 'manuel' | 'avant-restauration';
@@ -70,8 +70,15 @@ export const BackupPanel: React.FC<{ onNotify: (type: 'success' | 'error', messa
     await api('POST', `/api/backups/${encodeURIComponent(name)}/restore`);
     window.location.assign('/pro');
   }, 'Sauvegarde restaurée : reconnectez-vous.');
+  // Télécharger toutes les données : identité confirmée d'abord (mot de passe + code 2FA), puis téléchargement.
+  const download = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    const href = e.currentTarget.getAttribute('href') || '';
+    act('download', async () => { await ensureConfirmed(); window.location.assign(href); });
+  };
   const importFile = (file: File) => act('import', async () => {
     if (!window.confirm(`Importer « ${file.name} » remplacera TOUTES les données actuelles (une sauvegarde de sécurité est faite avant). Continuer ?`)) return;
+    await ensureConfirmed();
     // Fichier envoyé tel quel : le serveur le déchiffre (.enc), le décompresse (.gz) et le vérifie.
     let res: Response;
     try {
@@ -86,7 +93,7 @@ export const BackupPanel: React.FC<{ onNotify: (type: 'success' | 'error', messa
       <section className={box}>
         <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><ShieldCheck className="h-4 w-4 text-sky-700" /> Sauvegardes</h2>
         <p className="text-xs text-rose-800">{unavailable}</p>
-        <a href="/api/backup" className={`${btn} border-slate-800 bg-slate-800 text-white`}><Download className="h-3.5 w-3.5" /> Télécharger une copie complète</a>
+        <a href="/api/backup" onClick={download} className={`${btn} border-slate-800 bg-slate-800 text-white`}><Download className="h-3.5 w-3.5" /> Télécharger une copie complète</a>
       </section>
     );
   }
@@ -193,7 +200,7 @@ export const BackupPanel: React.FC<{ onNotify: (type: 'success' | 'error', messa
                 <td className="py-2 pr-2 text-right tabular-nums text-slate-700">{size(b.size)}</td>
                 <td className="py-2">
                   <div className="flex justify-end gap-1.5">
-                    <a href={`/api/backups/${encodeURIComponent(b.name)}`} download className={`${btn} border-slate-300 text-slate-800 hover:border-slate-800`} title="Télécharger (.json.gz)"><Download className="h-3.5 w-3.5" /> Télécharger</a>
+                    <a href={`/api/backups/${encodeURIComponent(b.name)}`} onClick={download} className={`${btn} border-slate-300 text-slate-800 hover:border-slate-800`} title="Télécharger (.json.gz)"><Download className="h-3.5 w-3.5" /> Télécharger</a>
                     <button type="button" disabled={!!busy} onClick={() => { setTyped(''); setConfirm({ name: b.name, label: when(b.createdAt) }); }} className={`${btn} border-amber-400 text-amber-900 hover:bg-amber-50`}><RotateCcw className="h-3.5 w-3.5" /> Restaurer</button>
                     <button type="button" disabled={!!busy} onClick={() => remove(b)} aria-label={`Supprimer la sauvegarde du ${when(b.createdAt)}`} className={`${btn} border-slate-300 text-rose-800 hover:border-rose-600`}><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
