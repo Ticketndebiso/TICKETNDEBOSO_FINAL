@@ -5,6 +5,8 @@ COPY package.json .npmrc ./
 RUN npm install --no-audit --no-fund
 COPY index.html vite.config.ts tsconfig.json ./
 COPY src ./src
+# Contrat de billetterie et accord de partenariat : affichés aux organisateurs (textes intégrés à l'application).
+COPY docs/entreprise/CONTRAT-BILLETTERIE-ORGANISATEUR.md docs/entreprise/ACCORD-PARTENARIAT.md ./docs/entreprise/
 RUN npm run build
 
 FROM node:22-alpine

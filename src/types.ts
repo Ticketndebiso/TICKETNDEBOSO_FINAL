@@ -294,6 +294,18 @@ export interface TicketingEvent {
   /** Vente en ligne ouverte (défaut : oui). */
   onlineSale?: boolean;
   createdAt: string;
+  /** Formule tarifaire (onglet Tarifs) : fixe la commission. */
+  plan?: string;
+  /** Propriétaire (organisateur). */
+  ownerId?: string;
+  /** Validation par l'administrateur (absent : validé). */
+  approval?: 'pending' | 'approved' | 'rejected';
+  approvalReason?: string;
+  approvalDecidedAt?: string;
+  /** Modifié par l'organisateur après sa validation (à revoir par l'administrateur). */
+  changedAfterApprovalAt?: string;
+  /** Photo affichée sur la billetterie publique. */
+  imageId?: string;
 }
 
 export type UserRole = 'admin' | 'organizer' | 'agent';

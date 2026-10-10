@@ -27,6 +27,15 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.3 — site public et organisateurs
+
+- **Site public** avec barre de navigation : **Accueil** (présentation de la plateforme), **Événements** (photo, prix, date, achat après création d'un compte client), **Tarifs** (Concerts 15 %, Concerts Pro 22 %, Billetterie en ligne 10 %, niveaux de partenariat), **Nous contacter** (coordonnées et formulaire), boutons **S'inscrire** et **Se connecter**, pied de page complet. Adresses partageables : `/#evenements`, `/#tarifs`, `/#contact`.
+- **Inscription au choix** : *client* (achat de billets, réservation) ou *organisateur* (connexion par e-mail).
+- **Organisateur inscrit en ligne** : à sa première connexion, il lit et accepte le **contrat de billetterie** et l'**accord de partenariat**, puis renseigne ses **coordonnées de transfert**. Il dispose ensuite de son propre espace (tableau de bord, événements, ventes, portique), mais l'administrateur garde la main : validation du compte, vérification des coordonnées de transfert, **validation de chaque événement** avant sa mise en vente, suspension. Les reversements partent uniquement vers les coordonnées vérifiées.
+- **Administration → Contrôle des organisateurs et du site public** : organisateurs, événements à valider, messages du formulaire de contact, grille tarifaire et coordonnées publiques, contrat et accord de partenariat (version finale à publier : chaque nouvelle version doit être acceptée de nouveau).
+- **Photo des événements** (Modifier l'événement → Ajouter une photo), compressée automatiquement dans le navigateur.
+- Les organisateurs créés par l'administrateur gardent le fonctionnement habituel (contrat signé hors ligne, événements validés d'office).
+
 ## Nouveautés 2.2.2 — durcissement
 
 - **Portique** : les agents ne reçoivent plus les codes complets des billets (code abrégé à l'écran, empreinte du QR pour le contrôle hors ligne). Un code tapé à la main reste accepté en ligne, mais il est signalé dans le journal et limité à 30 par agent et par heure. Hors ligne, seuls les QR codes se vérifient. **Mettez à jour l'application Android des agents.**
@@ -163,6 +172,7 @@ npm run test:online    # vente en ligne : 72 vérifications (serveurs en mémoir
 node server/tests/security.test.mjs   # sécurité : 19 vérifications (2FA, débit, mode exploitation)
 npm run test:backup    # sauvegardes : 81 vérifications (création, restauration, planification, intégrité)
 npm run test:durcissement   # durcissement 2.2.2 : 46 vérifications (portique, connexion, confirmation d'identité)
+npm run test:organisateurs  # site public et organisateurs : 70 vérifications
 # MySQL (base MySQL 8 nécessaire, lancé automatiquement par GitHub Actions) :
 MYSQL_URL=mysql://u:p@127.0.0.1/tnb MYSQL_URL_IMPORT=mysql://u:p@127.0.0.1/tnb2 node server/tests/mysql.test.mjs
 ```

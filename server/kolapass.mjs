@@ -49,7 +49,73 @@ export const BRAND_DEFAULTS = {
 export function brandOf(settings = {}) {
   const b = {};
   for (const [k, v] of Object.entries(BRAND_DEFAULTS)) b[k] = typeof settings[k] === 'string' && (settings[k] || k === 'footerText') ? settings[k] : v;
-  return { ...b, organizationName: settings.organizationName || '', phone: settings.phone || '' };
+  return {
+    ...b, organizationName: settings.organizationName || '', phone: settings.phone || '',
+    // Site public : coordonnées (onglet Contact, pied de page) et grille tarifaire (onglet Tarifs).
+    contactEmail: settings.contactEmail || '', contactAddress: settings.contactAddress || '',
+    whatsapp: settings.whatsapp || '', contactHours: settings.contactHours || '',
+    plans: plansOf(settings), partnerLevels: partnerLevelsOf(settings),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Tarifs (contrat de billetterie, article 6.1) : chaque événement relève d'une formule, qui fixe sa commission.
+// ---------------------------------------------------------------------------
+export const DEFAULT_PLANS = [
+  { id: 'concert', name: 'Concerts', percent: 15, description: 'Partenariat billetterie concerts : vous indiquez le nombre de places, Ticket Nde Biso gère la vente (en ligne, guichet et revendeurs) et le contrôle des entrées.' },
+  { id: 'concert-pro', name: 'Concerts Pro', percent: 22, description: 'Formule complète : billetterie en salle et en ligne, gestion des comptes, émission des billets, contrôle d\'accès aux portes avec l\'application des agents, suivi des paiements et des reversements.' },
+  { id: 'online', name: 'Billetterie en ligne', percent: 10, description: 'Événement standard : page dédiée sur la billetterie, paiement Mobile Money et carte bancaire, billets électroniques nominatifs à QR code signé.' },
+];
+/** Niveaux de l'accord de partenariat (annexe A) : commission réduite sur les événements du Partenaire. */
+export const DEFAULT_PARTNER_LEVELS = [
+  { name: 'Bronze', percent: 8, condition: 'au moins 3 événements par an, ou un lieu ou média actif' },
+  { name: 'Argent', percent: 7, condition: 'au moins 8 événements par an, ou 2 000 billets par an' },
+  { name: 'Or', percent: 5, condition: 'au moins 15 événements ou 10 000 billets par an, avec exclusivité' },
+];
+export function plansOf(settings = {}) {
+  const custom = Array.isArray(settings.plans) ? settings.plans : [];
+  return DEFAULT_PLANS.map(p => {
+    const c = custom.find(x => x && x.id === p.id) || {};
+    return { ...p, percent: Number.isFinite(c.percent) ? c.percent : p.percent, description: typeof c.description === 'string' && c.description ? c.description : p.description };
+  });
+}
+export function partnerLevelsOf(settings = {}) {
+  const custom = Array.isArray(settings.partnerLevels) ? settings.partnerLevels : [];
+  return DEFAULT_PARTNER_LEVELS.map(l => {
+    const c = custom.find(x => x && x.name === l.name) || {};
+    return { ...l, percent: Number.isFinite(c.percent) ? c.percent : l.percent };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Contrat de billetterie et accord de partenariat : lus et acceptés par chaque organisateur.
+// Tant que l'administrateur n'a pas personnalisé les textes, ce sont les modèles livrés avec l'application
+// (docs/entreprise) ; toute modification crée une nouvelle version, à accepter de nouveau.
+// ---------------------------------------------------------------------------
+export const DEFAULT_DOCUMENTS_VERSION = 'modele-2026-10';
+export const documentsOf = db => ({
+  version: db.documents?.version || DEFAULT_DOCUMENTS_VERSION,
+  contract: db.documents?.contract || null,
+  partnership: db.documents?.partnership || null,
+  updatedAt: db.documents?.updatedAt || null,
+});
+
+/** Organisateur : statut de son compte (validé par l'administrateur). Comptes créés par l'admin : validés. */
+export const organizerStatusOf = u => (u?.role === 'organizer' ? u.organizerStatus || 'approved' : null);
+/**
+ * Organisateur inscrit lui-même sur le site public : tout ce qu'il fait passe par l'administrateur (contrat,
+ * coordonnées de transfert, validation de chaque événement). Les organisateurs créés par l'administrateur
+ * (contrat signé hors ligne) gardent le fonctionnement habituel.
+ */
+export const isControlledOrganizer = u => u?.role === 'organizer' && u.selfRegistered === true;
+/** Événement validé par l'administrateur (les événements créés avant cette règle le sont d'office). */
+export const isEventApproved = ev => !ev?.approval || ev.approval === 'approved';
+/** Écran d'accueil de l'organisateur : contrat et partenariat à accepter, coordonnées de transfert à remplir. */
+export function onboardingOf(db, u) {
+  if (!isControlledOrganizer(u)) return null;
+  const version = documentsOf(db).version;
+  const documentsAccepted = u.contractVersion === version;
+  return { documentsAccepted, payoutInfo: !!u.payoutInfo, done: documentsAccepted && !!u.payoutInfo, version };
 }
 
 export function publicUser(u) {
@@ -103,7 +169,7 @@ export function stateFor(db, u) {
     };
   };
   if (isAdmin(u)) {
-    return { ...staffView(null), users: db.users.map(publicUser), audit: db.audit.slice(0, 500) };
+    return { ...staffView(null), users: db.users.map(publicUser), audit: db.audit.slice(0, 500), messages: (db.messages || []).slice(0, 500), documents: documentsOf(db) };
   }
   if (u.role === 'organizer') {
     const mine = new Set(db.events.filter(e => e.ownerId === u.id).map(e => e.id));
@@ -184,9 +250,13 @@ export function createEvent(db, u, body) {
   const ownerId = isAdmin(u) && body.ownerId ? str(body.ownerId, 80) : u.id;
   const owner = db.users.find(x => x.id === ownerId);
   if (!owner) throw new HttpError(400, 'Organisateur introuvable.');
-  const commission = isAdmin(u) && body.commissionRatePercent !== undefined && Number.isFinite(num(body.commissionRatePercent))
+  if (organizerStatusOf(u) === 'suspended') throw new HttpError(403, 'Compte organisateur suspendu : contactez l\'administrateur.');
+  // Formule tarifaire (onglet Tarifs) : elle fixe la commission ; seul l'administrateur peut la changer.
+  const plans = plansOf(db.settings);
+  const plan = plans.find(p => p.id === body.plan) || null;
+  const commission = isAdmin(u) && body.commissionRatePercent !== undefined && body.commissionRatePercent !== '' && Number.isFinite(num(body.commissionRatePercent))
     ? Math.min(50, Math.max(0, num(body.commissionRatePercent)))
-    : db.settings.defaultCommissionPercent;
+    : plan ? plan.percent : db.settings.defaultCommissionPercent;
   const tier = (name, price, cap) => {
     const p = num(price); const c = Math.floor(num(cap));
     if (!(p >= 0) || !(c >= 0) || c > 200000) throw new HttpError(400, `Prix ou capacité invalide (${name}).`);
@@ -213,11 +283,15 @@ export function createEvent(db, u, body) {
     status: 'upcoming',
     description: str(body.description, 1500),
     onlineSale: body.onlineSale !== false,
+    plan: plan?.id,
     ownerId,
+    // Événement d'un organisateur inscrit en ligne : en attente de validation par l'administrateur (ni vente
+    // ni billetterie publique avant). Créé par l'administrateur ou un organisateur qu'il a créé : validé d'office.
+    approval: isControlledOrganizer(u) ? 'pending' : 'approved',
     createdAt: nowIso(),
   };
   db.events.unshift(ev);
-  audit(db, u, 'Création événement', `${ev.code} — ${ev.title}`);
+  audit(db, u, 'Création événement', `${ev.code} — ${ev.title}${ev.approval === 'pending' ? ' (à valider)' : ''}`);
   return ev;
 }
 
@@ -243,8 +317,18 @@ export function updateEvent(db, u, id, body) {
     ev.status = body.status; changes.push(`statut → ${body.status}`);
   }
   if (body.onlineSale !== undefined) { ev.onlineSale = !!body.onlineSale; changes.push(`vente en ligne → ${ev.onlineSale ? 'ouverte' : 'fermée'}`); }
+  if (body.plan !== undefined && body.plan !== ev.plan) {
+    // L'organisateur choisit sa formule tant que l'événement n'est pas validé ; ensuite, seul l'admin la change.
+    if (isControlledOrganizer(u) && isEventApproved(ev)) throw new HttpError(403, 'Formule déjà validée : demandez le changement à l\'administrateur.');
+    const plan = plansOf(db.settings).find(p => p.id === body.plan);
+    if (!plan) throw new HttpError(400, 'Formule inconnue.');
+    ev.plan = plan.id; ev.commissionRatePercent = plan.percent;
+    changes.push(`formule → ${plan.name} (${plan.percent} %)`);
+  }
   if (body.description !== undefined) { ev.description = str(body.description, 1500); changes.push('description'); }
   if (Object.keys(next).length) {
+    // Organisateur qui modifie un événement déjà validé : signalé à l'administrateur.
+    if (isControlledOrganizer(u) && ev.approval === 'approved') ev.changedAfterApprovalAt = nowIso();
     Object.assign(ev, next);
     changes.push(...Object.keys(next).map(k => ({ title: 'titre', venue: 'lieu', city: 'ville', category: 'catégorie', eventDate: 'date' })[k]));
     const copy = {};
@@ -329,6 +413,8 @@ export function sellPasses(db, u, body) {
   requireRole(u, 'admin', 'organizer');
   const ev = findEvent(db, body.eventId);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez vendre que les billets de vos événements.');
+  if (!isEventApproved(ev)) throw new HttpError(409, 'Événement en attente de validation par l\'administrateur : vente impossible pour l\'instant.');
+  if (organizerStatusOf(u) && organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
   if (ev.status === 'completed') throw new HttpError(400, 'Événement terminé : vente fermée.');
   const tier = ev.tiers.find(t => t.name === body.tierName);
   if (!tier) throw new HttpError(400, 'Catégorie introuvable.');
@@ -368,6 +454,8 @@ export function generateBatch(db, u, body) {
   requireRole(u, 'admin', 'organizer');
   const ev = findEvent(db, body.eventId);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez générer des billets que pour vos événements.');
+  if (!isEventApproved(ev)) throw new HttpError(409, 'Événement en attente de validation par l\'administrateur : vente impossible pour l\'instant.');
+  if (organizerStatusOf(u) && organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
   const tier = ev.tiers.find(t => t.name === body.tierName);
   if (!tier) throw new HttpError(400, `Catégorie ${body.tierName} introuvable.`);
   const start = Math.floor(num(body.startNumber));
@@ -555,15 +643,23 @@ export function syncOfflineScans(db, u, scans, opts = {}) {
 // ---------------------------------------------------------------------------
 const SIX_HOURS = 6 * 3600_000;
 
+/** Événement visible du public : validé par l'administrateur, organisateur ni suspendu ni désactivé. */
+function publiclyListed(db, e) {
+  if (!isEventApproved(e)) return false;
+  const owner = db.users.find(x => x.id === e.ownerId);
+  return !owner || (owner.active !== false && (organizerStatusOf(owner) || 'approved') === 'approved');
+}
+
 /** Catalogue public : événements ouverts à la vente en ligne, places restantes par catégorie. */
 export function publicCatalog(db, now = Date.now()) {
   const reserved = reservedMap(db, now);
   return db.events
-    .filter(e => e.status !== 'completed' && e.onlineSale !== false && Date.parse(e.eventDate) > now - SIX_HOURS)
+    .filter(e => e.status !== 'completed' && e.onlineSale !== false && Date.parse(e.eventDate) > now - SIX_HOURS && publiclyListed(db, e))
     .sort((a, b) => Date.parse(a.eventDate) - Date.parse(b.eventDate))
     .map(e => ({
       id: e.id, code: e.code, title: e.title, category: e.category, description: e.description || '',
       venue: e.venue, city: e.city, eventDate: e.eventDate, organizerName: e.organizerName,
+      imageUrl: e.imageId ? `/api/public/media/${e.imageId}` : null,
       tiers: e.tiers.filter(t => t.capacity > 0).map(t => ({ name: t.name, priceUSD: t.priceUSD, available: seatsLeft(db, e, t, reserved) })),
     }))
     .filter(e => e.tiers.length);
@@ -605,7 +701,7 @@ export function createOrder(db, u, body, { provider }) {
   db.orders ||= [];
   expireOrders(db);
   const ev = findEvent(db, str(body.eventId, 80));
-  if (ev.status === 'completed' || ev.onlineSale === false) throw new HttpError(409, 'La vente en ligne est fermée pour cet événement.');
+  if (ev.status === 'completed' || ev.onlineSale === false || !publiclyListed(db, ev)) throw new HttpError(409, 'La vente en ligne est fermée pour cet événement.');
   if (Date.parse(ev.eventDate) < Date.now() - SIX_HOURS) throw new HttpError(409, 'Cet événement est passé.');
   const tier = ev.tiers.find(t => t.name === body.tierName && t.capacity > 0);
   if (!tier) throw new HttpError(400, 'Catégorie introuvable.');
@@ -742,11 +838,21 @@ export function requestPayout(db, u, body) {
   if (!(amount > 0)) throw new HttpError(400, 'Montant invalide.');
   const available = payoutBalance(db, ev.id);
   if (amount > available) throw new HttpError(409, `Montant supérieur au solde reversable (${available} $ : ventes en ligne et ventes encaissées par l'administration, moins les reversements déjà demandés).`);
-  const dest = str(body.destinationAccount, 80);
+  // Organisateur : l'argent part uniquement vers les coordonnées de transfert enregistrées sur son compte
+  // et vérifiées par l'administrateur (un compte piraté ne peut pas détourner un reversement).
+  let dest = str(body.destinationAccount, 80);
+  let rail = RAILS.includes(body.paymentRail) ? body.paymentRail : 'M-Pesa';
+  if (u.role === 'organizer' && (isControlledOrganizer(u) || u.payoutInfo)) {
+    if (organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
+    if (!u.payoutInfo) throw new HttpError(409, 'Renseignez d\'abord vos coordonnées de transfert.');
+    if (!u.payoutInfo.verifiedAt) throw new HttpError(409, 'Coordonnées de transfert en cours de vérification par l\'administrateur : reversement possible dès leur validation.');
+    dest = payoutLabel(u.payoutInfo);
+    rail = u.payoutInfo.method === 'bank' ? 'Virement bancaire' : u.payoutInfo.operator;
+  }
   if (!dest) throw new HttpError(400, 'Compte de destination obligatoire.');
   const p = {
     id: newId('pay'), eventId: ev.id, eventTitle: ev.title, organizerName: ev.organizerName, organizerPhone: ev.organizerPhone,
-    amountUSD: amount, availableAtRequestUSD: available, paymentRail: RAILS.includes(body.paymentRail) ? body.paymentRail : 'M-Pesa', destinationAccount: dest,
+    amountUSD: amount, availableAtRequestUSD: available, paymentRail: rail, destinationAccount: dest,
     status: 'pending', requestedAt: nowIso(), requestedBy: u.name,
   };
   db.payouts.unshift(p);
@@ -784,6 +890,32 @@ export function updateSettings(db, u, body) {
   if (body.homeSubtitle !== undefined) s.homeSubtitle = str(body.homeSubtitle, 400);
   if (body.footerText !== undefined) s.footerText = str(body.footerText, 200);
   if (body.phone !== undefined) s.phone = str(body.phone, 40);
+  // Coordonnées affichées sur le site public (onglet Contact, pied de page).
+  if (body.contactEmail !== undefined) {
+    s.contactEmail = str(body.contactEmail, 120);
+    if (s.contactEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.contactEmail)) throw new HttpError(400, 'Adresse e-mail de contact invalide.');
+  }
+  if (body.contactAddress !== undefined) s.contactAddress = str(body.contactAddress, 200);
+  if (body.whatsapp !== undefined) s.whatsapp = str(body.whatsapp, 40);
+  if (body.contactHours !== undefined) s.contactHours = str(body.contactHours, 120);
+  // Grille tarifaire (onglet Tarifs) : pourcentage et description de chaque formule.
+  if (Array.isArray(body.plans)) {
+    s.plans = DEFAULT_PLANS.map(p => {
+      const c = body.plans.find(x => x && x.id === p.id);
+      if (!c) return (s.plans || []).find(x => x.id === p.id) || { id: p.id };
+      const percent = num(c.percent);
+      if (!(percent >= 0 && percent <= 50)) throw new HttpError(400, `Commission de la formule ${p.name} : entre 0 et 50 %.`);
+      return { id: p.id, percent: round2(percent), description: str(c.description, 500) || undefined };
+    });
+  }
+  if (Array.isArray(body.partnerLevels)) {
+    s.partnerLevels = DEFAULT_PARTNER_LEVELS.map(l => {
+      const c = body.partnerLevels.find(x => x && x.name === l.name);
+      const percent = c ? num(c.percent) : l.percent;
+      if (!(percent >= 0 && percent <= 50)) throw new HttpError(400, `Commission du niveau ${l.name} : entre 0 et 50 %.`);
+      return { name: l.name, percent: round2(percent) };
+    });
+  }
   if (body.defaultCommissionPercent !== undefined) {
     const c = num(body.defaultCommissionPercent);
     if (!(c >= 0 && c <= 50)) throw new HttpError(400, 'Commission entre 0 et 50 %.');
@@ -853,8 +985,8 @@ export function exportPersonalData(db, u) {
   return {
     exportedAt: nowIso(),
     privacyPolicyVersion: PRIVACY_VERSION,
-    account: (({ id, name, login, phone, email, role, createdAt, lastLoginAt, consentAt, privacyVersion, totpEnabled }) =>
-      ({ id, name, login, phone, email, role, createdAt, lastLoginAt, consentAt, privacyVersion, totpEnabled: !!totpEnabled }))(u),
+    account: (({ id, name, login, phone, email, role, createdAt, lastLoginAt, consentAt, privacyVersion, totpEnabled, organizationName, payoutInfo, contractVersion, contractAcceptedAt }) =>
+      ({ id, name, login, phone, email, role, createdAt, lastLoginAt, consentAt, privacyVersion, totpEnabled: !!totpEnabled, organizationName, payoutInfo, contractVersion, contractAcceptedAt }))(u),
     orders: (db.orders || []).filter(o => o.userId === u.id).map(({ paymentAction, ...o }) => o),
     passes: own.map(p => ({
       passCode: p.passCode, eventTitle: p.eventTitle, eventDate: p.eventDate, venue: p.venue, tierName: p.tierName,
@@ -940,7 +1072,11 @@ export function applyRetention(db, now = Date.now()) {
       a.anonymized = true; n++;
     }
   }
-  if (n) audit(db, null, 'Conservation des données', `${n} élément(s) anonymisé(s) (plus de ${months} mois)`);
+  // Messages du formulaire de contact : supprimés après la même durée.
+  const before = (db.messages || []).length;
+  if (before) db.messages = db.messages.filter(m => !(Date.parse(m.at) < cutoff));
+  n += before - (db.messages || []).length;
+  if (n) audit(db, null, 'Conservation des données', `${n} élément(s) anonymisé(s) ou supprimé(s) (plus de ${months} mois)`);
   return n;
 }
 
@@ -951,6 +1087,7 @@ export function retentionDue(db, now = Date.now()) {
   const cutoff = now - months * 30.44 * 86400_000;
   if (db.events.some(e => !e.personalDataPurgedAt && Date.parse(e.eventDate) < cutoff)) return true;
   if (db.audit.some(a => !a.anonymized && a.action === 'Vente billets' && Date.parse(a.at) < cutoff)) return true;
+  if ((db.messages || []).some(m => Date.parse(m.at) < cutoff)) return true;
   const lastOrder = lastOrderByUser(db);
   return db.users.some(u => u.role === CLIENT && !u.deletedAt && (lastActivity(u, lastOrder) || Infinity) < cutoff);
 }
@@ -965,3 +1102,156 @@ function lastOrderByUser(db) {
   return m;
 }
 const lastActivity = (u, lastOrder) => Math.max(Date.parse(u.lastLoginAt || 0) || 0, Date.parse(u.createdAt || 0) || 0, lastOrder.get(u.id) || 0);
+
+// ---------------------------------------------------------------------------
+// Organisateurs inscrits en ligne : contrat, coordonnées de transfert, validation par l'administrateur
+// ---------------------------------------------------------------------------
+export const PAYOUT_OPERATORS = ['M-Pesa', 'Orange Money', 'Airtel Money', 'Afrimoney'];
+/** Coordonnées de transfert lisibles (relevés, demandes de reversement). */
+export function payoutLabel(info) {
+  if (!info) return '';
+  return info.method === 'bank'
+    ? `${info.bankName} — ${info.accountNumber} — ${info.accountName}`
+    : `${info.operator} +${info.accountNumber} — ${info.accountName}`;
+}
+
+/** L'organisateur a lu et accepte le contrat de billetterie et l'accord de partenariat (version en vigueur). */
+export function acceptDocuments(db, u, body, ip = '') {
+  requireRole(u, 'organizer');
+  const { version } = documentsOf(db);
+  if (body.version !== version) throw new HttpError(409, 'Les documents ont changé entre-temps : relisez la nouvelle version.');
+  if (body.contract !== true || body.partnership !== true) throw new HttpError(400, 'Lisez et acceptez le contrat de billetterie et l\'accord de partenariat.');
+  Object.assign(u, { contractVersion: version, contractAcceptedAt: nowIso(), contractAcceptedIp: str(ip, 60) || undefined });
+  audit(db, u, 'Contrat accepté', `contrat de billetterie et accord de partenariat, version ${version}`);
+  return u;
+}
+
+/** Coordonnées de transfert de l'organisateur. Toute modification doit être revérifiée par l'administrateur. */
+export function setPayoutInfo(db, u, body) {
+  requireRole(u, 'organizer');
+  const accountName = str(body.accountName, 120);
+  if (accountName.length < 3) throw new HttpError(400, 'Nom du titulaire du compte obligatoire.');
+  let info;
+  if (body.method === 'bank') {
+    const bankName = str(body.bankName, 80);
+    const accountNumber = str(body.accountNumber, 40).replace(/\s+/g, ' ');
+    if (!bankName || !/^[A-Za-z0-9 -]{6,40}$/.test(accountNumber)) throw new HttpError(400, 'Banque et numéro de compte (6 à 40 caractères) obligatoires.');
+    info = { method: 'bank', bankName, accountNumber, accountName };
+  } else {
+    if (!PAYOUT_OPERATORS.includes(body.operator)) throw new HttpError(400, 'Opérateur Mobile Money invalide.');
+    const d = String(body.accountNumber ?? '').replace(/\D/g, '');
+    const number = d.startsWith('243') && d.length === 12 ? d : d.startsWith('0') && d.length === 10 ? `243${d.slice(1)}` : d.length === 9 ? `243${d}` : '';
+    if (!number) throw new HttpError(400, 'Numéro Mobile Money invalide (ex. 0812345678).');
+    info = { method: 'mobile', operator: body.operator, accountNumber: number, accountName };
+  }
+  const before = u.payoutInfo ? payoutLabel(u.payoutInfo) : null;
+  u.payoutInfo = { ...info, updatedAt: nowIso() }; // verifiedAt effacé : l'administrateur doit revérifier
+  audit(db, u, before ? 'Coordonnées de transfert modifiées' : 'Coordonnées de transfert enregistrées', before ? `${before} → ${payoutLabel(info)}` : payoutLabel(info));
+  return u;
+}
+
+/** Administrateur : valide, suspend ou remet en attente un compte organisateur. */
+export function decideOrganizer(db, admin, id, body) {
+  requireRole(admin, 'admin');
+  const x = db.users.find(y => y.id === id && y.role === 'organizer');
+  if (!x) throw new HttpError(404, 'Organisateur introuvable.');
+  if (!['approved', 'suspended', 'pending'].includes(body.status)) throw new HttpError(400, 'Décision invalide.');
+  const reason = str(body.reason, 200);
+  if (body.status === 'suspended' && !reason) throw new HttpError(400, 'Motif de la suspension obligatoire.');
+  Object.assign(x, { organizerStatus: body.status, organizerDecidedAt: nowIso(), organizerDecidedBy: admin.name, organizerReason: reason || undefined });
+  if (body.status === 'suspended') db.sessions = db.sessions.filter(s => s.userId !== x.id);
+  audit(db, admin, 'Organisateur', `${x.login} → ${({ approved: 'validé', suspended: 'suspendu', pending: 'en attente' })[body.status]}${reason ? ` — ${reason}` : ''}`);
+  return x;
+}
+
+/** Administrateur : coordonnées de transfert vérifiées (appel au titulaire, pièce d'identité…). */
+export function verifyPayoutInfo(db, admin, id) {
+  requireRole(admin, 'admin');
+  const x = db.users.find(y => y.id === id && y.role === 'organizer');
+  if (!x?.payoutInfo) throw new HttpError(404, 'Aucune coordonnée de transfert à vérifier.');
+  x.payoutInfo = { ...x.payoutInfo, verifiedAt: nowIso(), verifiedBy: admin.name };
+  audit(db, admin, 'Coordonnées de transfert vérifiées', `${x.login} — ${payoutLabel(x.payoutInfo)}`);
+  return x;
+}
+
+/** Administrateur : valide ou refuse un événement proposé par un organisateur. */
+export function decideEvent(db, admin, id, body) {
+  requireRole(admin, 'admin');
+  const ev = findEvent(db, id);
+  if (!['approved', 'rejected', 'pending'].includes(body.decision)) throw new HttpError(400, 'Décision invalide.');
+  const reason = str(body.reason, 300);
+  if (body.decision === 'rejected' && !reason) throw new HttpError(400, 'Motif du refus obligatoire (il est affiché à l\'organisateur).');
+  if (body.decision === 'approved') {
+    const owner = db.users.find(x => x.id === ev.ownerId);
+    if (owner && organizerStatusOf(owner) !== null && organizerStatusOf(owner) !== 'approved') throw new HttpError(409, 'Validez d\'abord le compte de l\'organisateur.');
+  }
+  Object.assign(ev, { approval: body.decision, approvalReason: reason || undefined, approvalDecidedAt: nowIso(), approvalDecidedBy: admin.name, changedAfterApprovalAt: undefined });
+  audit(db, admin, 'Validation événement', `${ev.code} — ${({ approved: 'validé', rejected: 'refusé', pending: 'en attente' })[body.decision]}${reason ? ` — ${reason}` : ''}`);
+  return ev;
+}
+
+// ---------------------------------------------------------------------------
+// Photo d'un événement (billetterie publique). Stockée à part (collection « media »), jamais dans l'état.
+// ---------------------------------------------------------------------------
+export const MAX_IMAGE_BYTES = 700 * 1024;
+const IMAGE_TYPES = { 'image/jpeg': [0xff, 0xd8, 0xff], 'image/png': [0x89, 0x50, 0x4e, 0x47], 'image/webp': [0x52, 0x49, 0x46, 0x46] };
+export function setEventImage(db, u, id, body) {
+  const ev = findEvent(db, id);
+  if (!canManageEvent(u, ev)) throw new HttpError(403, 'Seul l\'organisateur de l\'événement ou l\'administrateur peut changer sa photo.');
+  db.media ||= [];
+  const drop = () => { if (ev.imageId) db.media = db.media.filter(m => m.id !== ev.imageId); };
+  if (body.remove === true) { drop(); ev.imageId = undefined; audit(db, u, 'Photo retirée', ev.code); return ev; }
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(body.dataUrl || ''));
+  if (!m) throw new HttpError(400, 'Image invalide (JPEG, PNG ou WebP).');
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length > MAX_IMAGE_BYTES) throw new HttpError(413, 'Image trop lourde (700 Ko au maximum).');
+  const magic = IMAGE_TYPES[m[1]];
+  if (!magic.every((b, i) => buf[i] === b)) throw new HttpError(400, 'Le fichier n\'est pas une image valide.');
+  drop();
+  const media = { id: `img-${crypto.randomBytes(12).toString('hex')}`, mime: m[1], data: buf.toString('base64'), size: buf.length, eventId: ev.id, createdAt: nowIso() };
+  db.media.unshift(media);
+  ev.imageId = media.id;
+  if (isControlledOrganizer(u) && ev.approval === 'approved') ev.changedAfterApprovalAt = nowIso();
+  audit(db, u, 'Photo de l\'événement', ev.code);
+  return ev;
+}
+
+// ---------------------------------------------------------------------------
+// Messages du formulaire « Nous contacter » (lus par l'administrateur)
+// ---------------------------------------------------------------------------
+export const CONTACT_TOPICS = ['Acheter un billet', 'Organiser un événement', 'Partenariat', 'Paiement ou remboursement', 'Autre'];
+export function createContactMessage(db, body) {
+  const name = str(body.name, 120);
+  const email = str(body.email, 120);
+  const phone = str(body.phone, 40);
+  const message = str(body.message, 2000);
+  if (name.length < 2) throw new HttpError(400, 'Indiquez votre nom.');
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Adresse e-mail invalide.');
+  if (!email && phone.replace(/\D/g, '').length < 9) throw new HttpError(400, 'Indiquez un e-mail ou un numéro de téléphone pour qu\'on vous réponde.');
+  if (message.length < 10) throw new HttpError(400, 'Votre message est trop court.');
+  db.messages ||= [];
+  const msg = { id: newId('msg'), at: nowIso(), name, email: email || undefined, phone: phone || undefined, topic: CONTACT_TOPICS.includes(body.topic) ? body.topic : 'Autre', message, handled: false };
+  db.messages.unshift(msg);
+  if (db.messages.length > 5000) db.messages.length = 5000;
+  return { id: msg.id };
+}
+export function setMessageHandled(db, admin, id, handled) {
+  requireRole(admin, 'admin');
+  const msg = (db.messages || []).find(x => x.id === id);
+  if (!msg) throw new HttpError(404, 'Message introuvable.');
+  Object.assign(msg, { handled: !!handled, handledBy: handled ? admin.name : undefined, handledAt: handled ? nowIso() : undefined });
+  return msg;
+}
+
+/** Administrateur : nouvelle version du contrat et/ou de l'accord de partenariat (à accepter de nouveau). */
+export function updateDocuments(db, admin, body) {
+  requireRole(admin, 'admin');
+  const cur = documentsOf(db);
+  const pick = (v, old) => (v === undefined ? old : v === null || String(v).trim() === '' ? null : String(v).slice(0, 200_000));
+  const contract = pick(body.contract, cur.contract);
+  const partnership = pick(body.partnership, cur.partnership);
+  const version = `v${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}`;
+  db.documents = { version, contract, partnership, updatedAt: nowIso(), updatedBy: admin.name };
+  audit(db, admin, 'Documents organisateurs', `nouvelle version ${version} : à accepter de nouveau par les organisateurs`);
+  return documentsOf(db);
+}

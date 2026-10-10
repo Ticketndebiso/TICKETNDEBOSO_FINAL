@@ -73,6 +73,7 @@ import {
   playSuccessChime,
 } from '../utils/audioAlerts';
 import { offlineKeyOf } from '../utils/sha256';
+import type { Plan } from '../lib/api';
 import { SvgQrCode } from './SvgQrCode';
 import { TicketPassDetailModal } from './TicketPassDetailModal';
 import { TicketBatchModal } from './TicketBatchModal';
@@ -115,6 +116,8 @@ interface TicketingProjectViewProps {
     ownerId?: string;
     description?: string;
     onlineSale?: boolean;
+    /** Formule tarifaire (Concerts, Concerts Pro, Billetterie en ligne) : fixe la commission. */
+    plan?: string;
   }) => TicketingEvent | Promise<TicketingEvent>;
   onPurchaseTicketPasses: (payload: {
     eventId: string;
@@ -170,6 +173,10 @@ interface TicketingProjectViewProps {
   balances?: Record<string, number>;
   /** Commission par défaut de la plateforme (paramètres). */
   defaultCommissionPercent?: number;
+  /** Formules tarifaires (onglet Tarifs du site public). */
+  plans?: Plan[];
+  /** Organisateur : coordonnées de transfert enregistrées (les reversements y partent obligatoirement). */
+  organizerPayoutLabel?: string;
   /** Ouvre le menu du compte connecté (remplace l'ancienne fenêtre de changement de rôle). */
   onOpenAccount?: () => void;
   /** Codes promo actifs définis par l'administrateur (vérifiés aussi par le serveur). */
@@ -264,6 +271,8 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   onSetOnlineSale,
   balances,
   defaultCommissionPercent = 10,
+  plans = [],
+  organizerPayoutLabel,
   onUpdateEvent,
   promoCodes = [],
   maxDiscountPercent = 0,
@@ -410,6 +419,9 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   const [vvipPrice, setVvipPrice] = useState('');
   const [vvipCap, setVvipCap] = useState('0');
   const [evtCommissionType, setEvtCommissionType] = useState<'default' | 'custom'>('default');
+  const [evtPlan, setEvtPlan] = useState('online');
+  const planPercent = plans.find(p => p.id === evtPlan)?.percent ?? defaultCommissionPercent;
+  const isAdminUser = currentUserSession.role === 'admin';
   const [evtCustomCommission, setEvtCustomCommission] = useState('10.0');
 
   // Purchase Modal with Mobile Money processing state
@@ -533,9 +545,10 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       vipCap: Math.max(0, parseInt(vipCap, 10) || 0),
       vvipPriceUSD: parseFloat(vvipPrice.replace(',', '.')) || 0,
       vvipCap: Math.max(0, parseInt(vvipCap, 10) || 0),
-      commissionRatePercent: chosenCommission,
+      commissionRatePercent: isAdminUser ? chosenCommission : undefined,
       description: evtDescription.trim(),
       onlineSale: evtOnlineSale,
+      plan: plans.length ? evtPlan : undefined,
     });
     } catch {
       return; // message d'erreur affiché par l'application
@@ -782,7 +795,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
 
   const handleRequestPayoutSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!payoutEvent || !payoutDestination.trim()) return;
+    if (!payoutEvent || (!organizerPayoutLabel && !payoutDestination.trim())) return;
     const amount = parseFloat(payoutAmountUSD) || 0;
     if (amount <= 0) return;
 
@@ -1108,7 +1121,15 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                           <span className="rounded-md border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-800 uppercase tracking-wider">
                             {ev.category}
                           </span>
-                          {ev.status === 'completed' ? (
+                          {ev.approval === 'pending' ? (
+                            <span className="rounded-md border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
+                              En attente de validation
+                            </span>
+                          ) : ev.approval === 'rejected' ? (
+                            <span title={ev.approvalReason} className="rounded-md border border-rose-400 bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-900">
+                              Refusé{ev.approvalReason ? ` : ${ev.approvalReason}` : ''}
+                            </span>
+                          ) : ev.status === 'completed' ? (
                             <span className="rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 font-mono">
                               ⏳ Clôturé
                             </span>
@@ -2504,7 +2525,27 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 </div>
               </div>
 
-              {/* Configuration du Taux de Commission plateforme (Par défaut 10%) */}
+              {/* Formule tarifaire (onglet Tarifs) : elle fixe la commission de l'événement. */}
+              {plans.length > 0 && (
+                <fieldset className="rounded-xl border-2 border-slate-200 bg-white p-3.5 space-y-2">
+                  <legend className="px-1 text-[11px] font-bold uppercase text-slate-900">Formule tarifaire</legend>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {plans.map((p) => (
+                      <label key={p.id} className={`cursor-pointer rounded-xl border-2 p-2.5 text-xs transition-all ${evtPlan === p.id ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'}`}>
+                        <input type="radio" name="evt-plan" value={p.id} checked={evtPlan === p.id} onChange={() => setEvtPlan(p.id)} className="sr-only" />
+                        <span className="block font-extrabold">{p.name}</span>
+                        <span className="block font-mono text-base font-black">{p.percent.toLocaleString('fr-FR')} %</span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-slate-500">{plans.find(p => p.id === evtPlan)?.description}</p>
+                  {!isAdminUser && <p className="text-[11px] font-semibold text-amber-800">Votre événement sera vérifié et validé par l'administrateur avant sa mise en vente.</p>}
+                  <p className="text-[11px] text-slate-500">Après la création, ajoutez la photo de l'événement avec le bouton « Modifier ».</p>
+                </fieldset>
+              )}
+
+              {/* Configuration du Taux de Commission plateforme : administrateur seulement (taux négocié). */}
+              {isAdminUser && (
               <div className="rounded-xl border-2 border-rose-200 bg-rose-50/60 p-3.5 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-slate-900 uppercase text-[11px] flex items-center gap-1.5">
@@ -2512,7 +2553,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                     <span>Commission de la plateforme</span>
                   </span>
                   <span className="text-[10px] font-mono font-bold text-rose-800 bg-rose-100 border border-rose-300 px-2 py-0.5 rounded-md">
-                    Par défaut : 10,0%
+                    Formule : {planPercent.toLocaleString('fr-FR')} %
                   </span>
                 </div>
 
@@ -2530,9 +2571,9 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                           : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                       }`}
                     >
-                      <div className="font-extrabold text-xs">Standard Défaut ({defaultCommissionPercent}%)</div>
+                      <div className="font-extrabold text-xs">Taux de la formule ({planPercent}%)</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        Taux officiel par défaut de la plateforme
+                        Commission prévue par la formule choisie
                       </div>
                     </button>
 
@@ -2595,14 +2636,15 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                   {/* Real-time split preview */}
                   <div className="flex items-center justify-between rounded-lg bg-white/80 p-2 text-[11px] font-mono border border-rose-200/80">
                     <span className="text-rose-900 font-bold">
-                      Part plateforme : {evtCommissionType === 'default' ? defaultCommissionPercent : evtCustomCommission}%
+                      Part plateforme : {evtCommissionType === 'default' ? planPercent : evtCustomCommission}%
                     </span>
                     <span className="text-emerald-800 font-bold">
-                      Part Promoteur : {(100 - (evtCommissionType === 'default' ? defaultCommissionPercent : (parseFloat(evtCustomCommission) || defaultCommissionPercent))).toFixed(1)}%
+                      Part Promoteur : {(100 - (evtCommissionType === 'default' ? planPercent : (parseFloat(evtCustomCommission) || planPercent))).toFixed(1)}%
                     </span>
                   </div>
                 </div>
               </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2 border-t border-sky-100">
                 <button
@@ -2945,6 +2987,12 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 />
               </div>
 
+              {organizerPayoutLabel ? (
+                <p className="rounded-xl border-2 border-sky-200 bg-sky-50 p-3 text-slate-800">
+                  Versement sur vos coordonnées de transfert enregistrées : <strong className="font-mono">{organizerPayoutLabel}</strong>.
+                  Pour les changer : tableau de bord → Coordonnées de transfert (nouvelle vérification par l'administrateur).
+                </p>
+              ) : (<>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Opérateur de versement</label>
                 <select
@@ -2969,6 +3017,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                   className="w-full rounded-xl border-2 border-sky-200 bg-white px-3 py-2 font-mono font-semibold text-slate-900"
                 />
               </div>
+              </>)}
 
               <div className="flex justify-end gap-2 pt-2 border-t border-sky-100">
                 <button
