@@ -10,7 +10,8 @@
 //   SETUP_CODE          code demandé à la création du compte administrateur (sinon : code aléatoire affiché au démarrage)
 //   NODE_ENV=production ou option --production : sert l'application compilée (dist/) ; sinon mode développement (Vite)
 //   COOKIE_SECURE=true  si le site est servi en HTTPS
-//   TRUST_PROXY=true    si un reverse proxy (Caddy, Synology, Nginx) est devant le serveur
+//   TRUST_PROXY=true    si un reverse proxy (Caddy, Synology, Nginx, Apache) est devant le serveur
+//   HOST=127.0.0.1      écoute seulement sur la machine (proxy sur la même machine : XAMPP, systemd)
 //   PAYMENT_PROVIDER    simulation (défaut) | flexpay | off — voir server/payments.mjs et docs/PRODUCTION.md
 //   PUBLIC_URL          adresse publique https du site (obligatoire avec FlexPay)
 //   BACKUP_DIR          dossier des sauvegardes (défaut DATA_DIR/sauvegardes) — fréquence et durée : Administration → Sauvegardes
@@ -41,6 +42,10 @@ const env = process.env;
 const PROD = env.NODE_ENV === 'production' || process.argv.includes('--production');
 const STRICT = env.APP_ENV === 'production';
 const PORT = Number(env.PORT) || 3000;
+// Adresse d'écoute : 0.0.0.0 (défaut, Docker et réseau local) ou 127.0.0.1 quand un proxy sur la même machine
+// (Apache de XAMPP, Nginx, service systemd) publie le site : personne ne peut alors joindre le port 3000 en
+// direct, ni se faire passer pour le proxy (en-tête X-Forwarded-For).
+const HOST = /^[0-9a-fA-F.:]+$/.test(env.HOST || '') ? env.HOST : '0.0.0.0';
 const DATA_DIR = path.resolve(env.DATA_DIR || './data');
 
 // MySQL décrit en plusieurs variables (Synology Container Manager : un seul fichier de configuration partagé
@@ -221,8 +226,8 @@ server.headersTimeout = 20_000;
 server.requestTimeout = 120_000;
 server.keepAliveTimeout = 10_000;
 server.maxHeadersCount = 100;
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Ticket Nde Biso prêt sur http://0.0.0.0:${PORT} (données : ${store.file === 'MySQL' ? 'MySQL' : store.file})${STRICT ? ' — mode EXPLOITATION' : ''}`);
+server.listen(PORT, HOST, () => {
+  console.log(`Ticket Nde Biso prêt sur http://${HOST}:${PORT} (données : ${store.file === 'MySQL' ? 'MySQL' : store.file})${STRICT ? ' — mode EXPLOITATION' : ''}`);
   if (payment.name === 'simulation') console.warn('⚠ Vente en ligne en MODE TEST (paiements simulés, aucun argent encaissé). En production : PAYMENT_PROVIDER=flexpay ou off.');
   else console.log(`Vente en ligne : ${payment.label}${payment.configProblem ? ` — À CORRIGER : ${payment.configProblem}` : ''}`);
   if (backups) console.log(`Sauvegardes : ${backups.dir}`);

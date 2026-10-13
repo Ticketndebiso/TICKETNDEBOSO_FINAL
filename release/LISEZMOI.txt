@@ -23,6 +23,7 @@ Exécuter et tester en local, pas à pas : docs\EXECUTION-LOCALE.md
 Essais et réseau local : docs\DEPLOIEMENT.md
 Déployer vous-même avec votre propre base MySQL (pas à pas) : docs\DEPLOYER-SOI-MEME.md
 Déployer sur un NAS Synology DS923+ (DSM 7.4) : docs\DEPLOIEMENT-SYNOLOGY.md
+Avec XAMPP sous Windows (MariaDB de XAMPP, test local puis en ligne) : demarrer-xampp.bat et docs\DEPLOIEMENT-XAMPP.md
 Mise en production réelle (hébergement, MySQL, HTTPS, clés FlexPay, sécurité) : docs\PRODUCTION.md
 Plan de test : docs\PHASE_TEST.md
 Garder le projet sur votre ordinateur, sans GitHub : docs\COPIE-LOCALE-ET-GITHUB.md

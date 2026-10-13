@@ -65,6 +65,15 @@ export async function createMysqlStoreFromPool(pool, { seed = null, log = consol
   // Le serveur garde la base en mémoire : deux serveurs sur la même base s'écraseraient mutuellement.
   // Verrou MySQL exclusif (GET_LOCK), tenu par une connexion dédiée pendant toute la vie du serveur.
   const lock = await acquireServerLock(pool, log, onLockLost);
+  // Taille maximale d'une requête (max_allowed_packet) : 1 Mo par défaut dans XAMPP (MariaDB), 64 Mo dans
+  // MySQL 8. Les lots d'écriture sont découpés pour rester dessous ; en dessous de 16 Mo, un avertissement.
+  let maxPacket = 64 * 1024 * 1024;
+  try { const [[r]] = await pool.query('SELECT @@max_allowed_packet AS m'); if (Number(r?.m) > 0) maxPacket = Number(r.m); } catch { /* pool de test */ }
+  const budget = Math.max(64 * 1024, Math.floor(maxPacket * 0.8) - 4096); // un lot
+  const rowLimit = Math.max(64 * 1024, maxPacket - 16 * 1024);              // une seule ligne
+  if (maxPacket < 16 * 1024 * 1024) {
+    log.warn?.(`⚠ MySQL/MariaDB : max_allowed_packet = ${Math.round(maxPacket / 1024)} Ko. Les écritures sont découpées, mais une restauration ou de grosses photos peuvent échouer : réglez max_allowed_packet=64M (XAMPP : fichier mysql\\bin\\my.ini, section [mysqld]) puis redémarrez MySQL.`);
+  }
   await pool.query(META_DDL);
   for (const name of Object.keys(COLLECTIONS)) await pool.query(ddl(name));
 
@@ -102,9 +111,20 @@ export async function createMysqlStoreFromPool(pool, { seed = null, log = consol
       const gone = Object.keys(delta.meta).filter(k => !COLLECTIONS[k] && delta.meta[k] === undefined);
       if (gone.length) await conn.query('DELETE FROM `tnb_meta` WHERE `k` IN (?)', [gone]);
       const insert = async (name, rows, keepOrd) => {
-        for (let i = 0; i < rows.length; i += 500) {
-          await conn.query(`INSERT INTO \`${table(name)}\` (\`id\`, \`ord\`, \`data\`) VALUES ? ON DUPLICATE KEY UPDATE ${keepOrd ? '' : '`ord` = VALUES(`ord`), '}\`data\` = VALUES(\`data\`)`, [rows.slice(i, i + 500)]);
+        const sql = `INSERT INTO \`${table(name)}\` (\`id\`, \`ord\`, \`data\`) VALUES ? ON DUPLICATE KEY UPDATE ${keepOrd ? '' : '`ord` = VALUES(`ord`), '}\`data\` = VALUES(\`data\`)`;
+        // Lots de 500 lignes au plus, et sous max_allowed_packet (XAMPP : 1 Mo par défaut).
+        let batch = [];
+        let bytes = 0;
+        for (const row of rows) {
+          // Taille réelle une fois échappée par mysql2 (guillemets, barres obliques, retours à la ligne).
+          const size = Buffer.byteLength(row[2]) + (row[2].match(/["'\\\n\r\0\x1a]/g)?.length || 0) + row[0].length + 64;
+          if (size > rowLimit) {
+            throw new Error(`Enregistrement trop volumineux pour MySQL (${Math.round(size / 1024)} Ko, max_allowed_packet = ${Math.round(maxPacket / 1024)} Ko) : réglez max_allowed_packet=64M puis redémarrez MySQL.`);
+          }
+          if (batch.length && (batch.length >= 500 || bytes + size > budget)) { await conn.query(sql, [batch]); batch = []; bytes = 0; }
+          batch.push(row); bytes += size;
         }
+        if (batch.length) await conn.query(sql, [batch]);
       };
       // Collections réécrites en entier (liste remplacée : sessions filtrées, restauration…).
       for (const [name, recs] of Object.entries(delta.rebuild)) {

@@ -1,6 +1,6 @@
-# Sécurité des données et vie privée — Ticket Nde Biso v2.4.0
+# Sécurité des données et vie privée — Ticket Nde Biso v2.4.4
 
-Ce document présente les audits de la plateforme (octobre 2026) : comment les données des utilisateurs sont protégées, ce qui a été corrigé dans les versions 2.2.0, 2.2.2, 2.3.1 et 2.3.4 (volatilité des données et tests d'attaque), qui voit quoi, et ce qui reste à faire de votre côté avant la mise en service.
+Ce document présente les audits de la plateforme (octobre 2026) : comment les données des utilisateurs sont protégées, ce qui a été corrigé dans les versions 2.2.0, 2.2.2, 2.3.1, 2.3.4 (volatilité des données et tests d'attaque) et 2.4.4 (audit final avant XAMPP), qui voit quoi, et ce qui reste à faire de votre côté avant la mise en service.
 
 ---
 
@@ -197,6 +197,33 @@ Tout le serveur (authentification, sessions, API, contrôle des droits, données
 | En-têtes et fichiers statiques | `object-src 'none'`, `Cross-Origin-Resource-Policy: same-origin`, fichiers cachés jamais servis |
 
 ---
+
+### Audit final 2.4.4 (13 octobre 2026) : vulnérabilités, volatilité, XAMPP
+
+Toutes les suites automatiques passent avec le contrôle du suivi des modifications activé (`TNB_VERIFY_TRACKING=1`) : 669 vérifications sur le stockage fichier et en mémoire, plus la suite MySQL 8.4 et, nouveau, **MariaDB 10.4 et 11.4** (la base de XAMPP) avec `max_allowed_packet` réduit à 1 Mo comme dans XAMPP.
+
+| Suite | Vérifications | Ce qu'elle couvre |
+| --- | --- | --- |
+| API, contrat Android | 83 + 23 | parcours complets sur un serveur de production neuf |
+| Volatilité | 26 | coupures brutales, fichiers endommagés, stockage en panne, opérations interrompues |
+| Attaques (régression) | 32 | accès croisés, courses, fraude au reversement, inondation, fichiers piégés |
+| Durcissement, audit final, sécurité | 46 + 22 + 19 | sessions, 2FA, en-têtes, énumération, limites |
+| Vie privée, sauvegardes, archives | 66 + 81 + 39 | chiffrement, effacement, conservation, restauration |
+| Vente en ligne, organisateurs, vérification, visiteurs | 72 + 78 + 43 + 39 | paiements, contrat privé, codes SMS/e-mail, compteur |
+| MySQL 8.4, MariaDB 10.4 et 11.4 | CI | persistance, redémarrage, import, coupure `kill -9`, verrou d'un seul serveur |
+
+Points relevés et corrigés dans la 2.4.4 :
+
+| Point | Risque | Correction |
+| --- | --- | --- |
+| XAMPP limite chaque requête MySQL à 1 Mo (`max_allowed_packet`) | une restauration ou un lot d'écritures (photos, gros import) refusé : écritures bloquées en 503 | lots découpés selon la limite réelle lue au démarrage ; avertissement au démarrage et dans `preparer.mjs` si elle est sous 16 Mo |
+| Le serveur écoutait toujours sur toutes les interfaces | derrière un proxy sur la même machine (XAMPP, systemd), le port 3000 restait joignable sur le réseau local, où l'en-tête X-Forwarded-For pouvait être falsifié pour contourner les limites par adresse | réglage `HOST=127.0.0.1` (fichiers XAMPP en ligne et sans Docker) |
+| Pas de contrôle des dépendances | faille connue d'une bibliothèque non signalée | `npm audit` des dépendances de production à chaque compilation (CI) |
+| XAMPP : root sans mot de passe, phpMyAdmin et MariaDB ouverts | prise de contrôle de la base | utilisateur `tnb` limité à sa base (sans DROP), liste de sécurité obligatoire dans le guide XAMPP (mot de passe root, `bind-address=127.0.0.1`, phpMyAdmin local, pare-feu) |
+
+Compteur de visiteurs (2.4.2) relu : corps limité à 1 Ko, valeurs tronquées, aucune donnée personnelle enregistrée, adresses tenues en mémoire un jour au plus, chiffres détaillés réservés à l'administrateur.
+
+Risque résiduel : XAMPP n'est pas un serveur durci pour Internet. Il convient au test et à un pilote ; pour un public large, préférez le NAS Synology ou un VPS (guides fournis).
 
 ## 4. Vie privée : nouveaux droits des utilisateurs
 

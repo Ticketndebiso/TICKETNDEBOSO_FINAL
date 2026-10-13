@@ -43,6 +43,7 @@ jobs:
           node server/tests/attaques.test.mjs
           node server/tests/archives.test.mjs
           node server/tests/verification.test.mjs
+          node server/tests/visites.test.mjs
       - name: Paquet « serveur prêt à lancer »
         run: |
           NAME="TicketNdeBiso-serveur-${TAG}"
@@ -51,7 +52,7 @@ jobs:
           rm -rf "pkg/$NAME/server/tests"
           # Pilote MySQL inclus (utilisé seulement si MYSQL_URL est défini)
           (cd "pkg/$NAME/server" && npm init -y >/dev/null && npm install --no-audit --no-fund mysql2@^3.11.0 && rm -f package.json package-lock.json)
-          cp release/demarrer-windows.bat release/demarrer.sh release/LISEZMOI.txt "pkg/$NAME/"
+          cp release/demarrer-windows.bat release/demarrer-xampp.bat release/demarrer.sh release/LISEZMOI.txt "pkg/$NAME/"
           (cd pkg && zip -qr "$NAME.zip" "$NAME")
           ls -la pkg
       - uses: actions/upload-artifact@v4
