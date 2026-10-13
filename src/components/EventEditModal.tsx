@@ -47,7 +47,7 @@ export const EventEditModal: React.FC<{ event: TicketingEvent; onClose: () => vo
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <form
         role="dialog" aria-modal="true" aria-label="Modifier l'événement"
-        className="w-full max-w-lg space-y-3 rounded-2xl border-2 border-sky-300 bg-white p-5 shadow-2xl text-xs"
+        className="max-h-[calc(100dvh-2rem)] w-full max-w-lg space-y-3 overflow-y-auto rounded-2xl border-2 border-sky-300 bg-white p-5 shadow-2xl text-xs"
         onSubmit={async e => {
           e.preventDefault();
           setBusy(true);

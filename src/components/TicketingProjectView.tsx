@@ -2358,15 +2358,16 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
 
       {/* MODAL 3: CREATE EVENT */}
       {isCreateEventOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="relative my-8 w-full max-w-lg rounded-2xl border-2 border-sky-300 bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-sky-100 pb-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) setIsCreateEventOpen(false); }}>
+          {/* Cadre : en-tête et boutons toujours visibles, contenu défilant entre les deux (tient dans tout écran). */}
+          <div role="dialog" aria-modal="true" aria-labelledby="evt-create-title" className="relative flex max-h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border-2 border-sky-300 bg-white shadow-2xl sm:max-h-[calc(100dvh-2rem)]">
+            <div className="flex shrink-0 items-center justify-between border-b-2 border-sky-100 bg-white px-4 py-3 sm:px-6 sm:py-4">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-300 bg-rose-100 text-rose-800">
                   <Calendar className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">
+                  <h3 id="evt-create-title" className="text-base font-bold text-slate-900">
                     Créer un Nouvel Événement
                   </h3>
                   <p className="text-xs text-slate-500">
@@ -2383,7 +2384,11 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleCreateEventSubmit} className="mt-5 space-y-4 text-xs">
+            <form onSubmit={handleCreateEventSubmit} className="flex min-h-0 flex-1 flex-col text-xs">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-slate-50/60 px-4 py-4 sm:px-6 sm:py-5">
+              <div className="grid gap-4 lg:grid-cols-2">
+              <fieldset className="min-w-0 space-y-3 rounded-xl border-2 border-sky-200 bg-white p-4">
+                <legend className="px-1 text-[11px] font-bold uppercase text-slate-900">1. L&apos;événement</legend>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Titre de l&apos;événement</label>
                 <input
@@ -2471,6 +2476,10 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 </div>
               </div>
 
+              </fieldset>
+
+              <fieldset className="min-w-0 space-y-3 rounded-xl border-2 border-sky-200 bg-white p-4">
+                <legend className="px-1 text-[11px] font-bold uppercase text-slate-900">2. Présentation et photo</legend>
               <div>
                 <label htmlFor="evt-description" className="block font-bold text-slate-700 mb-1">Présentation pour la billetterie en ligne (facultatif)</label>
                 <textarea
@@ -2508,13 +2517,15 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                   Mettre en vente en ligne (les clients peuvent acheter et payer sur le site)
                 </label>
               </div>
+              </fieldset>
+              </div>
 
               {/* Tiers Config */}
               <div className="rounded-xl border-2 border-sky-200 bg-sky-50/60 p-3.5 space-y-3">
                 <span className="font-bold text-slate-900 uppercase text-[11px] block">
-                  Configuration des Tarifs & Jauges
+                  3. Tarifs et jauges (places par catégorie)
                 </span>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Standard ($ / Jauge)</label>
                     <div className="flex gap-1">
@@ -2574,7 +2585,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
               {/* Formule tarifaire (onglet Tarifs) : elle fixe la commission de l'événement. */}
               {plans.length > 0 && isAdminUser && (
                 <fieldset className="rounded-xl border-2 border-slate-200 bg-white p-3.5 space-y-2">
-                  <legend className="px-1 text-[11px] font-bold uppercase text-slate-900">Formule tarifaire</legend>
+                  <legend className="px-1 text-[11px] font-bold uppercase text-slate-900">4. Formule tarifaire</legend>
                   <div className="grid gap-2 sm:grid-cols-3">
                     {plans.map((p) => (
                       <label key={p.id} className={`cursor-pointer rounded-xl border-2 p-2.5 text-xs transition-all ${evtPlan === p.id ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'}`}>
@@ -2709,7 +2720,8 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
               </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-sky-100">
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t-2 border-sky-100 bg-white px-4 py-3 sm:px-6">
                 <button
                   type="button"
                   onClick={() => setIsCreateEventOpen(false)}
