@@ -31,6 +31,12 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.4.7 — formulaire de création d'événement encadré
+
+- Fenêtre « Créer un événement » redimensionnée : en-tête et boutons (Annuler, Publier) toujours visibles, contenu qui défile dans un cadre, tient sur un portable comme sur un téléphone.
+- Sections encadrées et numérotées : 1. L'événement, 2. Présentation et photo (côte à côte sur ordinateur), 3. Tarifs et jauges, 4. Formule. Clic à côté de la fenêtre : fermeture.
+- Fenêtre « Modifier » : défile aussi si l'écran est petit.
+
 ## Nouveautés 2.4.6 (version finale) — sans bandeau « MODE TEST »
 
 - Le bandeau jaune « MODE TEST » n'apparaît plus en haut du site. Tant que le paiement réel n'est pas activé, l'acheteur est toujours averti au moment de payer (« MODE TEST : aucun argent réel n'est débité ») et ses billets portent la mention « TEST », refusés au portique une fois FlexPay activé.
