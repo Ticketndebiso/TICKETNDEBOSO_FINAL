@@ -18,6 +18,8 @@
 //                       signature des billets, les secrets 2FA et les sauvegardes. À GARDER EN LIEU SÛR, à part :
 //                       sans elle, les sauvegardes chiffrées sont irrécupérables. Obligatoire avec APP_ENV=production.
 //   REQUIRE_2FA=true    double authentification obligatoire pour les administrateurs et organisateurs
+//   VERIFICATION        on | console | off — vérification des comptes inscrits en ligne (voir server/notify.mjs :
+//                       SMS_PROVIDER, AT_*, SMS_WEBHOOK_*, SMTP_*, MAIL_FROM). Défaut : on en exploitation, console sinon.
 //   BACKUP_MIRROR_DIR   second dossier (autre disque, partage réseau) où chaque sauvegarde est aussi copiée
 //
 // Commandes de secours (sur le serveur, avec la même configuration). Stockage fichier : SERVEUR ARRÊTÉ (le serveur
@@ -30,6 +32,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { createApp, randomSetupCode } from './app.mjs';
 import { createPaymentProvider } from './payments.mjs';
+import { createNotifier } from './notify.mjs';
 import { createFileStore, loadFileDb, DataFileError } from './store.mjs';
 import { createBackupManager } from './backups.mjs';
 import { hasDataKey, hashPassword, openSecret, sealDatabaseSecrets, temporaryPassword } from './auth.mjs';
@@ -62,6 +65,8 @@ if (STRICT) {
   // requêtes semblent venir du proxy et les limites par adresse IP (anti-force brute) ne servent plus à rien.
   if (env.TRUST_PROXY !== 'true') problems.push('TRUST_PROXY=true est obligatoire (le site est servi en HTTPS derrière un proxy : Caddy, Synology, Nginx).');
   if (!env.TNB_DATA_KEY || env.TNB_DATA_KEY.trim().length < 32 || /CHANGEZ|REMPLAC/i.test(env.TNB_DATA_KEY)) problems.push('TNB_DATA_KEY : clé de chiffrement d\'au moins 32 caractères obligatoire (générez-la avec : openssl rand -hex 32, et gardez-en une copie à part).');
+  // Vérification des comptes inscrits en ligne : SMS et e-mail configurés (ou VERIFICATION=off, explicitement).
+  problems.push(...createNotifier(env, { strict: true }).problems);
   if (problems.length) {
     console.error('Démarrage refusé (APP_ENV=production) :\n - ' + problems.join('\n - '));
     process.exit(1);
@@ -184,6 +189,7 @@ if (!PROD) {
 }
 
 const payment = createPaymentProvider(env);
+const notifier = createNotifier(env, { strict: STRICT });
 // ----- Sauvegardes automatiques (planifiées) et manuelles -----
 let backups = null;
 try {
@@ -201,6 +207,7 @@ const handler = createApp({
   payment,
   backups,
   require2fa: env.REQUIRE_2FA === 'true',
+  notifier,
   setupCode,
   distDir: PROD ? path.resolve(env.DIST_DIR || 'dist') : null,
   secureCookies: env.COOKIE_SECURE === 'true',
@@ -219,6 +226,9 @@ server.listen(PORT, '0.0.0.0', () => {
   if (payment.name === 'simulation') console.warn('⚠ Vente en ligne en MODE TEST (paiements simulés, aucun argent encaissé). En production : PAYMENT_PROVIDER=flexpay ou off.');
   else console.log(`Vente en ligne : ${payment.label}${payment.configProblem ? ` — À CORRIGER : ${payment.configProblem}` : ''}`);
   if (backups) console.log(`Sauvegardes : ${backups.dir}`);
+  console.log(`Vérification des comptes (téléphone, e-mail des organisateurs) : ${notifier.describe}`);
+  if (notifier.mode === 'off') console.warn('⚠ Vérification des comptes DÉSACTIVÉE (VERIFICATION=off) : numéros et e-mails non vérifiés.');
+  for (const pb of notifier.problems) console.warn(`⚠ Vérification des comptes : ${pb}`);
   if (store.read().users.length === 0) {
     console.log(env.SETUP_CODE ? 'Premier démarrage : créez le compte administrateur avec votre SETUP_CODE.' : `Premier démarrage : code d'installation = ${setupCode}`);
   }

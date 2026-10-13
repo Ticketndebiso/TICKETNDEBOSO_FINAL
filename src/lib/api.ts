@@ -41,6 +41,13 @@ export interface ServerUser {
   /** Écran d'accueil obligatoire de l'organisateur. */
   onboarding?: { documentsAccepted: boolean; payoutInfo: boolean; done: boolean; version: string } | null;
   mustOnboard?: boolean;
+  /** Vérifications restantes (compte inscrit en ligne) : téléphone, et e-mail pour les organisateurs. */
+  mustVerify?: Array<'phone' | 'email'>;
+  /** Destinations masquées des codes (« +243 81•••••78 »). */
+  verifyTo?: Partial<Record<'phone' | 'email', string>>;
+  phoneVerifiedAt?: string;
+  emailVerifiedAt?: string;
+  verifyRequired?: Array<'phone' | 'email'>;
 }
 
 export interface PayoutInfo {
@@ -202,7 +209,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
   if (!res.ok) {
     if (res.status === 401 && !url.startsWith('/api/auth/')) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
     // 2FA à activer, ou écran d'accueil de l'organisateur à compléter : on recharge le compte (écran dédié).
-    if (res.status === 403 && (json?.need2faSetup || json?.needOnboarding)) window.dispatchEvent(new Event(NEED_2FA_EVENT));
+    if (res.status === 403 && (json?.need2faSetup || json?.needOnboarding || json?.needVerification)) window.dispatchEvent(new Event(NEED_2FA_EVENT));
     // Confirmation d'identité demandée : on l'affiche, puis on refait la même requête une fois.
     if (res.status === 403 && json?.needConfirm && !retried && confirmIdentity && await confirmIdentity()) {
       return api<T>(method, url, body, true);

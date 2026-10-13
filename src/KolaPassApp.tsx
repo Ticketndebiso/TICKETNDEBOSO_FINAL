@@ -4,6 +4,7 @@ import type { CurrencyCode, EventTicketPass, OfflineScanItem, StoreSettings, Tic
 import { api, ApiError, NEED_2FA_EVENT, op, payoutLabel, SESSION_EXPIRED_EVENT, setConfirmIdentityHandler, withQrPayload, type ServerState, type ServerUser } from './lib/api';
 import { ConfirmIdentityModal } from './components/ConfirmIdentityModal';
 import { OrganizerAccountPanel, OrganizerOnboarding } from './components/OrganizerSpace';
+import { VerifyAccount } from './components/VerifyAccount';
 import { AdminControl, pendingCounts } from './components/AdminControl';
 import { LoginScreen } from './components/LoginScreen';
 import { AdminPanel } from './components/AdminPanel';
@@ -73,7 +74,7 @@ export const KolaPassApp: React.FC = () => {
     return () => { window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired); window.removeEventListener(NEED_2FA_EVENT, onNeed2fa); };
   }, []);
 
-  const ready = !!user && !user.mustChangePassword && !user.mustSetup2fa && !user.mustOnboard && user.role !== 'client';
+  const ready = !!user && !user.mustChangePassword && !user.mustVerify?.length && !user.mustSetup2fa && !user.mustOnboard && user.role !== 'client';
 
   // Confirmation d'identité demandée par le serveur avant une action sensible : fenêtre, puis la requête repart.
   const [confirming, setConfirming] = useState(false);
@@ -159,6 +160,10 @@ export const KolaPassApp: React.FC = () => {
   const staffLogin = !user && window.location.pathname.startsWith('/pro');
   if (!initialized || user?.mustChangePassword || staffLogin) {
     return <LoginScreen pendingUser={user?.mustChangePassword ? user : null} notice={notice} onAuthenticated={u => { setNotice(null); setInitialized(true); setUser(u); }} />;
+  }
+  // Compte inscrit en ligne (organisateur) : téléphone et e-mail à vérifier avant tout le reste.
+  if (user && user.role !== 'client' && user.mustVerify?.length) {
+    return <div className="min-h-screen flex items-center justify-center bg-sky-50 p-4"><VerifyAccount user={user} onUserChange={u => setUser(u)} onLogout={logout} /></div>;
   }
   // Double authentification rendue obligatoire par l'administrateur : à activer avant d'accéder à l'espace.
   if (user?.mustSetup2fa) {

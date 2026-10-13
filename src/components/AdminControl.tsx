@@ -106,6 +106,22 @@ const OrganizersSection: React.FC<SectionProps> = ({ state, busy, run }) => {
                 <p className="text-sm font-black text-slate-950">{u.organizationName || u.name} <span className={`ml-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${st[1]}`}>{st[0]}</span>{!u.active && <span className="ml-1 rounded-md border border-slate-300 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">Désactivé</span>}</p>
                 <p className="text-slate-600">{u.name} · {u.login} · {u.phone} · {evCount} événement(s) · {u.selfRegistered ? `inscrit en ligne le ${fmt(u.createdAt)}` : 'créé par l\'administration'}</p>
                 {u.organizerReason && <p className="text-rose-800">Motif : {u.organizerReason}</p>}
+                {u.verifyRequired?.length ? (
+                  <p className="mt-1 flex flex-wrap items-center gap-1.5">
+                    {(['phone', 'email'] as const).filter(c => u.verifyRequired?.includes(c)).map(c => {
+                      const done = c === 'phone' ? u.phoneVerifiedAt : u.emailVerifiedAt;
+                      const label = c === 'phone' ? 'Téléphone' : 'E-mail';
+                      return done
+                        ? <span key={c} className="rounded-md border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900">{label} vérifié</span>
+                        : (
+                          <span key={c} className="flex items-center gap-1">
+                            <span className="rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">{label} non vérifié</span>
+                            <button type="button" disabled={!!busy} title="Après avoir contrôlé vous-même ce numéro ou cette adresse (appel, échange)" onClick={() => run(`${u.id}-v-${c}`, () => api('POST', `/api/users/${u.id}/verify`, { channel: c }), `${label} marqué comme vérifié.`)} className={`${btn} border-slate-300 text-slate-700`}>Marquer vérifié</button>
+                          </span>
+                        );
+                    })}
+                  </p>
+                ) : null}
                 <p className="mt-1 text-slate-700">Type d'événements demandé : <strong>{u.requestedPlan ? plans.find(p => p.id === u.requestedPlan)?.name || u.requestedPlan : 'non précisé'}</strong>
                   {' · '}Formule attribuée : <strong className="text-rose-800">{u.plan ? planLabel(u.plan) : 'aucune (à choisir)'}</strong></p>
               </div>

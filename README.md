@@ -31,6 +31,16 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.4.0 — vérification des comptes
+
+- **Clients** : numéro de téléphone vérifié par **SMS** (code à 6 chiffres) avant tout achat.
+- **Organisateurs** : téléphone (SMS) **et** adresse e-mail vérifiés avant le contrat, les événements et les reversements.
+- Codes valables 10 min, 5 essais, 1 renvoi par minute, 5 par heure ; codes jamais stockés en clair. Un compte jamais vérifié ne bloque pas le vrai titulaire du numéro (remplacé après 30 min).
+- **Envoi** : SMS par Africa's Talking ou par votre agrégateur (adresse web) ; e-mails par votre messagerie SMTP (client intégré, STARTTLS). En local : codes affichés dans la fenêtre du serveur.
+- **Administration** : état de vérification de chaque organisateur, « Marquer vérifié » après contrôle.
+- **Exploitation** : SMS et e-mail à configurer (`.env`) ; démarrage refusé sinon (`VERIFICATION=off` pour désactiver explicitement).
+- Tests : `verification.test.mjs` (43 vérifications).
+
 ## Nouveautés 2.3.7 — Synology : commandes de secours, guide à jour
 
 - Commandes de secours `--reset-2fa` et `--reset-password` utilisables avec MySQL, conteneur en marche : demande enregistrée, appliquée au redémarrage.

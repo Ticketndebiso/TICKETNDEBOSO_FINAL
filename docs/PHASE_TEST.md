@@ -131,6 +131,13 @@ Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-and
 - [ ] **Archives** (v2.3.5) : un événement de plus de 30 jours, dont le solde n'est pas reversé, apparaît dans « Pas encore archivables » avec le motif. Une fois le solde reversé : « Archiver… » → ses billets disparaissent de la base, le résumé reste, et le fichier apparaît dans `sauvegardes/archives/`. « Restaurer » → les billets reviennent, avec des noms anonymisés.
 - [ ] MySQL : lancez un **second serveur** sur la même base → il refuse de démarrer (« Un autre serveur Ticket Nde Biso utilise déjà la base »).
 
+### G ter. Vérification des comptes (v2.4.0)
+- [ ] Inscription client : SMS reçu, code saisi → achat possible ; sans le code, l'achat est refusé.
+- [ ] Code faux 5 fois → « demandez un nouveau code » ; « Renvoyer le code » grisé pendant 60 s.
+- [ ] Inscription organisateur : SMS **et** e-mail reçus ; contrat inaccessible tant que les deux codes ne sont pas saisis.
+- [ ] Administration → Contrôle → Organisateurs : « Téléphone vérifié », « E-mail vérifié » ; « Marquer vérifié » demande la confirmation d'identité.
+- [ ] Coupez l'accès au fournisseur SMS : l'inscription réussit, « Renvoyer le code » affiche une erreur claire, puis fonctionne au retour.
+
 ### H. Sécurité et données personnelles
 - [ ] Administrateur resté connecté plus de 5 minutes : « Réinitialiser » un compte, changer un rôle, télécharger ou restaurer une sauvegarde → **fenêtre de confirmation** (mot de passe + code 2FA). 5 erreurs → déconnexion.
 - [ ] Agent : ni montant, ni téléphone, ni code complet de billet, nulle part.

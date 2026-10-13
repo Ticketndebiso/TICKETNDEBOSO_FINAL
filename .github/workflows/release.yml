@@ -42,6 +42,7 @@ jobs:
           node server/tests/volatilite.test.mjs
           node server/tests/attaques.test.mjs
           node server/tests/archives.test.mjs
+          node server/tests/verification.test.mjs
       - name: Paquet « serveur prêt à lancer »
         run: |
           NAME="TicketNdeBiso-serveur-${TAG}"

@@ -28,6 +28,20 @@ services:
       FLEXPAY_API_URL: ${FLEXPAY_API_URL:-}
       FLEXPAY_CHECK_URL: ${FLEXPAY_CHECK_URL:-}
       FLEXPAY_CARD_URL: ${FLEXPAY_CARD_URL:-}
+      VERIFICATION: ${VERIFICATION:-console}
+      SMS_PROVIDER: ${SMS_PROVIDER:-}
+      AT_USERNAME: ${AT_USERNAME:-}
+      AT_API_KEY: ${AT_API_KEY:-}
+      AT_SENDER_ID: ${AT_SENDER_ID:-}
+      AT_ENV: ${AT_ENV:-}
+      SMS_WEBHOOK_URL: ${SMS_WEBHOOK_URL:-}
+      SMS_WEBHOOK_TOKEN: ${SMS_WEBHOOK_TOKEN:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-starttls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
     volumes:
       - ./data:/data
     expose:
