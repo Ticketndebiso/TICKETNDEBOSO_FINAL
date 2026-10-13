@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.4.6 (version finale) — sans bandeau « MODE TEST »
+
+- Le bandeau jaune « MODE TEST » n'apparaît plus en haut du site. Tant que le paiement réel n'est pas activé, l'acheteur est toujours averti au moment de payer (« MODE TEST : aucun argent réel n'est débité ») et ses billets portent la mention « TEST », refusés au portique une fois FlexPay activé.
+
 ## Nouveautés 2.4.5 — photo jointe à la création d'un événement
 
 - Formulaire « Créer un événement » (organisateur et administrateur) : **photo facultative** jointe directement, avec aperçu ; compressée dans le navigateur, vérifiée par le serveur (JPEG, PNG, WebP, 700 Ko, métadonnées retirées). Une photo refusée n'empêche rien d'être corrigé : l'événement n'est pas créé à moitié.
@@ -183,7 +187,7 @@ La page d'accueil du site est la **billetterie publique** ; le personnel se conn
 
 - Vitrine des événements en vente (présentation, prix en $ et en FC, places restantes), inscription du client, tunnel d'achat (billets nominatifs, code promo, paiement), « Mes billets » avec QR et partage WhatsApp, « Mes commandes ».
 - Paiement **FlexPay** (M-Pesa, Orange Money, Airtel Money, Visa/Mastercard). Les billets ne sont émis qu'après vérification du paiement **par le serveur auprès de FlexPay** (référence, montant, devise).
-- Sans clés FlexPay, le site fonctionne en **MODE TEST** (paiement simulé, bandeau jaune) : idéal pour la phase de test. Ces billets de test sont refusés au portique dès que le paiement réel est activé.
+- Sans clés FlexPay, le site fonctionne en **MODE TEST** (paiement simulé, signalé à l'étape du paiement et sur les billets « TEST ») : idéal pour la phase de test. Ces billets de test sont refusés au portique dès que le paiement réel est activé.
 - Côté personnel : onglet **Ventes en ligne**, ouverture/fermeture de la vente en ligne par événement, liste des clients.
 - Configuration : [docs/DEPLOIEMENT.md, section 6](docs/DEPLOIEMENT.md#6-billetterie-en-ligne-clients-et-paiement-flexpay).
 

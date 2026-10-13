@@ -83,7 +83,7 @@ Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-and
 - [ ] L'organisateur **clôture** l'événement → ses billets sont refusés et l'événement disparaît de la liste de l'appli.
 
 ### E ter. Billetterie en ligne (clients, mode TEST)
-- [ ] La page d'accueil affiche les événements en vente, avec le bandeau jaune « MODE TEST ».
+- [ ] La page d'accueil affiche les événements en vente (plus de bandeau « MODE TEST » depuis la 2.4.5 : l'avertissement apparaît à l'étape du paiement).
 - [ ] Un visiteur crée son compte avec son téléphone, puis se connecte avec le même numéro, écrit autrement (`+243 81…` ou `081…`).
 - [ ] Achat de 2 billets avec des noms différents, paiement en francs : le montant correspond au taux du jour.
 - [ ] « Simuler : paiement réussi » → 2 billets avec QR, visibles dans « Mes billets ». Le scan au portique donne **vert**.

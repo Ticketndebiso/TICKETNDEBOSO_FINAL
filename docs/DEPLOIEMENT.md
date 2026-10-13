@@ -206,7 +206,7 @@ Règles appliquées par le serveur :
 
 ### Phase de test : mode simulation (par défaut)
 
-Sans configuration FlexPay, le site est en **MODE TEST** : un bandeau jaune l'annonce, et le client choisit lui-même « paiement réussi » ou « refus ». Aucun argent n'est encaissé. Ces billets portent la mention **TEST**, ne comptent pas dans les reversements et **sont refusés au portique dès que le paiement réel est activé**.
+Sans configuration FlexPay, le site est en **MODE TEST** : l'écran de paiement l'annonce (« MODE TEST : aucun argent réel n'est débité »), et le client choisit lui-même « paiement réussi » ou « refus ». Aucun argent n'est encaissé. Ces billets portent la mention **TEST**, ne comptent pas dans les reversements et **sont refusés au portique dès que le paiement réel est activé**.
 
 ### Passer au paiement réel avec FlexPay
 
@@ -401,5 +401,5 @@ Journaux du serveur :
 - [ ] Un essai complet est fait : vente, envoi WhatsApp, scan vert, 2ᵉ scan orange, faux code rouge, scan hors ligne puis synchronisation.
 - [ ] Une sauvegarde automatique hors serveur est en place, et une **restauration a été essayée** au moins une fois.
 - [ ] L'APK est signé avec la clé stable (secret `KEYSTORE_BASE64`).
-- [ ] Vente en ligne : `PAYMENT_PROVIDER=flexpay`, `FLEXPAY_ENV=live`, `PUBLIC_URL` correct, adresse de retour déclarée chez FlexPay, **un vrai achat de 1 $** réussi puis scanné. Plus de bandeau « MODE TEST » sur le site.
+- [ ] Vente en ligne : `PAYMENT_PROVIDER=flexpay`, `FLEXPAY_ENV=live`, `PUBLIC_URL` correct, adresse de retour déclarée chez FlexPay, **un vrai achat de 1 $** réussi puis scanné. L’écran de paiement n’affiche plus « MODE TEST ».
 - [ ] Chaque événement en vente a sa présentation, ses prix et ses jauges vérifiés ; les codes promo « en ligne » sont voulus.

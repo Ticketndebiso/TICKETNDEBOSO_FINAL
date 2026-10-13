@@ -153,11 +153,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
             <button key={id} type="button" onClick={() => setView(id)} aria-current={view === id ? 'page' : undefined} className={`whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-bold ${view === id ? 'border-slate-800 bg-slate-800 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'}`}>{label}</button>
           ))}
         </nav>
-        {catalog?.payment.testMode && (
-          <p className="border-t border-amber-300 bg-amber-100 px-4 py-1 text-center text-[11px] font-bold text-amber-950">
-            MODE TEST — {catalog.payment.provider === 'simulation' ? 'paiements simulés' : 'paiements FlexPay de test (sandbox)'} : aucun argent réel n'est débité.
-          </p>
-        )}
+        {/* Pas de bandeau « MODE TEST » sur le site : l'information reste au moment de payer (CheckoutModal) et sur les billets de test. */}
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">

@@ -2,7 +2,7 @@
 
 Ce guide installe Ticket Nde Biso sur **votre ordinateur** (Windows, macOS ou Linux) pour le tester, seul ou avec des téléphones branchés sur le même Wi-Fi. Comptez 10 minutes.
 
-> En local, la vente en ligne fonctionne en **MODE TEST** : les paiements sont simulés, aucun argent n'est débité. Un bandeau jaune le rappelle sur le site.
+> En local, la vente en ligne fonctionne en **MODE TEST** : les paiements sont simulés, aucun argent n'est débité. L'écran de paiement le rappelle, et les billets portent la mention « TEST ».
 
 ---
 
