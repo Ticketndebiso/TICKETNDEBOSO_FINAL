@@ -1,6 +1,6 @@
 # Ticket Nde Biso — Déploiement en ligne sur Synology DS923+
 
-Version 2.4.0 · 13 octobre 2026
+Version 2.4.1 · 13 octobre 2026
 
 Ce guide met Ticket Nde Biso en ligne, en HTTPS, sur un Synology DS923+ sous DSM 7.4.1, avec MySQL et des sauvegardes automatiques, uniquement depuis l'interface DSM (sans ligne de commande).
 
@@ -19,8 +19,8 @@ Le port 3000 de l'application n'est accessible que depuis le NAS lui-même ; la 
 | NAS | DS923+ sous DSM 7.4.1-90080, avec un volume Btrfs (`volume1`). La mémoire d'origine (4 Go) suffit. |
 | Connexion Internet | une box qui accepte la redirection de ports, avec une **adresse IP publique** (section 3 si votre fournisseur n'en donne pas) |
 | Une adresse | votre nom de domaine (`billets.mondomaine.cd`) ou un nom gratuit Synology (`monnom.synology.me`) |
-| Le code | **Source code (zip)** de la dernière release sur GitHub (`kams77/KolaPos`, release v2.4.0) |
-| L'application des agents | `TicketNdeBiso-Scan-v2.4.0.apk` (même release), pour les téléphones Android des portiques |
+| Le code | **Source code (zip)** de la dernière release sur GitHub (`kams77/KolaPos`, release v2.4.1) |
+| L'application des agents | `TicketNdeBiso-Scan-v2.4.1.apk` (même release), pour les téléphones Android des portiques |
 | Un ordinateur | sur le même réseau que le NAS, pour ouvrir DSM dans le navigateur |
 | Un contrat FlexPay | facultatif au début : sans lui, la vente en ligne est désactivée et le guichet fonctionne |
 | Un compte SMS | **Africa's Talking** (ou votre agrégateur SMS) : il envoie les codes de vérification des téléphones |
@@ -144,8 +144,8 @@ Le code source va dans le dossier `docker` du NAS ; toute la configuration tient
 ### 5.1 Envoyer et décompresser le code
 
 1. Ouvrez **File Station**, puis le dossier partagé **docker**.
-2. **Charger → Charger - Ignorer** (Upload → Upload - Skip) et choisissez le **Source code (zip)** de la release v2.4.0.
-3. Clic droit sur le fichier → **Extraire → Extraire ici** (Extract → Extract here), puis renommez le dossier obtenu (`KolaPos-2.4.0`) en **`ticketndebiso`**.
+2. **Charger → Charger - Ignorer** (Upload → Upload - Skip) et choisissez le **Source code (zip)** de la release v2.4.1.
+3. Clic droit sur le fichier → **Extraire → Extraire ici** (Extract → Extract here), puis renommez le dossier obtenu (`KolaPos-2.4.1`) en **`ticketndebiso`**.
 4. Le chemin complet est donc `/volume1/docker/ticketndebiso`. Le dossier qui nous intéresse est `ticketndebiso/deploy/synology` : il contient `docker-compose.yml` et `ticketndebiso.env.exemple`.
 
 ### 5.2 Créer le fichier de configuration
@@ -255,7 +255,11 @@ Sur un téléphone **en 4G** (Wi-Fi coupé, car beaucoup de box ne savent pas re
 1. Ouvrez `https://billets.mondomaine.cd/pro`.
 2. Saisissez le `SETUP_CODE` de `ticketndebiso.env`, puis créez le compte administrateur.
 3. Activez tout de suite la **double authentification** (menu de votre nom, en haut à droite).
-4. Suivez ensuite le **Manuel utilisateur** : personnalisation, paramètres, comptes des organisateurs et des agents, premier événement.
+4. Suivez ensuite le **Guide utilisateur** illustré : personnalisation, paramètres, comptes des organisateurs et des agents, premier événement.
+
+![Écran d'installation : code d'installation et compte administrateur](images/guide/installation.jpg)
+
+![Paramètres à régler au premier démarrage](images/guide/admin-parametres.jpg)
 
 Les téléphones des agents utilisent la même adresse dans l'application Android : `https://billets.mondomaine.cd`.
 
@@ -275,6 +279,9 @@ Les téléphones des agents utilisent la même adresse dans l'application Androi
 - [ ] **Administration → Sauvegardes** : état « À jour » après un clic sur **Sauvegarder maintenant**.
 - [ ] Hyper Backup est configuré et une première copie a réussi (section 9).
 - [ ] L'achat réel de 1 $ est confirmé et le billet a été scanné.
+- [ ] Un client test reçoit son code SMS, un organisateur test reçoit son code SMS **et** son code e-mail.
+
+![Vérification d'un compte organisateur : code SMS et code e-mail](images/guide/verification-organisateur.jpg)
 
 ## 9. Sauvegardes sur le NAS
 
@@ -287,6 +294,8 @@ Quatre protections se complètent ; les trois premières restent sur le NAS, la 
 | Sauvegarde SQL (conteneur `ticketndebiso-backup`) | la base MySQL complète (`.sql.gz`) | `deploy/synology/sauvegardes-mysql` | chaque nuit à 3 h, 30 jours gardés |
 | Instantanés Btrfs (Snapshot Replication) | tout le dossier partagé `docker` | sur le volume | toutes les heures, par exemple |
 | Hyper Backup | les deux dossiers de sauvegardes et la configuration | disque USB, autre NAS, Synology C2 ou cloud | chaque nuit à 4 h |
+
+![Administration → Sauvegardes : état, planification, emplacement](images/guide/admin-sauvegardes.jpg)
 
 ### 9.1 Hyper Backup (indispensable)
 

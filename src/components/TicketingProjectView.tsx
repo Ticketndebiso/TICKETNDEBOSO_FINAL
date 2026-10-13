@@ -1130,7 +1130,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                             </span>
                           ) : ev.approval === 'pending' ? (
                             <span className="rounded-md border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
-                              En attente de validation de votre compte
+                              {isAdminUser ? 'Compte organisateur à valider' : 'En attente de validation de votre compte'}
                             </span>
                           ) : ev.approval === 'rejected' ? (
                             <span title={ev.approvalReason} className="rounded-md border border-rose-400 bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-900">

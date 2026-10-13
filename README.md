@@ -31,6 +31,12 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.4.1 — guides illustrés et corrections
+
+- **Guide utilisateur illustré** (captures de chaque écran, par rôle) et guide de déploiement Synology illustré ; captures dans `docs/images/guide/`.
+- Correction : un client pas encore vérifié ne déclenche plus de requêtes en boucle vers « Mes billets » ; l'écran organisateur affiche « En attente de validation de votre compte » au bon destinataire.
+- Business plan mis à jour (grille de prix alignée sur l'application, scénarios de trésorerie, état du produit).
+
 ## Nouveautés 2.4.0 — vérification des comptes
 
 - **Clients** : numéro de téléphone vérifié par **SMS** (code à 6 chiffres) avant tout achat.
