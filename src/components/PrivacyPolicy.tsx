@@ -38,7 +38,7 @@ export const PrivacyPolicy: React.FC = () => {
         <p className="mt-2">Nous ne recevons <strong>jamais</strong> votre code PIN Mobile Money ni le numéro complet de votre carte : le paiement se fait chez notre prestataire de paiement (FlexPay) et chez votre opérateur.</p>
 
         <h2 className={h2}>3. Pourquoi ?</h2>
-        <p>Uniquement pour vous vendre vos billets, les contrôler à l'entrée, vous assister (perte de billet, remboursement), tenir la comptabilité exigée par la loi et prévenir la fraude. Pas de publicité, pas de revente de données, pas de traceurs publicitaires : le site n'utilise qu'un cookie de connexion.</p>
+        <p>Uniquement pour vous vendre vos billets, les contrôler à l'entrée, vous assister (perte de billet, remboursement), tenir la comptabilité exigée par la loi et prévenir la fraude. Pas de publicité, pas de revente de données, pas de traceurs publicitaires : le site n'utilise qu'un cookie de connexion. Pour compter les visiteurs de la page d'accueil, votre navigateur garde seulement les dates de votre dernière visite comptée (jour, semaine, mois) : ni identifiant, ni adresse IP ne sont enregistrés.</p>
 
         <h2 className={h2}>4. Qui y a accès ?</h2>
         <ul className="list-disc space-y-1 pl-5">

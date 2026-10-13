@@ -31,6 +31,12 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.4.2 — compteur de visiteurs
+
+- Page d'accueil : visiteurs **aujourd'hui**, **cette semaine** et **ce mois-ci** (visiteurs uniques, heure de Kinshasa, robots exclus).
+- Aucune donnée personnelle : ni IP, ni cookie, ni identifiant ; seuls des totaux sont enregistrés.
+- Administration → Personnalisation : afficher ou masquer le compteur, et courbe des 30 derniers jours.
+
 ## Nouveautés 2.4.1 — guides illustrés et corrections
 
 - **Guide utilisateur illustré** (captures de chaque écran, par rôle) et guide de déploiement Synology illustré ; captures dans `docs/images/guide/`.

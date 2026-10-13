@@ -58,7 +58,10 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
   const [brand, setBrand] = useState({
     brandName: s.brandName || 'Ticket Nde Biso', logoText: s.logoText || 'TNB',
     homeTitle: s.homeTitle || '', homeSubtitle: s.homeSubtitle || '', footerText: s.footerText || '',
+    showVisitorCounter: s.showVisitorCounter !== false,
   });
+  const [visits, setVisits] = useState<{ stats: { today: number; week: number; month: number }; last30: Array<{ day: string; visitors: number }> } | null>(null);
+  useEffect(() => { api<{ stats: { today: number; week: number; month: number }; last30: Array<{ day: string; visitors: number }> }>('GET', '/api/visits').then(setVisits).catch(() => setVisits(null)); }, []);
   const saveBrand = (e: React.FormEvent) => {
     e.preventDefault();
     run(() => op('PUT', '/api/settings', brand), 'Personnalisation enregistrée : visible tout de suite sur le site.');
@@ -254,6 +257,27 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
           <label className="font-bold text-slate-700 sm:col-span-2">Texte du bas de page (facultatif : slogan, adresse, horaires…)
             <input aria-label="Texte du bas de page" maxLength={200} value={brand.footerText} onChange={e => setBrand({ ...brand, footerText: e.target.value })} className={`${input} w-full`} />
           </label>
+          <div className="space-y-2 rounded-xl border-2 border-sky-100 bg-sky-50/40 p-3 sm:col-span-2">
+            <label className="flex items-center gap-2 font-bold text-slate-700">
+              <input type="checkbox" checked={brand.showVisitorCounter} onChange={e => setBrand({ ...brand, showVisitorCounter: e.target.checked })} />
+              Afficher le compteur de visiteurs sur la page d'accueil (aujourd'hui, cette semaine, ce mois-ci)
+            </label>
+            {visits && (
+              <div className="space-y-1">
+                <p className="text-slate-600">
+                  Visiteurs uniques : <strong>{visits.stats.today}</strong> aujourd'hui · <strong>{visits.stats.week}</strong> cette semaine · <strong>{visits.stats.month}</strong> ce mois-ci
+                  <span className="text-slate-500"> (heure de Kinshasa ; robots exclus ; aucune donnée personnelle conservée)</span>
+                </p>
+                <div className="flex h-12 items-end gap-0.5" role="img" aria-label="Visiteurs par jour sur les 30 derniers jours">
+                  {visits.last30.map(d => {
+                    const max = Math.max(1, ...visits.last30.map(x => x.visitors));
+                    return <span key={d.day} title={`${d.day} : ${d.visitors} visiteur(s)`} className="flex-1 rounded-t bg-sky-600" style={{ height: `${Math.max(4, (d.visitors / max) * 100)}%`, opacity: d.visitors ? 1 : 0.25 }} />;
+                  })}
+                </div>
+                <p className="text-[10px] text-slate-500">30 derniers jours, un trait par jour (survolez pour le détail).</p>
+              </div>
+            )}
+          </div>
           <div className="sm:col-span-2"><button disabled={busy} className={`${btn} border-slate-800 bg-slate-800 text-white`}>Enregistrer la personnalisation</button></div>
         </form>
       </section>

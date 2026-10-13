@@ -73,6 +73,7 @@ export interface Brand {
   organizationName?: string; phone?: string;
   contactEmail?: string; contactAddress?: string; whatsapp?: string; contactHours?: string;
   plans?: Plan[]; partnerLevels?: PartnerLevel[];
+  showVisitorCounter?: boolean;
 }
 export const DEFAULT_BRAND: Brand = { brandName: 'Ticket Nde Biso', logoText: 'TNB', homeTitle: 'Vos billets en quelques minutes', homeSubtitle: '', footerText: '' };
 

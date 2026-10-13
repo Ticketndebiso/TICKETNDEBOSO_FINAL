@@ -241,6 +241,7 @@ for (const sig of ['SIGTERM', 'SIGINT']) {
     stopping = true;
     setTimeout(() => process.exit(0), 8000).unref();
     server.close();
+    try { await handler.flushVisits?.(); } catch { /* stockage indisponible : quelques visites perdues */ }
     try { await store.flush(); } catch (e) { console.error('Enregistrement final impossible :', e.message); }
     process.exit(0);
   });

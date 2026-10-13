@@ -19,6 +19,7 @@ import { PaymentError, createPaymentProvider, normalizePhone } from './payments.
 import { BackupError, validBackupData } from './backups.mjs';
 import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed } from './verification.mjs';
+import { createVisitCounter } from './visits.mjs';
 import { archiveOverview, buildArchive, commitArchive, readArchiveFile, restoreArchive, writeArchiveFile } from './archives.mjs';
 
 const COOKIE = 'kp_session';
@@ -89,6 +90,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     e.n++;
     return e.n > RATE[kind];
   }
+  // Compteur de visiteurs du site public (jour, semaine, mois) : aucune donnée personnelle conservée.
+  const visits = createVisitCounter(store);
   const lastCheck = new Map();
   const stateCache = new Map();
   let checksInFlight = 0;
@@ -135,6 +138,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     try {
       const db = store.read();
       const now = Date.now();
+      if (visits.hasPending()) await visits.flush().catch(() => {});
       for (const m of [lastCheck, ipSignups, ipAttempts, ipRate]) for (const [k, v] of m) if (now - (typeof v === 'number' ? v : v.t) > 3600_000) m.delete(k);
       // Toutes les 5 min environ : l'activité des sessions est recopiée dans la base (survit à un redémarrage).
       if (seen.size && Math.floor(now / 30_000) % 10 === 0) {
@@ -561,6 +565,20 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const r = await store.write(d => createContactMessage(d, body));
       c.n++; ipSignups.set(k, c);
       return send(res, 201, { ok: true, id: r.id, topics: CONTACT_TOPICS });
+    }
+
+    // Compteur de visiteurs (page d'accueil) : le navigateur renvoie les périodes où il a déjà été compté.
+    // Les chiffres sont renvoyés si l'administrateur les affiche sur l'accueil, et toujours à l'administrateur.
+    if (p === '/api/public/visit' && m === 'POST') {
+      const body = await readBody(req, 1024);
+      const seen = body && typeof body.seen === 'object' && body.seen ? {
+        day: String(body.seen.day ?? '').slice(0, 10), week: String(body.seen.week ?? '').slice(0, 8), month: String(body.seen.month ?? '').slice(0, 7),
+      } : null;
+      const r = visits.record({ ip: clientIp(req), ua: req.headers['user-agent'], seen });
+      const shown = store.read().settings.showVisitorCounter !== false;
+      const s = shown ? null : await sessionUser(req);
+      const isAdmin = s?.user?.role === 'admin';
+      return send(res, 200, { keys: r.keys, ...(shown || isAdmin ? { stats: visits.stats(), shown } : { shown }) });
     }
 
     if (p === '/api/public/status' && m === 'GET') {
@@ -1027,6 +1045,11 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       }
       return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
     }
+    // Compteur de visiteurs (administrateur) : périodes en cours et 30 derniers jours.
+    if (p === '/api/visits' && m === 'GET') {
+      await requireAdmin({ confirmed: false });
+      return send(res, 200, { stats: visits.stats(), last30: visits.lastDays(30), shown: store.read().settings.showVisitorCounter !== false });
+    }
     // Archivage des événements terminés et soldés (administrateur) : fichiers dans BACKUP_DIR/archives.
     if (p === '/api/archives' || p.startsWith('/api/archives/')) {
       const user = await requireAdmin({ confirmed: m !== 'GET' });
@@ -1120,7 +1143,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
   }
 
-  return async function handler(req, res) {
+  async function handler(req, res) {
     // Aucune requête, même malformée, ne doit pouvoir arrêter le serveur.
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400); return res.end(); }
@@ -1153,7 +1176,10 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     } catch {
       if (!res.headersSent) { res.writeHead(400); res.end(); }
     }
-  };
+  }
+  /** Enregistre les comptes en attente (arrêt du serveur). */
+  handler.flushVisits = () => visits.flush();
+  return handler;
 }
 
 /** L'agent de contrôle ne reçoit ni téléphone ni montants, même dans la réponse d'un scan. */
