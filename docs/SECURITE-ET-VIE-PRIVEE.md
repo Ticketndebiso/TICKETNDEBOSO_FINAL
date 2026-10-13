@@ -177,6 +177,16 @@ Tout le serveur (authentification, sessions, API, contrôle des droits, données
 | Faux serveur de messagerie | certificat TLS vérifié avant l'envoi du mot de passe SMTP ; adresses piégées (sauts de ligne) refusées |
 | Exploitation | démarrage refusé sans SMS ni e-mail configurés (ou `VERIFICATION=off`, choix explicite) ; mode « codes dans le journal » interdit |
 
+### Compteur de visiteurs (2.4.2)
+
+| Point | Choix |
+| --- | --- |
+| Ce qui est compté | visiteurs uniques de la page d'accueil, aujourd'hui, cette semaine (lundi → dimanche) et ce mois-ci, heure de Kinshasa |
+| Données conservées | uniquement des totaux par jour (400 jours), par semaine et par mois ; ni adresse IP, ni cookie, ni identifiant |
+| Côté navigateur | `localStorage` « tnb-visite » : les trois périodes déjà comptées (ex. `2026-10-13`, `2026-W42`, `2026-10`) |
+| Abus | robots et aperçus de liens ignorés ; au plus 50 nouveaux visiteurs par adresse et par jour (adresse tenue en mémoire, jamais enregistrée) |
+| Affichage | masquable par l'administrateur (Administration → Personnalisation) ; les chiffres détaillés (30 jours) restent réservés à l'administrateur |
+
 ### Relecture défensive 2.3.6
 
 | Point renforcé | Mesure |

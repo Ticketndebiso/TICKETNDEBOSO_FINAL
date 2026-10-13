@@ -59,6 +59,7 @@ export function brandOf(settings = {}) {
     contactEmail: settings.contactEmail || '', contactAddress: settings.contactAddress || '',
     whatsapp: settings.whatsapp || '', contactHours: settings.contactHours || '',
     plans: plansOf(settings), partnerLevels: partnerLevelsOf(settings),
+    showVisitorCounter: settings.showVisitorCounter !== false,
   };
 }
 
@@ -983,6 +984,7 @@ export function updateSettings(db, u, body) {
   if (body.homeTitle !== undefined) s.homeTitle = str(body.homeTitle, 120) || BRAND_DEFAULTS.homeTitle;
   if (body.homeSubtitle !== undefined) s.homeSubtitle = str(body.homeSubtitle, 400);
   if (body.footerText !== undefined) s.footerText = str(body.footerText, 200);
+  if (body.showVisitorCounter !== undefined) s.showVisitorCounter = body.showVisitorCounter !== false;
   if (body.phone !== undefined) s.phone = str(body.phone, 40);
   // Coordonnées affichées sur le site public (onglet Contact, pied de page).
   if (body.contactEmail !== undefined) {
