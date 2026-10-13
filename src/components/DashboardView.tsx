@@ -211,7 +211,7 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
             <h2 className="flex items-center gap-2 text-sm font-black text-amber-950"><Inbox className="h-4 w-4" /> À traiter</h2>
             <button type="button" onClick={() => onOpen('admin')} className="inline-flex items-center gap-1 text-xs font-bold text-amber-900 underline">Administration <ArrowRight className="h-3.5 w-3.5" /></button>
           </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(210px,1fr))] gap-2">
             {todoItems.map(t => (
               <button key={t.label} type="button" onClick={t.go} className="group flex items-center gap-3 rounded-xl border border-amber-200 bg-white px-3 py-2.5 text-left transition hover:border-amber-400 hover:shadow-sm">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-900">{t.icon}</span>
@@ -276,6 +276,7 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
             format={v => money(v)}
           />
         </section>
+        <div className="grid content-start gap-3">
         <section className={card} aria-label="Meilleurs événements">
           <ChartHeader title="Meilleurs événements" sub="Classés par recettes" right={<button type="button" onClick={() => onOpen('events')} className="text-xs font-bold text-sky-800 underline">Gérer</button>} />
           {topEvents.length ? (
@@ -294,17 +295,6 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
             </ol>
           ) : <Empty text="Pas encore de vente." />}
         </section>
-      </div>
-
-      <div className="grid gap-3 lg:grid-cols-3">
-        <section className={card} aria-label="Entrées par heure">
-          <ChartHeader title="Entrées par heure" sub={d.lastScan ? `24 h jusqu'au dernier scan (${new Date(d.lastScan).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })})` : 'Aucune entrée enregistrée pour le moment'} />
-          <ColumnChart data={d.hours.map(h => ({ label: h.label, value: h.n, detail: `${h.n} entrée(s) entre ${h.label} et ${String((new Date(h.t).getHours() + 1) % 24).padStart(2, '0')} h` }))} format={v => compact(v)} />
-        </section>
-        <section className={card} aria-label="Ventes par canal">
-          <ChartHeader title="Ventes par canal" sub={`Billets vendus · ${periodLabel}`} />
-          {d.channels.length ? <BarList rows={d.channels.map(c => ({ label: c.label, value: c.n, right: `${compact(c.n)} · ${money(c.usd)}` }))} /> : <Empty text="Aucune vente sur la période." />}
-        </section>
         <section className={card} aria-label="Remplissage par catégorie">
           <ChartHeader title="Remplissage par catégorie" sub="Places vendues / jauge" />
           {d.tiers.length ? (
@@ -317,6 +307,18 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
               ))}
             </ul>
           ) : <Empty text="Aucune catégorie ouverte." />}
+        </section>
+        </div>
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <section className={card} aria-label="Entrées par heure">
+          <ChartHeader title="Entrées par heure" sub={d.lastScan ? `24 h jusqu'au dernier scan (${new Date(d.lastScan).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })})` : 'Aucune entrée enregistrée pour le moment'} />
+          <ColumnChart data={d.hours.map(h => ({ label: h.label, value: h.n, detail: `${h.n} entrée(s) entre ${h.label} et ${String((new Date(h.t).getHours() + 1) % 24).padStart(2, '0')} h` }))} format={v => compact(v)} />
+        </section>
+        <section className={card} aria-label="Ventes par canal">
+          <ChartHeader title="Ventes par canal" sub={`Billets vendus · ${periodLabel}`} />
+          {d.channels.length ? <BarList rows={d.channels.map(c => ({ label: c.label, value: c.n, right: `${compact(c.n)} · ${money(c.usd)}` }))} /> : <Empty text="Aucune vente sur la période." />}
         </section>
       </div>
 
@@ -401,7 +403,7 @@ const ChartHeader: React.FC<{ title: string; sub?: string; right?: React.ReactNo
 const initials = (name?: string) => (name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() || '').join('') || '?';
 
 const HeaderStat: React.FC<{ icon: React.ReactNode; label: string; value: string }> = ({ icon, label, value }) => (
-  <div className="flex items-center gap-2.5 border-white/10 px-5 py-3 [&:not(:last-child)]:border-r max-sm:[&:nth-child(2)]:border-r-0 max-sm:[&:nth-child(-n+2)]:border-b">
+  <div className="flex items-center gap-2.5 border-white/10 px-4 py-3 sm:px-5 [&:not(:last-child)]:border-r max-sm:[&:nth-child(2)]:border-r-0 max-sm:[&:nth-child(-n+2)]:border-b">
     <span className="text-sky-300">{icon}</span>
     <span className="min-w-0"><span className="block truncate text-slate-400">{label}</span><span className="block text-base font-black tabular-nums text-white">{value}</span></span>
   </div>
