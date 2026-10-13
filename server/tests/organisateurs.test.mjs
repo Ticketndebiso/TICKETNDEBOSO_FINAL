@@ -138,6 +138,20 @@ await other('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VER
 await other('PUT', '/api/organizer/payout', { method: 'bank', bankName: 'Rawbank', accountNumber: '0001234567890', accountName: 'Autre SARL' });
 r = await other('PUT', `/api/events/${ev.id}/image`, { dataUrl: `data:image/jpeg;base64,${JPEG}` });
 ok(r.status === 403, 'un autre organisateur ne peut pas changer la photo', r);
+// Photo jointe dès la création (facultative) : avec, sans, et refusée sans rien créer.
+const futur = () => new Date(Date.now() + 12 * 86400_000).toISOString();
+let nEvents = (await admin('GET', '/api/state')).json.events.length;
+r = await orga('POST', '/api/events', { title: 'Avec photo', venue: 'Salle', eventDate: futur(), standardPriceUSD: 5, standardCap: 10, imageDataUrl: `data:image/jpeg;base64,${JPEG}` });
+ok(r.status === 200 && r.json.result.imageId, 'création avec photo jointe : photo enregistrée en même temps');
+r = await visitor('GET', '/api/public/events');
+ok(r.json.events.find(e => e.title === 'Avec photo')?.imageUrl?.startsWith('/api/public/media/img-'), 'billetterie : la photo jointe à la création est affichée');
+r = await orga('POST', '/api/events', { title: 'Sans photo', venue: 'Salle', eventDate: futur(), standardPriceUSD: 5, standardCap: 10 });
+ok(r.status === 200 && !r.json.result.imageId, 'création sans photo : toujours possible (photo facultative)');
+nEvents = (await admin('GET', '/api/state')).json.events.length;
+r = await orga('POST', '/api/events', { title: 'Photo piégée', venue: 'Salle', eventDate: futur(), standardPriceUSD: 5, standardCap: 10, imageDataUrl: 'data:image/png;base64,' + Buffer.from('<html><script>alert(1)</script>').toString('base64') });
+ok(r.status === 400 && (await admin('GET', '/api/state')).json.events.length === nEvents, 'photo invalide à la création : refusée, et aucun événement créé');
+r = await orga('POST', '/api/events', { title: 'Photo SVG', venue: 'Salle', eventDate: futur(), standardPriceUSD: 5, standardCap: 10, imageDataUrl: 'data:image/svg+xml;base64,' + Buffer.from('<svg onload=alert(1)>').toString('base64') });
+ok(r.status === 400, 'photo SVG à la création : refusée');
 r = await other('POST', '/api/events', { title: 'Autre', venue: 'Y', eventDate: new Date(Date.now() + 9 * 86400_000).toISOString(), standardPriceUSD: 5, standardCap: 10 });
 ok(r.status === 200 && r.json.result.approval === 'pending', 'organisateur non validé : peut préparer un événement (publié à la validation du compte)');
 

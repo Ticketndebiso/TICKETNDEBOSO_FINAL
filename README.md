@@ -31,6 +31,11 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.4.5 — photo jointe à la création d'un événement
+
+- Formulaire « Créer un événement » (organisateur et administrateur) : **photo facultative** jointe directement, avec aperçu ; compressée dans le navigateur, vérifiée par le serveur (JPEG, PNG, WebP, 700 Ko, métadonnées retirées). Une photo refusée n'empêche rien d'être corrigé : l'événement n'est pas créé à moitié.
+- La photo se change ou se retire toujours avec « Modifier ».
+
 ## Nouveautés 2.4.4 — XAMPP (MariaDB) et dernier audit
 
 - **XAMPP sous Windows** : `demarrer-xampp.bat` (test en local, diagnostic de la base) et `demarrer-xampp.bat en-ligne`

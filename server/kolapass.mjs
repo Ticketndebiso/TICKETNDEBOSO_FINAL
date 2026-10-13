@@ -316,6 +316,8 @@ export function createEvent(db, u, body) {
     tier('VVIP', body.vvipPriceUSD, body.vvipCap),
   ];
   if (!tiers.some(t => t.capacity > 0)) throw new HttpError(400, 'Au moins une catégorie doit avoir une capacité.');
+  // Photo facultative, jointe dès la création : vérifiée AVANT toute écriture (rien n'est créé si elle est refusée).
+  const image = body.imageDataUrl ? parseEventImage(body.imageDataUrl) : null;
   if (isControlledOrganizer(u)) {
     const total = tiers.reduce((n, t) => n + t.capacity, 0);
     if (total > MAX_EVENT_CAPACITY) throw new HttpError(400, `Capacité totale limitée à ${MAX_EVENT_CAPACITY.toLocaleString('fr-FR')} places par événement : pour plus, contactez l'administrateur.`);
@@ -346,7 +348,8 @@ export function createEvent(db, u, body) {
     createdAt: nowIso(),
   };
   db.events.unshift(ev);
-  audit(db, u, 'Création événement', `${ev.code} — ${ev.title}${ev.approval === 'pending' ? ' (publié à la validation du compte)' : ''}`);
+  if (image) attachEventImage(db, ev, image);
+  audit(db, u, 'Création événement', `${ev.code} — ${ev.title}${image ? ' (avec photo)' : ''}${ev.approval === 'pending' ? ' (publié à la validation du compte)' : ''}`);
   return ev;
 }
 
@@ -1359,19 +1362,28 @@ export function setEventImage(db, u, id, body) {
   db.media ||= [];
   const drop = () => { if (ev.imageId) db.media = db.media.filter(m => m.id !== ev.imageId); };
   if (body.remove === true) { drop(); ev.imageId = undefined; audit(db, u, 'Photo retirée', ev.code); return ev; }
-  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(body.dataUrl || ''));
+  const img = parseEventImage(body.dataUrl);
+  drop();
+  attachEventImage(db, ev, img);
+  audit(db, u, 'Photo de l\'événement', ev.code);
+  return ev;
+}
+
+/** Image envoyée en data URL : type autorisé, taille, signature du fichier, métadonnées (GPS…) retirées. */
+export function parseEventImage(dataUrl) {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
   if (!m) throw new HttpError(400, 'Image invalide (JPEG, PNG ou WebP).');
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > MAX_IMAGE_BYTES) throw new HttpError(413, 'Image trop lourde (700 Ko au maximum).');
   const magic = IMAGE_TYPES[m[1]];
   if (!magic.every((b, i) => buf[i] === b)) throw new HttpError(400, 'Le fichier n\'est pas une image valide.');
-  drop();
-  const clean = m[1] === 'image/jpeg' ? stripJpegMetadata(buf) : buf;
-  const media = { id: `img-${crypto.randomBytes(12).toString('hex')}`, mime: m[1], data: clean.toString('base64'), size: clean.length, eventId: ev.id, createdAt: nowIso() };
+  return { mime: m[1], clean: m[1] === 'image/jpeg' ? stripJpegMetadata(buf) : buf };
+}
+function attachEventImage(db, ev, { mime, clean }) {
+  db.media ||= [];
+  const media = { id: `img-${crypto.randomBytes(12).toString('hex')}`, mime, data: clean.toString('base64'), size: clean.length, eventId: ev.id, createdAt: nowIso() };
   db.media.unshift(media);
   ev.imageId = media.id;
-  audit(db, u, 'Photo de l\'événement', ev.code);
-  return ev;
 }
 
 // ---------------------------------------------------------------------------
