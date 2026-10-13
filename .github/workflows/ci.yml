@@ -15,6 +15,9 @@ jobs:
         run: |
           npm install --no-audit --no-fund 2>&1 | tee npm.log || true
           if [ ! -d node_modules/vite ]; then grep -E "ERR|error" npm.log | head -20 | while read -r l; do echo "::error::$l"; done; exit 1; fi
+      - name: Audit des dépendances de production (informatif)
+        run: |
+          npm audit --omit=dev --audit-level=high || echo "::warning::npm audit signale des failles, voir le détail ci-dessus"
       - name: Vérification TypeScript (informative)
         run: npm run lint
         continue-on-error: true
@@ -102,6 +105,59 @@ jobs:
           set -o pipefail
           mkdir -p dist && echo '<!doctype html><div id="root"></div>' > dist/index.html
           TNB_VERIFY_TRACKING=1 MYSQL_URL=mysql://tnb:tnb-ci-2026@127.0.0.1:3306/tnb MYSQL_URL_IMPORT=mysql://tnb:tnb-ci-2026@127.0.0.1:3306/tnb2 node server/tests/mysql.test.mjs 2>&1 | tee mysql.log || { grep -E "✗|Error|refus" mysql.log | head -20 | while read -r l; do echo "::error::$l"; done; exit 1; }
+
+  # XAMPP utilise MariaDB (10.4 dans XAMPP 8.2) : même suite que MySQL, sur MariaDB 10.4 et 11.4,
+  # avec max_allowed_packet = 1 Mo comme dans le my.ini de XAMPP.
+  mariadb:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['10.4', '11.4']
+    services:
+      mariadb:
+        image: mariadb:${{ matrix.version }}
+        env:
+          MARIADB_ROOT_PASSWORD: racine-ci
+          MARIADB_DATABASE: tnb
+          MARIADB_USER: tnb
+          MARIADB_PASSWORD: tnb-ci-2026
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Installation
+        run: |
+          npm install --no-audit --no-fund 2>&1 | tee npm.log || true
+          if [ ! -d node_modules/mysql2 ]; then grep -E "ERR|error" npm.log | head -20 | while read -r l; do echo "::error::$l"; done; exit 1; fi
+      - name: Réglages XAMPP (max_allowed_packet 1 Mo) et deuxième base
+        run: |
+          mysql -h 127.0.0.1 -uroot -pracine-ci -e "SET GLOBAL max_allowed_packet = 1048576; CREATE DATABASE tnb2; CREATE DATABASE tnb3; GRANT ALL ON tnb2.* TO 'tnb'@'%'; GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, INDEX ON tnb3.* TO 'tnb'@'%';"
+          mysql -h 127.0.0.1 -uroot -pracine-ci -e "SELECT VERSION(), @@max_allowed_packet"
+      - name: Tests MariaDB (persistance, redémarrage, import, coupure brutale)
+        run: |
+          set -o pipefail
+          mkdir -p dist && echo '<!doctype html><div id="root"></div>' > dist/index.html
+          TNB_VERIFY_TRACKING=1 MYSQL_URL=mysql://tnb:tnb-ci-2026@127.0.0.1:3306/tnb MYSQL_URL_IMPORT=mysql://tnb:tnb-ci-2026@127.0.0.1:3306/tnb2 node server/tests/mysql.test.mjs 2>&1 | tee mysql.log || { grep -E "✗|Error|refus" mysql.log | head -20 | while read -r l; do echo "::error::$l"; done; exit 1; }
+      - name: Préparation XAMPP (diagnostic preparer.mjs) et démarrage avec --env-file
+        run: |
+          set -e
+          cp deploy/xampp/local.env.exemple deploy/xampp/local.env
+          sed -i 's/^MYSQL_PASSWORD=.*/MYSQL_PASSWORD=tnb-ci-2026/; s/^MYSQL_DATABASE=.*/MYSQL_DATABASE=tnb3/' deploy/xampp/local.env
+          node deploy/xampp/preparer.mjs local | tee prep.log
+          grep -q "max_allowed_packet = 1 Mo" prep.log
+          grep -qE "^TNB_DATA_KEY=[0-9a-f]{64}$" deploy/xampp/local.env
+          node --env-file=deploy/xampp/local.env server/index.mjs --production > srv.log 2>&1 &
+          for i in $(seq 1 40); do curl -fs http://127.0.0.1:3000/api/health && break; sleep 1; done
+          curl -fs http://127.0.0.1:3000/api/public/status
+          grep -q "données : MySQL" srv.log
+          grep -q "max_allowed_packet" srv.log
+          cat srv.log
 
   production-compose:
     runs-on: ubuntu-latest

@@ -31,6 +31,15 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.4.4 — XAMPP (MariaDB) et dernier audit
+
+- **XAMPP sous Windows** : `demarrer-xampp.bat` (test en local, diagnostic de la base) et `demarrer-xampp.bat en-ligne`
+  (Apache de XAMPP en HTTPS devant le serveur) ; fichiers dans `deploy/xampp/`, guide `docs/DEPLOIEMENT-XAMPP.md`.
+- **MariaDB** (10.4 de XAMPP, 11.4) testée en CI comme MySQL 8, avec `max_allowed_packet` de 1 Mo : les écritures sont
+  découpées sous cette limite et le serveur prévient si elle est basse.
+- `HOST=127.0.0.1` : le serveur n'écoute que sur la machine quand le proxy y est aussi (XAMPP, systemd).
+- CI : audit des dépendances de production (`npm audit`).
+
 ## Nouveautés 2.4.2 et 2.4.3 — compteur de visiteurs
 
 - Page d'accueil : visiteurs **aujourd'hui**, **cette semaine** et **ce mois-ci** (visiteurs uniques, heure de Kinshasa, robots exclus).

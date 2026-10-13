@@ -11,3 +11,7 @@ data/
 !.env.production.example
 deploy/sauvegardes/
 deploy/certs/
+
+# Réglages XAMPP réels (secrets)
+deploy/xampp/local.env
+deploy/xampp/en-ligne.env

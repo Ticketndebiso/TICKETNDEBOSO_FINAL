@@ -237,7 +237,6 @@ export const KolaPassApp: React.FC = () => {
             <span className="font-black">À traiter : {[
               pending.organizers && `${pending.organizers} organisateur(s) à valider`,
               pending.payouts && `${pending.payouts} coordonnée(s) de transfert à vérifier`,
-              pending.events && `${pending.events} événement(s) à valider ou à revoir`,
               pending.messages && `${pending.messages} message(s) de contact`,
             ].filter(Boolean).join(' · ')}</span>
             <span className="font-bold underline">Ouvrir l'administration</span>
