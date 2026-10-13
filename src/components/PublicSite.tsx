@@ -83,17 +83,18 @@ export const VisitorCounter: React.FC = () => {
   useEffect(() => { let on = true; declareVisit().then(r => { if (on && r?.stats) setStats(r.stats); }); return () => { on = false; }; }, []);
   if (!stats) return null;
   const items: Array<[string, number]> = [['Aujourd\'hui', stats.today], ['Cette semaine', stats.week], ['Ce mois-ci', stats.month]];
+  // Téléphone : titre au-dessus, trois cases sur toute la largeur ; ordinateur : tout sur une ligne.
   return (
-    <section aria-label="Visiteurs du site" className={`${card} flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4`}>
+    <section aria-label="Visiteurs du site" className={`${card} flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:gap-6 sm:px-5`}>
       <p className="flex items-center gap-2 text-sm font-black text-slate-950">
         <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-700"><Users className="h-5 w-5" /></span>
         Visiteurs
       </p>
-      <dl className="grid flex-1 grid-cols-3 gap-3">
+      <dl className="grid w-full grid-cols-3 gap-2 sm:flex-1 sm:gap-3">
         {items.map(([label, n]) => (
-          <div key={label} className="rounded-2xl bg-slate-50 px-3 py-2 text-center">
-            <dt className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{label}</dt>
-            <dd className="font-mono text-xl font-black text-slate-950">{nf(n)}</dd>
+          <div key={label} className="min-w-0 rounded-2xl bg-slate-50 px-2 py-2 text-center sm:px-3">
+            <dt className="text-[11px] font-bold leading-tight text-slate-500 sm:uppercase sm:tracking-wide">{label}</dt>
+            <dd className="font-mono text-lg font-black text-slate-950 sm:text-xl">{nf(n)}</dd>
           </div>
         ))}
       </dl>
