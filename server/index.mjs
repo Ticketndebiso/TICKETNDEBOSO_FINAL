@@ -20,8 +20,9 @@
 //   REQUIRE_2FA=true    double authentification obligatoire pour les administrateurs et organisateurs
 //   BACKUP_MIRROR_DIR   second dossier (autre disque, partage réseau) où chaque sauvegarde est aussi copiée
 //
-// Commandes de secours (sur le serveur, avec la même configuration, SERVEUR ARRÊTÉ puis redémarré ensuite :
-// le serveur en marche garde les données en mémoire et écraserait la modification) :
+// Commandes de secours (sur le serveur, avec la même configuration). Stockage fichier : SERVEUR ARRÊTÉ (le serveur
+// en marche écraserait la modification). MySQL : à lancer dans le conteneur EN MARCHE ; la demande est enregistrée
+// dans DATA_DIR/secours et appliquée au redémarrage suivant du serveur :
 //   node server/index.mjs --reset-2fa <identifiant>       désactive la double authentification (téléphone perdu)
 //   node server/index.mjs --reset-password <identifiant>  donne un mot de passe provisoire (à changer à la connexion)
 import fs from 'node:fs';
@@ -76,6 +77,21 @@ if (/^CHANGEZ/i.test(setupCode)) {
 // par la personne qui a accès au serveur).
 if (!setupCode) setupCode = randomSetupCode();
 
+// ----- Commande de secours avec MySQL : demande enregistrée, appliquée au redémarrage du serveur -----
+if (env.MYSQL_URL && (process.argv.includes('--reset-2fa') || process.argv.includes('--reset-password'))) {
+  const action = process.argv.includes('--reset-2fa') ? 'reset-2fa' : 'reset-password';
+  const login = String(process.argv[process.argv.indexOf(`--${action}`) + 1] || '').trim().toLowerCase();
+  if (!/^[a-z0-9._@+-]{3,80}$/.test(login)) { console.error('Indiquez l\'identifiant du compte : --' + action + ' IDENTIFIANT'); process.exit(1); }
+  const temp = action === 'reset-password' ? temporaryPassword() : null;
+  const dir = path.join(DATA_DIR, 'secours');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, `${Date.now()}-${action}.json`);
+  fs.writeFileSync(file, JSON.stringify({ action, login, passwordHash: temp ? await hashPassword(temp) : undefined, at: new Date().toISOString() }), { mode: 0o600 });
+  console.log(`Demande enregistrée (${action} pour « ${login} »).\nRedémarrez maintenant le serveur (Container Manager : ticketndebiso-app → Action → Redémarrer) : elle sera appliquée au démarrage.`
+    + (temp ? `\nMot de passe provisoire, valable après le redémarrage : ${temp}\nÀ changer à la première connexion.` : ''));
+  process.exit(0);
+}
+
 // ----- Stockage : MySQL (production) ou fichier JSON (essais) -----
 let store;
 if (env.MYSQL_URL) {
@@ -100,39 +116,49 @@ if (env.MYSQL_URL) {
   }
 }
 
-// ----- Commande de secours : désactiver la double authentification d'un compte -----
-const resetIdx = process.argv.indexOf('--reset-2fa');
-if (resetIdx > 0) {
-  const login = String(process.argv[resetIdx + 1] || '').trim().toLowerCase();
-  const ok = await store.write(d => {
-    const u = d.users.find(x => x.login === login);
-    if (!u) return false;
+// ----- Commandes de secours : double authentification perdue, mot de passe oublié -----
+// Fichier : appliquées directement (serveur arrêté). MySQL : le serveur en marche tient la base (verrou) ;
+// la commande enregistre donc une DEMANDE dans DATA_DIR/secours, appliquée au prochain démarrage du serveur.
+function applyRescue(d, req) {
+  const u = d.users.find(x => x.login === req.login);
+  if (!u) return false;
+  if (req.action === 'reset-2fa') {
     Object.assign(u, { totpSecret: undefined, totpEnabled: false, totpPending: undefined });
-    d.sessions = d.sessions.filter(s => s.userId !== u.id);
-    return true;
-  });
-  await store.flush();
-  console.log(ok ? `Double authentification désactivée pour « ${login} ». Reconnectez-vous avec le mot de passe seul.` : `Compte « ${login} » introuvable.`);
-  process.exit(ok ? 0 : 1);
+  } else {
+    Object.assign(u, { passwordHash: req.passwordHash, mustChangePassword: true, lockedUntil: undefined, failedAttempts: 0 });
+  }
+  d.sessions = d.sessions.filter(s => s.userId !== u.id);
+  d.audit.unshift({ id: `aud-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: new Date().toISOString(), userId: u.id, userName: 'Système', action: req.action === 'reset-2fa' ? 'Double authentification réinitialisée' : 'Mot de passe réinitialisé', details: `${req.login} (commande de secours sur le serveur)` });
+  return true;
 }
-
-// ----- Commande de secours : mot de passe oublié (seul administrateur, par exemple) -----
-const pwdIdx = process.argv.indexOf('--reset-password');
-if (pwdIdx > 0) {
-  const login = String(process.argv[pwdIdx + 1] || '').trim().toLowerCase();
-  const temp = temporaryPassword();
-  const passwordHash = await hashPassword(temp);
-  const ok = await store.write(d => {
-    const u = d.users.find(x => x.login === login);
-    if (!u) return false;
-    Object.assign(u, { passwordHash, mustChangePassword: true, lockedUntil: undefined, failedAttempts: 0 });
-    d.sessions = d.sessions.filter(s => s.userId !== u.id);
-    d.audit.unshift({ id: `aud-${Date.now().toString(36)}`, at: new Date().toISOString(), userId: u.id, userName: 'Système', action: 'Mot de passe réinitialisé', details: `${login} (commande de secours sur le serveur)` });
-    return true;
-  });
+const rescueDir = path.join(DATA_DIR, 'secours');
+// Demandes enregistrées pendant que le serveur tournait : appliquées maintenant, avant l'ouverture du site.
+if (fs.existsSync(rescueDir)) {
+  for (const f of fs.readdirSync(rescueDir).filter(x => x.endsWith('.json')).sort()) {
+    const file = path.join(rescueDir, f);
+    try {
+      const req = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!['reset-2fa', 'reset-password'].includes(req.action) || typeof req.login !== 'string' || (req.action === 'reset-password' && typeof req.passwordHash !== 'string')) throw new Error('demande invalide');
+      const ok = await store.write(d => applyRescue(d, req));
+      console.log(ok ? `Commande de secours appliquée : ${req.action} pour « ${req.login} ».` : `Commande de secours ignorée : compte « ${req.login} » introuvable.`);
+    } catch (e) {
+      console.error(`Commande de secours ${f} ignorée : ${e.message}`);
+    }
+    fs.rmSync(file, { force: true });
+  }
+}
+const rescueAction = process.argv.includes('--reset-2fa') ? 'reset-2fa' : process.argv.includes('--reset-password') ? 'reset-password' : null;
+if (rescueAction) {
+  const login = String(process.argv[process.argv.indexOf(`--${rescueAction}`) + 1] || '').trim().toLowerCase();
+  const temp = rescueAction === 'reset-password' ? temporaryPassword() : null;
+  const req = { action: rescueAction, login, passwordHash: temp ? await hashPassword(temp) : undefined };
+  const ok = await store.write(d => applyRescue(d, req));
   await store.flush();
-  console.log(ok ? `Mot de passe provisoire de « ${login} » : ${temp}\nÀ changer à la première connexion. Les sessions ouvertes de ce compte sont fermées.` : `Compte « ${login} » introuvable.`);
-  process.exit(ok ? 0 : 1);
+  if (!ok) { console.log(`Compte « ${login} » introuvable.`); process.exit(1); }
+  console.log(rescueAction === 'reset-2fa'
+    ? `Double authentification désactivée pour « ${login} ». Reconnectez-vous avec le mot de passe seul.`
+    : `Mot de passe provisoire de « ${login} » : ${temp}\nÀ changer à la première connexion. Les sessions ouvertes de ce compte sont fermées.`);
+  process.exit(0);
 }
 
 // ----- Chiffrement des secrets (TNB_DATA_KEY) -----

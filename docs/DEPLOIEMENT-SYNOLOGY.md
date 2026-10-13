@@ -1,6 +1,6 @@
 # Ticket Nde Biso — Déploiement en ligne sur Synology DS923+
 
-Version 2.1.2 · 9 octobre 2026
+Version 2.3.6 · 13 octobre 2026
 
 Ce guide met Ticket Nde Biso en ligne, en HTTPS, sur un Synology DS923+ sous DSM 7.4.1, avec MySQL et des sauvegardes automatiques, uniquement depuis l'interface DSM (sans ligne de commande).
 
@@ -19,7 +19,8 @@ Le port 3000 de l'application n'est accessible que depuis le NAS lui-même ; la 
 | NAS | DS923+ sous DSM 7.4.1-90080, avec un volume Btrfs (`volume1`). La mémoire d'origine (4 Go) suffit. |
 | Connexion Internet | une box qui accepte la redirection de ports, avec une **adresse IP publique** (section 3 si votre fournisseur n'en donne pas) |
 | Une adresse | votre nom de domaine (`billets.mondomaine.cd`) ou un nom gratuit Synology (`monnom.synology.me`) |
-| Le Projet Final | `TicketNdeBiso-source-v2.1.x.zip` (dossier `2-Code-source`) |
+| Le code | **Source code (zip)** de la dernière release sur GitHub (`kams77/KolaPos`, release v2.3.6) |
+| L'application des agents | `TicketNdeBiso-Scan-v2.3.6.apk` (même release), pour les téléphones Android des portiques |
 | Un ordinateur | sur le même réseau que le NAS, pour ouvrir DSM dans le navigateur |
 | Un contrat FlexPay | facultatif au début : sans lui, la vente en ligne est désactivée et le guichet fonctionne |
 
@@ -141,8 +142,8 @@ Le code source va dans le dossier `docker` du NAS ; toute la configuration tient
 ### 5.1 Envoyer et décompresser le code
 
 1. Ouvrez **File Station**, puis le dossier partagé **docker**.
-2. **Charger → Charger - Ignorer** (Upload → Upload - Skip) et choisissez `TicketNdeBiso-source-v2.1.2.zip` (Projet Final, dossier `2-Code-source`).
-3. Clic droit sur le fichier → **Extraire → Extraire ici** (Extract → Extract here). Un dossier `ticketndebiso` apparaît.
+2. **Charger → Charger - Ignorer** (Upload → Upload - Skip) et choisissez le **Source code (zip)** de la release v2.3.6.
+3. Clic droit sur le fichier → **Extraire → Extraire ici** (Extract → Extract here), puis renommez le dossier obtenu (`KolaPos-2.3.6`) en **`ticketndebiso`**.
 4. Le chemin complet est donc `/volume1/docker/ticketndebiso`. Le dossier qui nous intéresse est `ticketndebiso/deploy/synology` : il contient `docker-compose.yml` et `ticketndebiso.env.exemple`.
 
 ### 5.2 Créer le fichier de configuration
@@ -194,6 +195,8 @@ La première construction télécharge les images et compile l'application : com
 | `Démarrage refusé : Donnée chiffrée illisible : TNB_DATA_KEY ne correspond pas…` | la clé a été modifiée : remettez la `TNB_DATA_KEY` d'origine (celle de votre coffre-fort) |
 | `MySQL injoignable` | MySQL démarre encore : attendez une minute ; sinon ouvrez le journal de `ticketndebiso-mysql` |
 | `Access denied for user` | les mots de passe MySQL ont été changés après le premier démarrage : remettez les anciens |
+| `Base MySQL … verrouillée par un autre serveur : attente` | normal juste après une coupure brutale (75 s au plus) |
+| `Un autre serveur Ticket Nde Biso utilise déjà la base` | un second serveur tourne sur la même base : arrêtez-le |
 
 Appliquer une modification de `ticketndebiso.env` : **Projet → ticketndebiso → Action → Construire** (Build). Les conteneurs sont recréés avec la nouvelle configuration ; les données restent dans les dossiers du NAS.
 
@@ -272,6 +275,7 @@ Quatre protections se complètent ; les trois premières restent sur le NAS, la 
 | Protection | Ce qu'elle copie | Où | Fréquence |
 | --- | --- | --- | --- |
 | Module Sauvegardes de l'application | toute la base (fichier `.json.gz.enc` chiffré par `TNB_DATA_KEY` et vérifié) | `deploy/synology/data/sauvegardes` | réglable dans **Administration → Sauvegardes** (24 h par défaut) |
+| Archives des événements (v2.3.5) | événements terminés et soldés sortis de la base, chiffrés et anonymisés | `deploy/synology/data/sauvegardes/archives` | à chaque archivage (**Administration → Contrôle → Archives**) |
 | Sauvegarde SQL (conteneur `ticketndebiso-backup`) | la base MySQL complète (`.sql.gz`) | `deploy/synology/sauvegardes-mysql` | chaque nuit à 3 h, 30 jours gardés |
 | Instantanés Btrfs (Snapshot Replication) | tout le dossier partagé `docker` | sur le volume | toutes les heures, par exemple |
 | Hyper Backup | les deux dossiers de sauvegardes et la configuration | disque USB, autre NAS, Synology C2 ou cloud | chaque nuit à 4 h |
@@ -280,7 +284,7 @@ Quatre protections se complètent ; les trois premières restent sur le NAS, la 
 
 1. **Hyper Backup → + → Tâche de sauvegarde de données** (Data backup task).
 2. Destination : **Dossier local et USB** (disque USB branché au NAS), **NAS Synology distant**, **Synology C2 Storage** ou un service cloud (Google Drive, OneDrive…).
-3. Dossiers : dépliez `docker/ticketndebiso/deploy/synology` et cochez `data`, `sauvegardes-mysql` et le fichier `ticketndebiso.env`. Laissez `mysql` décoché : ce sont les fichiers de la base en cours d'utilisation, déjà couverts proprement par `sauvegardes-mysql`.
+3. Dossiers : dépliez `docker/ticketndebiso/deploy/synology` et cochez `data` (archives comprises), `sauvegardes-mysql` et le fichier `ticketndebiso.env`. Laissez `mysql` décoché : ce sont les fichiers de la base en cours d'utilisation, déjà couverts proprement par `sauvegardes-mysql`.
 4. Planification : tous les jours à **04:00**. Rotation : activez-la, par exemple **30 versions**.
 5. Activez le **chiffrement côté client** si la destination est un cloud, et gardez la clé de chiffrement en lieu sûr.
 6. Lancez une première sauvegarde avec **Sauvegarder maintenant** et vérifiez qu'elle se termine en **Réussi**.
@@ -312,7 +316,7 @@ gunzip -c /sauvegardes/ticketndebiso-20261201-0300.sql.gz | MYSQL_PWD="$MYSQL_RO
 ### 10.1 Mettre à jour Ticket Nde Biso
 
 1. Dans le site : **Administration → Sauvegardes → Sauvegarder maintenant** (commentaire « avant mise à jour »).
-2. File Station → `docker` → chargez le nouveau `TicketNdeBiso-source-vX.zip`, clic droit → **Extraire → Extraire ici**, et acceptez de **remplacer** les fichiers existants. Votre `ticketndebiso.env` et vos dossiers `data`, `mysql`, `sauvegardes-mysql` ne sont pas dans le zip : ils sont conservés.
+2. File Station → `docker` → chargez le nouveau **Source code (zip)**, extrayez-le, puis copiez son contenu **par-dessus** le dossier `ticketndebiso` en remplaçant les fichiers existants. Votre `ticketndebiso.env` et vos dossiers `data`, `mysql`, `sauvegardes-mysql` ne sont pas dans le zip : ils sont conservés.
 3. **Container Manager → Projet → ticketndebiso → Action → Construire**. Le site est indisponible une à deux minutes.
 4. Vérifiez le journal de `ticketndebiso-app` et ouvrez le site.
 
@@ -336,7 +340,9 @@ Retour en arrière : ré-extrayez l'ancien zip de la même façon, puis **Constr
 | Le certificat n'est pas renouvelé | le port 80 doit rester redirigé vers le NAS en permanence |
 | Les paiements restent « en attente » | adresse de retour FlexPay (section 8.2), et `PUBLIC_URL` identique à l'adresse du site |
 | « Sauvegarde en retard » dans l'application | espace disque : **Gestionnaire de stockage** ; droits du dossier `data` |
-| Téléphone de double authentification perdu, sans autre administrateur | **Conteneur → ticketndebiso-app → Terminal → Créer** (`sh`), tapez `node server/index.mjs --reset-2fa IDENTIFIANT`, puis **redémarrez aussitôt** le conteneur (**Action → Redémarrer**) et reconnectez-vous avec le mot de passe seul |
-| Mot de passe oublié du seul administrateur | Comme ci-dessus, avec `node server/index.mjs --reset-password IDENTIFIANT` : notez le mot de passe provisoire affiché, **redémarrez aussitôt** le conteneur, puis connectez-vous et choisissez un nouveau mot de passe |
+| Téléphone de double authentification perdu, sans autre administrateur | **Conteneur → ticketndebiso-app** (en marche) **→ Terminal → Créer** (`sh`), tapez `node server/index.mjs --reset-2fa IDENTIFIANT` : la demande est enregistrée. **Redémarrez** ensuite le conteneur (**Action → Redémarrer**) : elle est appliquée au démarrage ; reconnectez-vous avec le mot de passe seul |
+| Mot de passe oublié du seul administrateur | Comme ci-dessus, avec `node server/index.mjs --reset-password IDENTIFIANT` : notez le mot de passe provisoire affiché, **redémarrez** le conteneur, puis connectez-vous et choisissez un nouveau mot de passe |
+| Ventes refusées avec « base de données indisponible » | MySQL est arrêté : redémarrez `ticketndebiso-mysql`, tout reprend seul ; les portiques continuent hors ligne |
+| La mémoire du NAS monte | **Administration → Contrôle → Archives** : archivez les événements terminés et soldés |
 
 Les autres questions d'utilisation (ventes, portique, reversements) sont traitées dans le **Manuel utilisateur**.
