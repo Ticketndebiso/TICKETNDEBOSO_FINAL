@@ -85,7 +85,7 @@ if (env.MYSQL_URL) {
   try {
     seed = loadFileDb(DATA_DIR).db; // photographie + journal de la phase de test
 
-    store = await createMysqlStore(env.MYSQL_URL, { seed, ssl: mysqlSslOptions(env) });
+    store = await createMysqlStore(env.MYSQL_URL, { seed, ssl: mysqlSslOptions(env), verifyTracking: env.TNB_VERIFY_TRACKING === '1' });
   } catch (e) {
     console.error(e.message);
     process.exit(1);
