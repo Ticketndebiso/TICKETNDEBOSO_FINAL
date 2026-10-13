@@ -31,6 +31,11 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.3.7 — Synology : commandes de secours, guide à jour
+
+- Commandes de secours `--reset-2fa` et `--reset-password` utilisables avec MySQL, conteneur en marche : demande enregistrée, appliquée au redémarrage.
+- Guide `docs/DEPLOIEMENT-SYNOLOGY.md` mis à jour pour la 2.3.x (archives, verrou MySQL, mise à jour depuis le code source).
+
 ## Nouveautés 2.3.6 — relecture défensive
 
 - **Double authentification** : l'activer demande une identité confirmée récemment (mot de passe) ; l'activer ou la désactiver ferme les autres sessions ouvertes du compte.

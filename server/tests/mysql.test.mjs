@@ -123,6 +123,21 @@ try {
   st = (await api('GET', '/api/state')).json;
   ok(st.passes.length === jsonPasses, `import : ${jsonPasses} billets et les comptes repris (connexion admin OK)`);
   await stop(s);
+  // Commande de secours pendant que le serveur tourne (Synology : terminal du conteneur en marche) :
+  // demande enregistrée, appliquée au redémarrage.
+  const dRes = tmp('tnb-secours');
+  s = await start(3304, { MYSQL_URL: URL1, DATA_DIR: dRes });
+  const { spawnSync } = await import('node:child_process');
+  const out = spawnSync(process.execPath, ['server/index.mjs', '--reset-password', 'chef'], { env: { ...process.env, MYSQL_URL: URL1, DATA_DIR: dRes }, encoding: 'utf8', timeout: 20000 });
+  const temp = /valable après le redémarrage : (\S+)/.exec(out.stdout)?.[1];
+  ok(out.status === 0 && /Demande enregistrée/.test(out.stdout) && temp, 'secours avec MySQL, serveur en marche : demande enregistrée (pas de blocage par le verrou)', out.stdout + out.stderr);
+  await stop(s);
+  s = await start(3304, { MYSQL_URL: URL1, DATA_DIR: dRes });
+  ok(/Commande de secours appliquée : reset-password/.test(s.log()), 'au redémarrage : la demande de secours est appliquée');
+  const lr = await fetch('http://127.0.0.1:3304/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'kolapass' }, body: JSON.stringify({ login: 'chef', password: temp }) });
+  ok(lr.status === 200 && (await lr.json()).user.mustChangePassword === true, 'connexion avec le mot de passe provisoire (à changer)');
+  ok(fs.readdirSync(path.join(dRes, 'secours')).length === 0, 'demande supprimée une fois appliquée');
+  await stop(s);
 } catch (e) {
   console.error(`✗ Erreur : ${e.stack || e.message}`);
   process.exit(1);
