@@ -98,6 +98,9 @@ nano .env.production
 | `REQUIRE_2FA` | `true` : double authentification obligatoire (administrateurs, organisateurs) | `true` |
 | `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD` | deux mots de passe longs et aléatoires | `openssl rand -base64 24` |
 | `PAYMENT_PROVIDER` | `flexpay`, ou `off` pour ouvrir la billetterie sans vente en ligne | `flexpay` |
+| `VERIFICATION` | `on` : vérification des comptes (SMS + e-mail) obligatoire ; `off` : désactivée (déconseillé) | `on` |
+| `SMS_PROVIDER`, `AT_USERNAME`, `AT_API_KEY`, `AT_SENDER_ID` | SMS par Africa's Talking (ou `SMS_PROVIDER=webhook` + `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_TOKEN` pour votre agrégateur) | compte Africa's Talking |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | messagerie qui envoie les codes aux organisateurs (`SMTP_SECURE` : `starttls` sur 587, `ssl` sur 465) | votre messagerie |
 | `FLEXPAY_ENV` | `live` (argent réel) | `live` |
 | `FLEXPAY_MERCHANT`, `FLEXPAY_TOKEN` | **fournis par FlexPay** | — |
 | `FLEXPAY_API_URL`, `FLEXPAY_CHECK_URL`, `FLEXPAY_CARD_URL` | seulement si FlexPay vous donne d'autres adresses | (vide) |

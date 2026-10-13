@@ -9,6 +9,7 @@ import { SvgQrCode } from './SvgQrCode';
 import { formatDateTime } from '../utils/format';
 import { CheckoutModal, Modal, cdf, localPhone, ticketLink, usd } from './CheckoutModal';
 import { ORDER_STATUS, formatAmount } from './OnlineOrdersView';
+import { VerifyAccount } from './VerifyAccount';
 
 type View = PublicView | 'tickets' | 'orders';
 // Adresses partageables (ex. …/#tarifs).
@@ -311,7 +312,12 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
         />
       )}
 
-      {checkout && catalog && user && (
+      {user?.mustVerify?.length ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-label="Vérifiez votre compte">
+          <VerifyAccount user={user} onUserChange={onAuthenticated} onLogout={onLogout} />
+        </div>
+      ) : null}
+      {checkout && catalog && user && !user.mustVerify?.length && (
         <CheckoutModal
           catalog={catalog}
           user={user}

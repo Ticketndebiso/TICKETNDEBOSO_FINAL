@@ -1,4 +1,4 @@
-# Sécurité des données et vie privée — Ticket Nde Biso v2.3.6
+# Sécurité des données et vie privée — Ticket Nde Biso v2.4.0
 
 Ce document présente les audits de la plateforme (octobre 2026) : comment les données des utilisateurs sont protégées, ce qui a été corrigé dans les versions 2.2.0, 2.2.2, 2.3.1 et 2.3.4 (volatilité des données et tests d'attaque), qui voit quoi, et ce qui reste à faire de votre côté avant la mise en service.
 
@@ -109,7 +109,7 @@ Tout le serveur (authentification, sessions, API, contrôle des droits, données
 
 ### Risques résiduels (acceptés pour la phase de test, à traiter ensuite)
 
-1. **Numéros de téléphone non vérifiés** (clients) et **e-mails non vérifiés** (organisateurs) : à brancher avec un fournisseur SMS et un service d'e-mail. En attendant, l'administrateur valide chaque organisateur et vérifie ses coordonnées par téléphone.
+1. ~~Numéros et e-mails non vérifiés~~ : **traité en 2.4.0** (voir « Vérification des comptes » ci-dessous).
 2. **Mot de passe oublié** : procédure manuelle par l'assistance (voir section 6).
 3. **Téléphones des agents** : la liste des billets (noms des porteurs) et la session sont gardées dans l'espace privé de l'application, chiffré par Android (chiffrement du stockage, obligatoire depuis Android 10). Exigez un verrouillage d'écran sur ces téléphones et déconnectez-vous après l'événement (la liste est effacée).
 4. **Organisateurs** : ils ne peuvent pas supprimer eux-mêmes leur compte (données comptables à conserver) ; l'administrateur le désactive sur demande, une fois les reversements soldés.
@@ -164,6 +164,19 @@ Tout le serveur (authentification, sessions, API, contrôle des droits, données
 | **Copie externe du stockage fichier** | `deploy/sauvegarde.sh` copie `kolapass.journal` puis `kolapass.json`. Les lignes du journal sont numérotées, donc jamais rejouées deux fois. |
 | **MySQL indisponible pendant un événement** | Comportement voulu : les ventes sont refusées pendant la panne plutôt que confirmées sans être enregistrées, et les portiques passent hors ligne. Supervisez `/api/health` (503 pendant la panne). |
 
+### Vérification des comptes (2.4.0)
+
+| Point | Mesure |
+| --- | --- |
+| Client inscrit avec le numéro de quelqu'un d'autre | code à 6 chiffres par **SMS** ; tant qu'il n'est pas saisi, le compte ne peut rien faire (ni achat, ni données) |
+| Organisateur avec un faux téléphone ou une fausse adresse | **SMS + e-mail** obligatoires avant le contrat, les événements et les reversements |
+| Devinette du code | 6 chiffres, valable 10 min, 5 essais, puis nouveau code obligatoire ; codes conservés sous forme d'empreinte seulement |
+| Harcèlement d'un numéro, coût des SMS | un renvoi par minute, 5 codes par heure et par compte, limites par adresse IP |
+| Numéro « réservé » par un inconnu | un compte jamais vérifié est remplacé par une nouvelle inscription après 30 minutes (sauf achat) ; un compte vérifié ne l'est jamais |
+| SMS ou e-mail qui n'arrive pas | l'administrateur peut marquer un canal comme vérifié après contrôle (confirmation d'identité, journal d'audit) |
+| Faux serveur de messagerie | certificat TLS vérifié avant l'envoi du mot de passe SMTP ; adresses piégées (sauts de ligne) refusées |
+| Exploitation | démarrage refusé sans SMS ni e-mail configurés (ou `VERIFICATION=off`, choix explicite) ; mode « codes dans le journal » interdit |
+
 ### Relecture défensive 2.3.6
 
 | Point renforcé | Mesure |
@@ -205,7 +218,7 @@ Tout le serveur (authentification, sessions, API, contrôle des droits, données
 ## 6. Ce qui reste de votre responsabilité
 
 1. **Mot de passe oublié d'un client** : avant de générer un mot de passe provisoire, **rappelez vous-même** le numéro du compte (ne faites pas confiance au numéro qui appelle) et faites confirmer une commande récente (référence CMD-…, montant). L'application vous le rappelle à chaque fois.
-2. **Numéros non vérifiés** : un client peut s'inscrire avec le numéro de quelqu'un d'autre. La vérification par SMS demande un fournisseur SMS (Africa's Talking, Orange SMS API…) : à brancher quand vous aurez un contrat.
+2. **Vérification des comptes** (2.4.0) : configurez un fournisseur SMS (Africa's Talking, ou votre agrégateur via `SMS_WEBHOOK_URL`) et une messagerie SMTP. Gardez du crédit SMS ; surveillez les envois ratés dans le journal du serveur.
 3. **Inscription** : le message « un compte existe déjà avec ce numéro » révèle qu'un numéro est inscrit. Il est conservé pour l'instant (sinon le client ne comprend pas pourquoi il ne peut pas s'inscrire) ; la vérification SMS le rendra inutile.
 4. **Sauvegardes SQL nocturnes** (`sauvegardes-mysql`, `/var/backups/ticketndebiso`) : elles ne sont pas chiffrées (dossier réservé à l'administrateur, `0700`/`0600`). Chiffrez la destination d'Hyper Backup / de votre copie hors site.
 5. **Organisateurs** : ils voient nom et téléphone de leurs participants (jamais le numéro qui a payé). Le contrat de billetterie leur interdit tout autre usage : les organisateurs inscrits en ligne l'acceptent avant toute opération ; faites-le signer aux autres.
@@ -219,4 +232,4 @@ Tout le serveur (authentification, sessions, API, contrôle des droits, données
 
 ## 7. Vérifications automatiques
 
-`node server/tests/privacy.test.mjs` (66 vérifications), `durcissement.test.mjs` (46), `organisateurs.test.mjs` (78), `audit-final.test.mjs` (22), `volatilite.test.mjs` (26 : pannes réelles) et `attaques.test.mjs` (32 : attaques et courses), `archives.test.mjs` (39 : archivage), lancés à chaque compilation, contrôlent notamment : organisateurs (contrat, coordonnées, validation, reversements plafonnés), minimisation des données, photos sans métadonnées, copie quotidienne chiffrée, et aussi : vues des agents, énumération, blocage par adresse, 2FA obligatoire, chiffrement des secrets et des sauvegardes, refus d'une mauvaise clé, consentement, export, effacement, durée de conservation, permissions des fichiers, coupures brutales, fichiers endommagés, stockage en panne, opérations interrompues, accès croisés et opérations simultanées. Dans tous les tests, un **contrôle du suivi des modifications** vérifie après chaque enregistrement que la base reconstruite à partir des seules lignes enregistrées est identique à la base en mémoire. Le test MySQL coupe aussi le serveur (`kill -9`) après des ventes, et vérifie qu'un second serveur sur la même base est refusé. Le filtre des journaux Caddy est validé par la compilation automatique (CI).
+`node server/tests/privacy.test.mjs` (66 vérifications), `durcissement.test.mjs` (46), `organisateurs.test.mjs` (78), `audit-final.test.mjs` (22), `volatilite.test.mjs` (26 : pannes réelles) et `attaques.test.mjs` (32 : attaques et courses), `archives.test.mjs` (39 : archivage), `verification.test.mjs` (43 : vérification des comptes), lancés à chaque compilation, contrôlent notamment : organisateurs (contrat, coordonnées, validation, reversements plafonnés), minimisation des données, photos sans métadonnées, copie quotidienne chiffrée, et aussi : vues des agents, énumération, blocage par adresse, 2FA obligatoire, chiffrement des secrets et des sauvegardes, refus d'une mauvaise clé, consentement, export, effacement, durée de conservation, permissions des fichiers, coupures brutales, fichiers endommagés, stockage en panne, opérations interrompues, accès croisés et opérations simultanées. Dans tous les tests, un **contrôle du suivi des modifications** vérifie après chaque enregistrement que la base reconstruite à partir des seules lignes enregistrées est identique à la base en mémoire. Le test MySQL coupe aussi le serveur (`kill -9`) après des ventes, et vérifie qu'un second serveur sur la même base est refusé. Le filtre des journaux Caddy est validé par la compilation automatique (CI).

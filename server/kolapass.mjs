@@ -148,7 +148,7 @@ export function onboardingOf(db, u) {
 }
 
 export function publicUser(u) {
-  const { passwordHash, failedAttempts, totpSecret, totpPending, totpLastCounter, ...rest } = u;
+  const { passwordHash, failedAttempts, totpSecret, totpPending, totpLastCounter, verifyCodes, ...rest } = u;
   return rest;
 }
 

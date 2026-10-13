@@ -49,6 +49,8 @@ jobs:
         run: node server/tests/attaques.test.mjs
       - name: Archivage 2.3.5 (conditions, fichier chiffré et anonymisé, retrait de la base, restauration)
         run: node server/tests/archives.test.mjs
+      - name: Vérification des comptes 2.4.0 (SMS, e-mail, SMTP STARTTLS, Africa's Talking, limites)
+        run: node server/tests/verification.test.mjs
       - name: Contrat de l'application Android (base vierge)
         run: |
           TNB_VERIFY_TRACKING=1 NODE_ENV=production SETUP_CODE=code-and PORT=3101 DATA_DIR=/tmp/kp-and node server/index.mjs &
@@ -107,7 +109,7 @@ jobs:
         working-directory: deploy
         run: |
           cp .env.production.example .env.production
-          sed -i 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/; s/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/; s/^MYSQL_PASSWORD=.*/MYSQL_PASSWORD=mdp-app-ci-2026/; s/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=mdp-root-ci-2026/; s/^DOMAINE=.*/DOMAINE=billets.exemple.cd/; s/^FLEXPAY_MERCHANT=.*/FLEXPAY_MERCHANT=TEST/; s/^FLEXPAY_TOKEN=.*/FLEXPAY_TOKEN=TEST/' .env.production
+          sed -i 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/; s/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/; s/^MYSQL_PASSWORD=.*/MYSQL_PASSWORD=mdp-app-ci-2026/; s/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=mdp-root-ci-2026/; s/^DOMAINE=.*/DOMAINE=billets.exemple.cd/; s/^FLEXPAY_MERCHANT=.*/FLEXPAY_MERCHANT=TEST/; s/^FLEXPAY_TOKEN=.*/FLEXPAY_TOKEN=TEST/; s/^AT_USERNAME=.*/AT_USERNAME=ci/; s/^AT_API_KEY=.*/AT_API_KEY=ci-cle/; s/^SMTP_HOST=.*/SMTP_HOST=smtp.exemple.cd/; s/^MAIL_FROM=.*/MAIL_FROM=no-reply@exemple.cd/' .env.production
           docker compose --env-file .env.production -f docker-compose.production.yml up -d --build app mysql
           for i in $(seq 1 60); do docker compose --env-file .env.production -f docker-compose.production.yml exec -T app wget -qO- http://127.0.0.1:3000/api/health && break; sleep 3; done
           docker compose --env-file .env.production -f docker-compose.production.yml logs app | tail -20
@@ -139,7 +141,7 @@ jobs:
         working-directory: deploy
         run: |
           cp .env.production.example .env.production
-          sed -i 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/; s/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/; s/^DOMAINE=.*/DOMAINE=billets.exemple.cd/; s|^MYSQL_URL=.*|MYSQL_URL=mysql://tnb:mdp-tnb-ci-2026@host.docker.internal:3306/ticketndebiso|; s/^FLEXPAY_MERCHANT=.*/FLEXPAY_MERCHANT=TEST/; s/^FLEXPAY_TOKEN=.*/FLEXPAY_TOKEN=TEST/' .env.production
+          sed -i 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/; s/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/; s/^DOMAINE=.*/DOMAINE=billets.exemple.cd/; s|^MYSQL_URL=.*|MYSQL_URL=mysql://tnb:mdp-tnb-ci-2026@host.docker.internal:3306/ticketndebiso|; s/^FLEXPAY_MERCHANT=.*/FLEXPAY_MERCHANT=TEST/; s/^FLEXPAY_TOKEN=.*/FLEXPAY_TOKEN=TEST/; s/^AT_USERNAME=.*/AT_USERNAME=ci/; s/^AT_API_KEY=.*/AT_API_KEY=ci-cle/; s/^SMTP_HOST=.*/SMTP_HOST=smtp.exemple.cd/; s/^MAIL_FROM=.*/MAIL_FROM=no-reply@exemple.cd/' .env.production
           docker compose --env-file .env.production -f docker-compose.externe.yml up -d --build app
           for i in $(seq 1 60); do docker compose --env-file .env.production -f docker-compose.externe.yml exec -T app wget -qO- http://127.0.0.1:3000/api/health && break; sleep 3; done
           docker compose --env-file .env.production -f docker-compose.externe.yml logs app | tail -20
@@ -161,7 +163,7 @@ jobs:
           sudo rm -rf /opt/ticketndebiso/app/server/tests
           (cd /opt/ticketndebiso/app/server && sudo npm init -y >/dev/null && sudo npm install --no-audit --no-fund mysql2@^3.11.0 >/dev/null)
           sudo chown -R root:tnb /opt/ticketndebiso/app && sudo chmod -R o-rwx /opt/ticketndebiso/app
-          sed -e 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/' -e 's/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/' -e 's|^MYSQL_URL=.*|MYSQL_URL=mysql://tnb:mdp-tnb-ci-2026@127.0.0.1:3306/ticketndebiso|' -e 's/^PAYMENT_PROVIDER=.*/PAYMENT_PROVIDER=off/' deploy/sans-docker/ticketndebiso.env.example | sudo tee /etc/ticketndebiso/ticketndebiso.env >/dev/null
+          sed -e 's/^SETUP_CODE=.*/SETUP_CODE=code-production-ci-2026/' -e 's/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/' -e 's|^MYSQL_URL=.*|MYSQL_URL=mysql://tnb:mdp-tnb-ci-2026@127.0.0.1:3306/ticketndebiso|' -e 's/^PAYMENT_PROVIDER=.*/PAYMENT_PROVIDER=off/' -e 's/^AT_USERNAME=.*/AT_USERNAME=ci/; s/^AT_API_KEY=.*/AT_API_KEY=ci-cle/; s/^SMTP_HOST=.*/SMTP_HOST=smtp.exemple.cd/; s/^MAIL_FROM=.*/MAIL_FROM=no-reply@exemple.cd/' deploy/sans-docker/ticketndebiso.env.example | sudo tee /etc/ticketndebiso/ticketndebiso.env >/dev/null
           sudo chown root:tnb /etc/ticketndebiso/ticketndebiso.env && sudo chmod 640 /etc/ticketndebiso/ticketndebiso.env
           sudo cp deploy/sans-docker/ticketndebiso.service /etc/systemd/system/
           sudo systemctl daemon-reload && sudo systemctl start ticketndebiso
@@ -203,7 +205,7 @@ jobs:
         working-directory: deploy/synology
         run: |
           cp ticketndebiso.env.exemple ticketndebiso.env
-          sed -i 's|^PUBLIC_URL=.*|PUBLIC_URL=https://billets-ci.synology.me|; s/^SETUP_CODE=.*/SETUP_CODE=code-synology-ci-2026/; s/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/; s/^MYSQL_PASSWORD=.*/MYSQL_PASSWORD=mdpappci2026/; s/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=mdprootci2026/' ticketndebiso.env
+          sed -i 's|^PUBLIC_URL=.*|PUBLIC_URL=https://billets-ci.synology.me|; s/^SETUP_CODE=.*/SETUP_CODE=code-synology-ci-2026/; s/^TNB_DATA_KEY=.*/TNB_DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/; s/^MYSQL_PASSWORD=.*/MYSQL_PASSWORD=mdpappci2026/; s/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=mdprootci2026/; s/^AT_USERNAME=.*/AT_USERNAME=ci/; s/^AT_API_KEY=.*/AT_API_KEY=ci-cle/; s/^SMTP_HOST=.*/SMTP_HOST=smtp.exemple.cd/; s/^MAIL_FROM=.*/MAIL_FROM=no-reply@exemple.cd/' ticketndebiso.env
           docker compose up -d --build
           for i in $(seq 1 60); do curl -fsS http://127.0.0.1:3000/api/health && break; sleep 3; done
           docker compose logs app | tail -20

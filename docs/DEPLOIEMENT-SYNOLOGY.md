@@ -1,6 +1,6 @@
 # Ticket Nde Biso — Déploiement en ligne sur Synology DS923+
 
-Version 2.3.6 · 13 octobre 2026
+Version 2.4.0 · 13 octobre 2026
 
 Ce guide met Ticket Nde Biso en ligne, en HTTPS, sur un Synology DS923+ sous DSM 7.4.1, avec MySQL et des sauvegardes automatiques, uniquement depuis l'interface DSM (sans ligne de commande).
 
@@ -19,10 +19,12 @@ Le port 3000 de l'application n'est accessible que depuis le NAS lui-même ; la 
 | NAS | DS923+ sous DSM 7.4.1-90080, avec un volume Btrfs (`volume1`). La mémoire d'origine (4 Go) suffit. |
 | Connexion Internet | une box qui accepte la redirection de ports, avec une **adresse IP publique** (section 3 si votre fournisseur n'en donne pas) |
 | Une adresse | votre nom de domaine (`billets.mondomaine.cd`) ou un nom gratuit Synology (`monnom.synology.me`) |
-| Le code | **Source code (zip)** de la dernière release sur GitHub (`kams77/KolaPos`, release v2.3.6) |
-| L'application des agents | `TicketNdeBiso-Scan-v2.3.6.apk` (même release), pour les téléphones Android des portiques |
+| Le code | **Source code (zip)** de la dernière release sur GitHub (`kams77/KolaPos`, release v2.4.0) |
+| L'application des agents | `TicketNdeBiso-Scan-v2.4.0.apk` (même release), pour les téléphones Android des portiques |
 | Un ordinateur | sur le même réseau que le NAS, pour ouvrir DSM dans le navigateur |
 | Un contrat FlexPay | facultatif au début : sans lui, la vente en ligne est désactivée et le guichet fonctionne |
+| Un compte SMS | **Africa's Talking** (ou votre agrégateur SMS) : il envoie les codes de vérification des téléphones |
+| Une messagerie | le serveur SMTP de votre messagerie (Google Workspace, Zoho, OVH…) pour les codes envoyés aux organisateurs |
 
 Comptez environ une heure. Tout se fait dans DSM ; aucune ligne de commande n'est nécessaire. Les menus sont donnés en français (entre parenthèses : l'anglais).
 
@@ -142,8 +144,8 @@ Le code source va dans le dossier `docker` du NAS ; toute la configuration tient
 ### 5.1 Envoyer et décompresser le code
 
 1. Ouvrez **File Station**, puis le dossier partagé **docker**.
-2. **Charger → Charger - Ignorer** (Upload → Upload - Skip) et choisissez le **Source code (zip)** de la release v2.3.6.
-3. Clic droit sur le fichier → **Extraire → Extraire ici** (Extract → Extract here), puis renommez le dossier obtenu (`KolaPos-2.3.6`) en **`ticketndebiso`**.
+2. **Charger → Charger - Ignorer** (Upload → Upload - Skip) et choisissez le **Source code (zip)** de la release v2.4.0.
+3. Clic droit sur le fichier → **Extraire → Extraire ici** (Extract → Extract here), puis renommez le dossier obtenu (`KolaPos-2.4.0`) en **`ticketndebiso`**.
 4. Le chemin complet est donc `/volume1/docker/ticketndebiso`. Le dossier qui nous intéresse est `ticketndebiso/deploy/synology` : il contient `docker-compose.yml` et `ticketndebiso.env.exemple`.
 
 ### 5.2 Créer le fichier de configuration
@@ -161,6 +163,10 @@ Le code source va dans le dossier `docker` du NAS ; toute la configuration tient
 | `MYSQL_PASSWORD` | mot de passe de l'application dans MySQL | 24 lettres et chiffres au hasard |
 | `MYSQL_ROOT_PASSWORD` | mot de passe administrateur de MySQL, différent du précédent | 24 lettres et chiffres au hasard |
 | `PAYMENT_PROVIDER` | `off` pour l'instant ; `flexpay` quand le contrat est signé (section 8) | `off` |
+| `AT_USERNAME`, `AT_API_KEY` | identifiants Africa's Talking (vérification des téléphones par SMS) ; `AT_SENDER_ID` = nom d'expéditeur validé, facultatif | `ticketndebiso`, clé de l'API |
+| `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | messagerie qui envoie les codes aux organisateurs (`SMTP_PORT=587`, `SMTP_SECURE=starttls` ; port 465 → `ssl`) | `smtp.zoho.com`, `no-reply@mondomaine.cd` |
+
+> **Vérification des comptes** : les clients confirment leur téléphone (SMS), les organisateurs leur téléphone et leur e-mail. Sans SMS ni messagerie configurés, le serveur refuse de démarrer en exploitation. Votre agrégateur SMS n'est pas Africa's Talking : `SMS_PROVIDER=webhook`, `SMS_WEBHOOK_URL` (adresse https qui reçoit `{to, message}`) et `SMS_WEBHOOK_TOKEN`. Pour démarrer sans vérification (déconseillé) : `VERIFICATION=off`.
 
 Règles d'écriture : pas d'espace autour de `=`, pas de guillemets, et uniquement des lettres et des chiffres dans les mots de passe (les caractères `@ : / # %` posent problème). Le générateur de mots de passe de votre navigateur ou de votre gestionnaire de mots de passe, réglé sur « lettres et chiffres », fait l'affaire.
 
@@ -195,6 +201,8 @@ La première construction télécharge les images et compile l'application : com
 | `Démarrage refusé : Donnée chiffrée illisible : TNB_DATA_KEY ne correspond pas…` | la clé a été modifiée : remettez la `TNB_DATA_KEY` d'origine (celle de votre coffre-fort) |
 | `MySQL injoignable` | MySQL démarre encore : attendez une minute ; sinon ouvrez le journal de `ticketndebiso-mysql` |
 | `Access denied for user` | les mots de passe MySQL ont été changés après le premier démarrage : remettez les anciens |
+| `SMS : choisissez SMS_PROVIDER…` ou `E-mail : SMTP_HOST et MAIL_FROM obligatoires` | renseignez le compte SMS et la messagerie dans `ticketndebiso.env` |
+| `Vérification : envoi SMS impossible` (à l'inscription) | crédit Africa's Talking épuisé, clé fausse ou numéro mal formé ; les clients voient « Le SMS n'a pas pu être envoyé » |
 | `Base MySQL … verrouillée par un autre serveur : attente` | normal juste après une coupure brutale (75 s au plus) |
 | `Un autre serveur Ticket Nde Biso utilise déjà la base` | un second serveur tourne sur la même base : arrêtez-le |
 
