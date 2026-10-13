@@ -31,7 +31,7 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
-## Nouveautés 2.4.8 — tableau de bord embelli
+## Nouveautés 2.4.8 et 2.4.9 — tableau de bord embelli
 
 - En-tête d'accueil (bonjour, date, en direct) avec filtres, et bandeau de chiffres : événements à venir, billets émis, organisateurs validés, visiteurs du jour.
 - Administrateur : cartes « À traiter » cliquables (organisateurs, coordonnées, reversements, messages, remboursements) dans le tableau de bord.
