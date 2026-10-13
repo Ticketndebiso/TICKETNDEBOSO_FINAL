@@ -51,6 +51,7 @@ import {
   Barcode,
   Scissors,
   Video,
+  ImagePlus,
 } from 'lucide-react';
 import {
   AccessLogEntry,
@@ -79,6 +80,7 @@ import { TicketPassDetailModal } from './TicketPassDetailModal';
 import { TicketBatchModal } from './TicketBatchModal';
 import { TicketBatchPrintModal } from './TicketBatchPrintModal';
 import { EventEditModal, type EventEdit } from './EventEditModal';
+import { compressImage } from '../utils/image';
 import { INITIAL_USER_SESSIONS } from '../data/initialData';
 
 export type SubTab =
@@ -118,6 +120,8 @@ interface TicketingProjectViewProps {
     onlineSale?: boolean;
     /** Formule tarifaire (Concerts, Concerts Pro, Billetterie en ligne) : fixe la commission. */
     plan?: string;
+    /** Photo facultative (data URL JPEG compressée dans le navigateur). */
+    imageDataUrl?: string;
   }) => TicketingEvent | Promise<TicketingEvent>;
   onPurchaseTicketPasses: (payload: {
     eventId: string;
@@ -408,6 +412,17 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   const [evtCity, setEvtCity] = useState('Kinshasa');
   const [evtDescription, setEvtDescription] = useState('');
   const [evtOnlineSale, setEvtOnlineSale] = useState(true);
+  // Photo facultative de l'événement : compressée dans le navigateur, envoyée avec la création.
+  const [evtImage, setEvtImage] = useState<string | null>(null);
+  const [evtImageBusy, setEvtImageBusy] = useState(false);
+  const [evtImageError, setEvtImageError] = useState<string | null>(null);
+  const evtImageRef = useRef<HTMLInputElement>(null);
+  const pickEvtImage = async (file: File) => {
+    setEvtImageBusy(true); setEvtImageError(null);
+    try { setEvtImage(await compressImage(file)); }
+    catch (err) { setEvtImageError(err instanceof Error ? err.message : 'Image illisible.'); }
+    finally { setEvtImageBusy(false); if (evtImageRef.current) evtImageRef.current.value = ''; }
+  };
   const [evtDate, setEvtDate] = useState(() => {
     const d = new Date(Date.now() + 30 * 86400000);
     d.setHours(19, 0, 0, 0);
@@ -552,6 +567,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       description: evtDescription.trim(),
       onlineSale: evtOnlineSale,
       plan: plans.length && isAdminUser ? evtPlan : undefined,
+      imageDataUrl: evtImage || undefined,
     });
     } catch {
       return; // message d'erreur affiché par l'application
@@ -559,6 +575,8 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
     setEvtTitle('');
     setEvtVenue('');
     setEvtDescription('');
+    setEvtImage(null);
+    setEvtImageError(null);
     setEvtOnlineSale(true);
     setEvtCommissionType('default');
     setEvtCustomCommission('10.0');
@@ -2464,6 +2482,27 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                   placeholder="Programme, artistes, horaires d'ouverture des portes, accès…"
                   className="w-full rounded-xl border-2 border-sky-200 bg-white px-3 py-2 text-slate-800"
                 />
+                <div className="mt-3 space-y-1.5">
+                  <p className="font-bold text-slate-700">Photo de l'événement (facultatif)</p>
+                  <div className="flex items-center gap-3">
+                    <div className="flex aspect-[16/9] w-36 shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 border-sky-200 bg-slate-50 text-[11px] text-slate-400">
+                      {evtImage ? <img src={evtImage} alt="Aperçu de la photo" className="h-full w-full object-cover" /> : 'Aucune photo'}
+                    </div>
+                    <div className="space-y-1.5">
+                      <input ref={evtImageRef} id="evt-image" type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) pickEvtImage(f); }} />
+                      <button type="button" disabled={evtImageBusy} onClick={() => evtImageRef.current?.click()} className="flex items-center gap-1.5 rounded-xl border-2 border-slate-800 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 disabled:opacity-60">
+                        <ImagePlus className="h-4 w-4" /> {evtImageBusy ? 'Préparation…' : evtImage ? 'Changer la photo' : 'Joindre une photo'}
+                      </button>
+                      {evtImage && (
+                        <button type="button" onClick={() => setEvtImage(null)} className="flex items-center gap-1.5 rounded-xl border-2 border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-800">
+                          <Trash2 className="h-4 w-4" /> Retirer
+                        </button>
+                      )}
+                      <p className="text-[11px] text-slate-500">JPEG, PNG ou WebP, format paysage (16/9) conseillé ; compressée automatiquement. Sans photo, la carte affiche le titre.</p>
+                    </div>
+                  </div>
+                  {evtImageError && <p role="alert" className="text-[11px] font-bold text-rose-800">{evtImageError}</p>}
+                </div>
                 <label className="mt-2 flex items-center gap-2 font-semibold text-slate-700">
                   <input type="checkbox" checked={evtOnlineSale} onChange={(e) => setEvtOnlineSale(e.target.checked)} className="h-4 w-4 accent-rose-700" />
                   Mettre en vente en ligne (les clients peuvent acheter et payer sur le site)
@@ -2546,7 +2585,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                     ))}
                   </div>
                   <p className="text-[11px] text-slate-500">{plans.find(p => p.id === evtPlan)?.description}</p>
-                  <p className="text-[11px] text-slate-500">Après la création, ajoutez la photo de l'événement avec le bouton « Modifier ».</p>
+                  <p className="text-[11px] text-slate-500">La photo peut aussi être ajoutée ou changée plus tard avec le bouton « Modifier ».</p>
                 </fieldset>
               )}
               {!isAdminUser && (() => {
@@ -2563,7 +2602,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                     <p className={`text-[11px] font-semibold ${approved ? 'text-emerald-800' : 'text-amber-800'}`}>
                       {approved ? 'Votre compte est validé : l\'événement est publié dès sa création.' : 'Votre compte est en attente de validation : l\'événement sera publié automatiquement dès la validation.'}
                     </p>
-                    <p className="text-[11px] text-slate-500">Après la création, ajoutez la photo de l'événement avec le bouton « Modifier ».</p>
+                    <p className="text-[11px] text-slate-500">La photo peut aussi être ajoutée ou changée plus tard avec le bouton « Modifier ».</p>
                   </div>
                 );
               })()}
