@@ -11,6 +11,7 @@
 // enregistrements sont ajoutés en tête (`unshift`, collections « front ») ou en fin (`push`, « back »).
 
 const RAW = Symbol('raw');
+const LOOKUP = Symbol('lookup');
 const isObj = v => v !== null && typeof v === 'object';
 
 /** Valeur brute (sans proxy), en profondeur pour les nouvelles valeurs (aucun proxy ne doit entrer dans la base). */
@@ -27,14 +28,14 @@ function unwrapDeep(v, seen = new Set()) {
 }
 export const unwrap = v => (isObj(v) && v[RAW]) || v;
 
-const MUTATORS = new Set(['push', 'unshift', 'splice', 'pop', 'shift', 'sort', 'reverse', 'fill', 'copyWithin']);
+const MUTATORS = new Set(['push', 'unshift', 'splice', 'pop', 'shift', 'sort', 'reverse', 'fill', 'copyWithin', 'removeWhere']);
 
 /**
  * @param db           base brute (objet)
  * @param collections  { nom: { key: 'id', dir: 'front' | 'back' } }
  * @param onDirty      appelé quand une modification est faite hors transaction (pour programmer l'enregistrement)
  */
-export function createTracker(db, collections, { onDirty = () => {} } = {}) {
+export function createTracker(db, collections, { onDirty = () => {}, indexes = { passes: ['passCode'] } } = {}) {
   const proxies = new WeakMap(); // objet brut → proxy
   const ctxOf = new WeakMap();   // objet brut → { name, rec } (enregistrement) ou { meta: clé }
   // Modifications en attente d'enregistrement.
@@ -50,6 +51,39 @@ export function createTracker(db, collections, { onDirty = () => {} } = {}) {
     return m;
   }
   let undo = null; // journal d'annulation de la transaction en cours (null : hors transaction)
+
+  // Index secondaires (ex. code du billet → billet) : recherche instantanée au portique, quelle que soit la
+  // taille de la base. Clé en majuscules (les codes se comparent sans tenir compte de la casse).
+  const idx = {};
+  const norm = v => (v === undefined || v === null ? null : String(v).toUpperCase());
+  function buildIndex(name) {
+    if (!indexes[name]) return;
+    idx[name] = {};
+    for (const f of indexes[name]) {
+      const m = new Map();
+      for (const r of db[name] || []) if (isObj(r)) { const k = norm(r[f]); if (k !== null) m.set(k, r); }
+      idx[name][f] = m;
+    }
+  }
+  for (const name of Object.keys(indexes)) if (collections[name]) buildIndex(name);
+  function indexAdd(name, rec) { const ix = idx[name]; if (!ix) return; for (const f of Object.keys(ix)) { const k = norm(rec[f]); if (k !== null) ix[f].set(k, rec); } }
+  function indexDel(name, rec) { const ix = idx[name]; if (!ix) return; for (const f of Object.keys(ix)) { const k = norm(rec[f]); if (k !== null && ix[f].get(k) === rec) ix[f].delete(k); } }
+  /** Champ indexé modifié directement sur l'enregistrement. */
+  function indexField(t, k, oldV, newV) {
+    const ctx = ctxOf.get(t);
+    if (!ctx || ctx.meta !== undefined || ctx.rec !== t) return;
+    const m = idx[ctx.name]?.[k];
+    if (!m) return;
+    const o = norm(oldV); if (o !== null && m.get(o) === t) m.delete(o);
+    const n = norm(newV); if (n !== null && members[ctx.name].get(keyOf(ctx.name, t)) === t) m.set(n, t);
+  }
+  /** Recherche par champ indexé (ou par clé de la collection). */
+  function lookup(name, field, value) {
+    if (field === collections[name]?.key) return members[name].get(String(value));
+    const m = idx[name]?.[field];
+    if (!m) return undefined;
+    return m.get(norm(value));
+  }
 
   const keyOf = (name, rec) => String(rec[collections[name].key]);
   function setOf(map, name) { let s = map.get(name); if (!s) { s = new Set(); map.set(name, s); } return s; }
@@ -67,6 +101,7 @@ export function createTracker(db, collections, { onDirty = () => {} } = {}) {
       if (!isObj(it)) continue;
       const k = keyOf(name, it);
       m.set(k, it); added.add(k); removed?.delete(k);
+      indexAdd(name, it);
     }
     touched();
   }
@@ -76,7 +111,7 @@ export function createTracker(db, collections, { onDirty = () => {} } = {}) {
     for (const it of items) {
       if (!isObj(it)) continue;
       const k = keyOf(name, it);
-      if (m.get(k) === it) { m.delete(k); removed.add(k); dirty.added.get(name)?.delete(k); }
+      if (m.get(k) === it) { m.delete(k); removed.add(k); dirty.added.get(name)?.delete(k); indexDel(name, it); }
     }
     touched();
   }
@@ -88,6 +123,7 @@ export function createTracker(db, collections, { onDirty = () => {} } = {}) {
     const removed = setOf(dirty.removed, name);
     for (const k of before.keys()) if (!members[name].has(k)) removed.add(k);
     for (const k of members[name].keys()) removed.delete(k); // supprimé puis remis (restauration)
+    buildIndex(name);
     touched();
   }
 
@@ -111,16 +147,18 @@ export function createTracker(db, collections, { onDirty = () => {} } = {}) {
       const had = Object.prototype.hasOwnProperty.call(t, k);
       const old = t[k];
       if (had && old === nv) return true;
-      if (undo) undo.push(() => { if (had) t[k] = old; else delete t[k]; });
+      if (undo) undo.push(() => { if (had) t[k] = old; else delete t[k]; indexField(t, k, nv, old); });
       t[k] = nv;
+      indexField(t, k, old, nv);
       markRec(ctxOf.get(t));
       return true;
     },
     deleteProperty(t, k) {
       if (!Object.prototype.hasOwnProperty.call(t, k)) return true;
       const old = t[k];
-      if (undo) undo.push(() => { t[k] = old; });
+      if (undo) undo.push(() => { t[k] = old; indexField(t, k, undefined, old); });
       delete t[k];
+      indexField(t, k, old, undefined);
       markRec(ctxOf.get(t));
       return true;
     },
@@ -148,6 +186,18 @@ export function createTracker(db, collections, { onDirty = () => {} } = {}) {
         return removedItems.map(wrapRec);
       },
       pop() { const r = arr.pop(); if (r !== undefined) { if (undo) undo.push(() => { arr.push(r); markRebuild(name); }); markRemoved(name, [r]); } return wrapRec(r); },
+      /** Retrait en bloc (archivage) : une seule passe, enregistré comme suppressions (pas de réécriture complète). */
+      removeWhere(fn) {
+        const keep = []; const gone = [];
+        for (const r of arr) (fn(r) ? gone : keep).push(r);
+        if (!gone.length) return 0;
+        const before = arr.slice();
+        arr.length = 0;
+        for (const r of keep) arr.push(r);
+        if (undo) undo.push(() => { arr.length = 0; for (const r of before) arr.push(r); markRebuild(name); });
+        markRemoved(name, gone);
+        return gone.length;
+      },
       shift() { const r = arr.shift(); if (r !== undefined) { if (undo) undo.push(() => { arr.unshift(r); markRebuild(name); }); markRemoved(name, [r]); } return wrapRec(r); },
     };
     for (const m of ['sort', 'reverse', 'fill', 'copyWithin']) {
@@ -217,6 +267,7 @@ export function createTracker(db, collections, { onDirty = () => {} } = {}) {
   const root = new Proxy(db, {
     get(t, k) {
       if (k === RAW) return t;
+      if (k === LOOKUP) return (name, field, value) => { const r = lookup(name, field, value); return isObj(r) ? wrap(r, { name, rec: r }) : r; };
       const v = t[k];
       if (collections[k] && Array.isArray(v)) return collection(k);
       return isObj(v) ? wrap(v, { meta: k }) : v;
@@ -282,7 +333,8 @@ export function createTracker(db, collections, { onDirty = () => {} } = {}) {
           const found = [];
           const want = new Set([...addedKeys].filter(k => m.has(k)));
           const front = collections[name].dir === 'front';
-          for (let i = 0; i < arr.length && found.length < want.size; i++) {
+          // Les ajouts doivent occuper les `want.size` premières (front) ou dernières (back) places.
+          for (let i = 0; i < Math.min(arr.length, want.size); i++) {
             const r = arr[front ? i : arr.length - 1 - i];
             if (isObj(r) && want.has(keyOf(name, r))) found.push(r);
           }
@@ -316,6 +368,17 @@ export function createTracker(db, collections, { onDirty = () => {} } = {}) {
     /** Tout est à réécrire (restauration d'une sauvegarde, première écriture). */
     markAll() { for (const k of Object.keys(db)) after(k); },
   };
+}
+
+/**
+ * Recherche d'un enregistrement par champ indexé (code du billet…) ou par clé : instantanée dans une
+ * transaction ; ailleurs (lecture directe de la base), parcours de la liste.
+ */
+export function findBy(db, name, field, value) {
+  const fn = isObj(db) ? db[LOOKUP] : undefined;
+  if (typeof fn === 'function') return fn(name, field, value);
+  const v = String(value).toUpperCase();
+  return (db[name] || []).find(r => String(r[field] ?? '').toUpperCase() === v);
 }
 
 /** Nombre de lignes d'un lot de modifications (journal, statistiques). */

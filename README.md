@@ -31,6 +31,13 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.3.5 — risques restants traités
+
+- **Archivage des événements terminés et soldés** (Administration → Contrôle → Archives). Leurs billets, scans et commandes quittent la base, donc la mémoire, et vont dans un fichier chiffré et anonymisé de `BACKUP_DIR/archives/`. Un résumé reste sur l'événement ; restauration possible.
+- **Index des codes de billets** : scan durable en 0,7 ms à 150 000 billets (3 600 scans/s).
+- **Un seul serveur par base MySQL** : verrou exclusif ; un second serveur refuse de démarrer.
+- Tests : `archives.test.mjs` (39 vérifications), et un test du second serveur refusé dans le test MySQL.
+
 ## Nouveautés 2.3.4 — données à l'épreuve des pannes, tests d'attaque
 
 Audit de la volatilité des données, avec des pannes réellement provoquées, et tests d'attaque (détails : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md), section 3 ter).

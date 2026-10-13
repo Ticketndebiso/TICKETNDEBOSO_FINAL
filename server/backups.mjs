@@ -230,5 +230,5 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
     try { return JSON.parse(buf.toString('utf8'), safeKeys); } catch { throw new BackupError(400, 'Fichier de sauvegarde illisible.'); }
   }
 
-  return { dir, decodeUpload, list, create, load, restore, restoreData, remove, status, tick, start, stop, fileOf, prune };
+  return { dir, mirrorDir: mirrorDir || null, decodeUpload, list, create, load, restore, restoreData, remove, status, tick, start, stop, fileOf, prune };
 }

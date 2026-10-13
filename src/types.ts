@@ -304,6 +304,19 @@ export interface TicketingEvent {
   approvalDecidedAt?: string;
   /** Photo affichée sur la billetterie publique. */
   imageId?: string;
+  /** Événement archivé : billets, scans et commandes rangés dans un fichier d'archive ; résumé gardé ici. */
+  archived?: EventArchiveSummary;
+}
+
+export interface EventArchiveSummary {
+  at: string;
+  by: string;
+  file: string;
+  sha256: string;
+  bytes: number;
+  counts: { passes: number; used: number; logs: number; orders: number; batches: number; payouts: number; media: number };
+  totals: { grossUSD: number; platformFeeUSD: number; netOrganizerUSD: number; payoutsUSD: number };
+  tiers: Array<{ name: string; sold: number; capacity: number }>;
 }
 
 export type UserRole = 'admin' | 'organizer' | 'agent';

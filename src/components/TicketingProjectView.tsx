@@ -1124,7 +1124,11 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                           <span className="rounded-md border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-800 uppercase tracking-wider">
                             {ev.category}
                           </span>
-                          {ev.approval === 'pending' ? (
+                          {ev.archived ? (
+                            <span title={`${ev.archived.counts.passes} billets, ${ev.archived.counts.used} entrées, recette ${ev.archived.totals.grossUSD} $ — fichier ${ev.archived.file}`} className="rounded-md border border-slate-400 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-800">
+                              Archivé : {ev.archived.counts.passes} billets · {ev.archived.totals.grossUSD} $
+                            </span>
+                          ) : ev.approval === 'pending' ? (
                             <span className="rounded-md border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-950">
                               En attente de validation de votre compte
                             </span>

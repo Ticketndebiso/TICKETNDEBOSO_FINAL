@@ -18,6 +18,7 @@ import {
 import { PaymentError, createPaymentProvider, normalizePhone } from './payments.mjs';
 import { BackupError, validBackupData } from './backups.mjs';
 import { StoreUnavailableError } from './store-core.mjs';
+import { archiveOverview, buildArchive, commitArchive, readArchiveFile, restoreArchive, writeArchiveFile } from './archives.mjs';
 
 const COOKIE = 'kp_session';
 // Au-delà de ce nombre d'échecs sur un même compte (toutes adresses confondues), les essais sur ce compte
@@ -929,6 +930,42 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       }
       return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
     }
+    // Archivage des événements terminés et soldés (administrateur) : fichiers dans BACKUP_DIR/archives.
+    if (p === '/api/archives' || p.startsWith('/api/archives/')) {
+      const user = await requireAdmin({ confirmed: m !== 'GET' });
+      if (!backups) throw new HttpError(503, 'Module de sauvegarde non configuré : archivage indisponible.');
+      const dir = path.join(backups.dir, 'archives');
+      if (p === '/api/archives' && m === 'GET') return send(res, 200, { ...archiveOverview(store.read()), dir });
+      const am = /^\/api\/archives\/([\w-]+)(\/restore)?$/.exec(p);
+      if (am && m === 'POST' && !am[2]) {
+        const ev = store.read().events.find(e => e.id === am[1]);
+        if (!ev) throw new HttpError(404, 'Événement introuvable.');
+        // 1. Fichier d'archive écrit (et forcé sur le disque) AVANT de retirer quoi que ce soit de la base.
+        const { content, summary } = buildArchive(store.read(), ev, user.login);
+        const file = writeArchiveFile(dir, content);
+        if (backups.mirrorDir) {
+          try { fs.mkdirSync(path.join(backups.mirrorDir, 'archives'), { recursive: true }); fs.copyFileSync(path.join(dir, file.name), path.join(backups.mirrorDir, 'archives', file.name)); } catch (e) { console.error(`Archive : copie vers ${backups.mirrorDir} impossible (${e.message})`); }
+        }
+        // 2. Retrait de la base, dans une transaction (refusé si quelque chose a changé entre-temps).
+        let result;
+        try {
+          result = await store.write(d => commitArchive(d, d.users.find(x => x.id === user.id), am[1], file, summary));
+        } catch (e) {
+          try { fs.unlinkSync(path.join(dir, file.name)); } catch { /* déjà absent */ }
+          throw e;
+        }
+        return send(res, 200, { result, version: store.read().version });
+      }
+      if (am && m === 'POST' && am[2]) {
+        const ev = store.read().events.find(e => e.id === am[1]);
+        if (!ev?.archived) throw new HttpError(404, 'Événement archivé introuvable.');
+        const content = readArchiveFile(dir, ev.archived.file, ev.archived.sha256);
+        const result = await store.write(d => restoreArchive(d, d.users.find(x => x.id === user.id), am[1], content));
+        return send(res, 200, { result, version: store.read().version });
+      }
+      throw new HttpError(404, 'Route inconnue.');
+    }
+
     if (p === '/api/backups' || p.startsWith('/api/backups/')) {
       // Liste et création : administrateur ; téléchargement, restauration, suppression : identité confirmée.
       const user = await requireAdmin({ confirmed: p !== '/api/backups' });

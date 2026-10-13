@@ -214,6 +214,8 @@ docker compose --env-file .env.production -f docker-compose.production.yml exec 
 - **Automatique** : le service `backup` écrit chaque nuit `deploy/sauvegardes/ticketndebiso-AAAAMMJJ-HHMM.sql.gz` et garde 30 jours.
 - **Copie hors du serveur (indispensable)** : récupérez régulièrement ce dossier, avec `rsync` vers un autre serveur ou le stockage objet de l'hébergeur.
 - **Module Sauvegardes de l'application** (**Administration → Sauvegardes**) : sauvegardes automatiques planifiées (fréquence et nombre conservé réglables), manuelles, téléchargement, restauration en un clic (avec sauvegarde de sécurité préalable), import d'un fichier. Fichiers dans `deploy/data/sauvegardes/`. Détails : [DEPLOYER-SOI-MEME.md § 9](DEPLOYER-SOI-MEME.md#9-sauvegardes-et-restauration).
+- **Archives des événements** (**Administration → Contrôle → Archives**, v2.3.5) : les événements terminés et soldés quittent la base vers `deploy/data/sauvegardes/archives/` (fichiers chiffrés, anonymisés). Ces fichiers ne sont **pas** dans les sauvegardes MySQL : copiez aussi ce dossier hors du serveur.
+- **Un seul serveur par base** : l'application prend un verrou MySQL ; un second serveur branché sur la même base refuse de démarrer.
 
 Pour restaurer une sauvegarde MySQL :
 

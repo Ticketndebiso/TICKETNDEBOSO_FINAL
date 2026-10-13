@@ -128,6 +128,8 @@ Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-and
 - [ ] Pendant des ventes au guichet, **coupez le serveur brutalement** (fermez la fenêtre, débranchez le NAS ou `docker kill`), puis redémarrez : toutes les ventes et entrées confirmées sont là.
 - [ ] MySQL arrêté pendant l'exploitation (`docker stop` du conteneur MySQL) : les ventes sont refusées avec « base de données indisponible », `/api/health` répond 503, le portique Android passe **hors ligne** et continue à contrôler. MySQL redémarré : tout reprend seul, les scans hors ligne se synchronisent.
 - [ ] Un organisateur essaie d'**avancer** la date d'un événement déjà vendu → refusé ; le **reporter** → accepté.
+- [ ] **Archives** (v2.3.5) : un événement de plus de 30 jours, dont le solde n'est pas reversé, apparaît dans « Pas encore archivables » avec le motif. Une fois le solde reversé : « Archiver… » → ses billets disparaissent de la base, le résumé reste, et le fichier apparaît dans `sauvegardes/archives/`. « Restaurer » → les billets reviennent, avec des noms anonymisés.
+- [ ] MySQL : lancez un **second serveur** sur la même base → il refuse de démarrer (« Un autre serveur Ticket Nde Biso utilise déjà la base »).
 
 ### H. Sécurité et données personnelles
 - [ ] Administrateur resté connecté plus de 5 minutes : « Réinitialiser » un compte, changer un rôle, télécharger ou restaurer une sauvegarde → **fenêtre de confirmation** (mot de passe + code 2FA). 5 erreurs → déconnexion.

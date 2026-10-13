@@ -47,6 +47,10 @@ try {
   // 1. Données réelles dans MySQL, puis redémarrage
   let s = await start(3301, { MYSQL_URL: URL1, DATA_DIR: tmp('tnb-a') });
   ok(/données : MySQL/.test(s.log()), 'serveur démarré sur MySQL');
+  // Un second serveur sur la même base : refusé (il écraserait les données du premier).
+  let second = null;
+  try { await start(3311, { MYSQL_URL: URL1, DATA_DIR: tmp('tnb-2e'), MYSQL_LOCK_WAIT_S: '3' }); } catch (e) { second = e.message; }
+  ok(second && /Un autre serveur Ticket Nde Biso utilise déjà la base MySQL/.test(second), 'second serveur sur la même base MySQL : démarrage refusé', second);
   await run('server/tests/android.test.mjs', 3301);
   ok(true, 'contrat complet (connexion, scans, synchro hors ligne) exécuté sur MySQL');
   let api = await login(3301);

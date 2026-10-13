@@ -60,7 +60,11 @@ const unwrap = v => parse(v)?.value;
  * @param pool  pool mysql2/promise (ou équivalent : query(sql, params), getConnection())
  * @param opts  { seed: base à importer si MySQL est vide (ex. ancien fichier JSON) }
  */
-export async function createMysqlStoreFromPool(pool, { seed = null, log = console, verifyTracking = false } = {}) {
+export async function createMysqlStoreFromPool(pool, { seed = null, log = console, verifyTracking = false, onLockLost = null } = {}) {
+  // ----- Un seul serveur par base -----
+  // Le serveur garde la base en mémoire : deux serveurs sur la même base s'écraseraient mutuellement.
+  // Verrou MySQL exclusif (GET_LOCK), tenu par une connexion dédiée pendant toute la vie du serveur.
+  const lock = await acquireServerLock(pool, log, onLockLost);
   await pool.query(META_DDL);
   for (const name of Object.keys(COLLECTIONS)) await pool.query(ddl(name));
 
@@ -152,7 +156,65 @@ export async function createMysqlStoreFromPool(pool, { seed = null, log = consol
     file: 'MySQL',
     /** Enregistre immédiatement (arrêt du serveur). */
     flush: () => core.drain(),
-    async close() { await core.drain(); await pool.end?.(); },
+    async close() { await core.drain(); await lock.release(); await pool.end?.(); },
+  };
+}
+
+/** Verrou « un seul serveur par base » ; vérifié toutes les 10 s, repris si la connexion a été coupée. */
+async function acquireServerLock(pool, log, onLockLost) {
+  const [[{ db: dbName }]] = await pool.query('SELECT DATABASE() AS db');
+  const name = `ticketndebiso:${dbName}`.slice(0, 64);
+  let conn = null;
+  async function take() {
+    const c = await pool.getConnection();
+    try {
+      // Connexion du verrou abandonnée (serveur éteint d'un coup) : MySQL la ferme et libère le verrou après
+      // 60 s sans activité (au lieu de 8 h par défaut). Le serveur vivant l'interroge toutes les 10 s.
+      await c.query('SET SESSION wait_timeout = 60, SESSION interactive_timeout = 60');
+      const [[{ got }]] = await c.query('SELECT GET_LOCK(?, 0) AS got', [name]);
+      if (Number(got) !== 1) { c.release(); return null; }
+      return c;
+    } catch (e) { c.release(); throw e; }
+  }
+  // Au démarrage, le verrou d'un serveur qui vient de s'éteindre brutalement peut mettre jusqu'à ~70 s à se
+  // libérer : on attend (MYSQL_LOCK_WAIT_S, 75 s par défaut) avant de conclure qu'un autre serveur tourne.
+  const waitS = Number(process.env.MYSQL_LOCK_WAIT_S ?? 75);
+  const t0 = Date.now();
+  conn = await take();
+  while (!conn && Date.now() - t0 < waitS * 1000) {
+    if (Date.now() - t0 < 5500) log.log?.(`Base MySQL « ${dbName} » verrouillée par un autre serveur : attente de sa libération (${waitS} s au plus)…`);
+    await new Promise(r => setTimeout(r, 5000));
+    conn = await take();
+  }
+  if (!conn) {
+    throw new Error(`Un autre serveur Ticket Nde Biso utilise déjà la base MySQL « ${dbName} » : démarrage refusé (deux serveurs sur la même base s'écraseraient). Arrêtez l'autre serveur, ou donnez à celui-ci sa propre base.`);
+  }
+  let stopped = false;
+  const lost = onLockLost || (() => {
+    log.error?.(`Verrou de la base MySQL « ${dbName} » perdu au profit d'un autre serveur : arrêt immédiat pour ne rien écraser (les opérations confirmées sont déjà enregistrées).`);
+    process.exit(1);
+  });
+  const timer = setInterval(async () => {
+    if (stopped) return;
+    try {
+      const [[{ mine }]] = await conn.query('SELECT IS_USED_LOCK(?) = CONNECTION_ID() AS mine', [name]);
+      if (Number(mine) === 1) return;
+    } catch { /* connexion coupée : on tente de reprendre le verrou */ }
+    try { conn.destroy?.(); } catch { /* déjà fermée */ }
+    try {
+      const again = await take();
+      if (again) { conn = again; log.log?.(`Verrou de la base MySQL « ${dbName} » repris après une coupure.`); return; }
+      stopped = true;
+      lost();
+    } catch { /* MySQL injoignable : nouvel essai dans 10 s (les écritures sont suspendues par ailleurs) */ }
+  }, 10_000);
+  timer.unref?.();
+  return {
+    async release() {
+      stopped = true;
+      clearInterval(timer);
+      try { await conn.query('SELECT RELEASE_LOCK(?)', [name]); conn.release(); } catch { /* fermeture */ }
+    },
   };
 }
 
