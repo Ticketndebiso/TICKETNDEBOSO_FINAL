@@ -1,6 +1,11 @@
 // Tableau de bord : chiffres clés, tendances, canaux, catégories, événements, alertes et activité.
 // Graphiques en SVG natif (aucune bibliothèque) : légers, nets, lisibles sur téléphone.
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowRight, BadgeCheck, Banknote, CalendarDays, CheckCircle2, Coins, Globe, Inbox, Landmark, MessageSquare, Percent,
+  ScanLine, ShieldAlert, Ticket, TrendingUp, UserCheck, Users, Wallet,
+} from 'lucide-react';
+import { api } from '../lib/api';
 import type { AccessLogEntry, CurrencyCode, EventTicketPass, OrganizerPayout, StoreSettings, TicketingEvent } from '../types';
 import type { OnlineOrder, OrderStats } from '../lib/api';
 import { formatMoney } from '../utils/format';
@@ -31,9 +36,23 @@ interface Props {
   displayCurrency: CurrencyCode;
   settings: StoreSettings;
   onOpen: (tab: 'events' | 'orders' | 'logs' | 'organizers' | 'admin' | 'scanner') => void;
+  /** Prénom affiché dans l'en-tête. */
+  userName?: string;
+  /** Administrateur : ce qui attend une décision (organisateurs, coordonnées, messages). */
+  todo?: { organizers: number; payouts: number; messages: number; total: number } | null;
+  /** Administrateur : nombre d'organisateurs (validés / total). */
+  organizersCount?: { approved: number; total: number };
 }
 
-export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, orderStats, payouts, balances, isAdmin, displayCurrency, settings, onOpen }) => {
+export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, orderStats, payouts, balances, isAdmin, displayCurrency, settings, onOpen, userName, todo, organizersCount }) => {
+  // Visiteurs du site (administrateur) : aujourd'hui, semaine, mois.
+  const [visits, setVisits] = useState<{ today: number; week: number; month: number } | null>(null);
+  useEffect(() => {
+    if (!isAdmin) return;
+    let on = true;
+    api<{ stats: { today: number; week: number; month: number } }>('GET', '/api/visits').then(r => { if (on) setVisits(r.stats); }).catch(() => {});
+    return () => { on = false; };
+  }, [isAdmin]);
   const [period, setPeriod] = useState<Period>(30);
   const [eventId, setEventId] = useState<string>('all');
   const money = (usd: number) => formatMoney(usd, displayCurrency, settings.rates);
@@ -130,33 +149,84 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
   const periodLabel = { 7: '7 derniers jours', 30: '30 derniers jours', 90: '90 derniers jours', 365: '12 derniers mois' }[period];
   const card = 'rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-[0_1px_2px_rgba(11,11,11,0.04)]';
 
+  const firstName = (userName || '').trim().split(/\s+/)[0];
+  const hour = new Date().getHours();
+  const hello = hour < 12 ? 'Bonjour' : hour < 18 ? 'Bon après-midi' : 'Bonsoir';
+  const today = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const reversable = Object.entries(balances || {}).filter(([k]) => eventId === 'all' || k === eventId).reduce((s, [, v]) => s + Math.max(0, v), 0);
+  const topEvents = [...d.evRows].filter(r => r.revenue > 0 || r.sold > 0).sort((a, b) => b.revenue - a.revenue).slice(0, 5);
+  const upcoming = d.evRows.filter(r => r.upcoming);
+  const todoItems = isAdmin && todo ? [
+    { n: todo.organizers, label: 'organisateur(s) à valider', icon: <UserCheck className="h-5 w-5" />, go: () => onOpen('admin') },
+    { n: todo.payouts, label: 'coordonnée(s) de transfert à vérifier', icon: <Landmark className="h-5 w-5" />, go: () => onOpen('admin') },
+    { n: pendingPayouts.length, label: 'reversement(s) à traiter', icon: <Banknote className="h-5 w-5" />, go: () => onOpen('admin') },
+    { n: todo.messages, label: 'message(s) de contact', icon: <MessageSquare className="h-5 w-5" />, go: () => onOpen('admin') },
+    { n: d.refund.length, label: 'paiement(s) à rembourser', icon: <ShieldAlert className="h-5 w-5" />, go: () => onOpen('orders') },
+  ].filter(x => x.n > 0) : [];
+
   return (
     <div className="space-y-5" data-testid="dashboard">
-      {/* Filtres : une seule rangée au-dessus des graphiques */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-black tracking-tight text-slate-950">Tableau de bord</h1>
-          <p className="text-xs text-slate-500">{eventId === 'all' ? 'Tous les événements' : events.find(e => e.id === eventId)?.title} · {periodLabel} · mis à jour en direct</p>
+      {/* En-tête : accueil, date, filtres */}
+      <header className="overflow-hidden rounded-3xl border border-slate-800 bg-slate-950 text-white shadow-lg">
+        <div className="flex flex-wrap items-end justify-between gap-4 p-5 sm:p-6">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-sky-300">
+              <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" /></span>
+              Tableau de bord · en direct
+            </p>
+            <h1 className="mt-1.5 text-2xl font-black tracking-tight sm:text-3xl">{hello}{firstName ? `, ${firstName}` : ''}</h1>
+            <p className="mt-0.5 text-sm capitalize text-slate-300">{today}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select aria-label="Événement" value={eventId} onChange={e => setEventId(e.target.value)} className="max-w-[16rem] rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white [&>option]:text-slate-900">
+              <option value="all">Tous les événements</option>
+              {events.map(e => <option key={e.id} value={e.id}>{e.title}</option>)}
+            </select>
+            <div role="group" aria-label="Période" className="flex rounded-xl border border-white/20 bg-white/10 p-0.5">
+              {([7, 30, 90, 365] as Period[]).map(p => (
+                <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)}
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-bold ${period === p ? 'bg-white text-slate-950' : 'text-slate-200 hover:bg-white/10'}`}>
+                  {p === 365 ? '12 mois' : `${p} j`}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <select aria-label="Événement" value={eventId} onChange={e => setEventId(e.target.value)} className="max-w-[16rem] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800">
-            <option value="all">Tous les événements</option>
-            {events.map(e => <option key={e.id} value={e.id}>{e.title}</option>)}
-          </select>
-          <div role="group" aria-label="Période" className="flex rounded-xl border border-slate-300 bg-white p-0.5">
-            {([7, 30, 90, 365] as Period[]).map(p => (
-              <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)}
-                className={`rounded-lg px-2.5 py-1.5 text-xs font-bold ${period === p ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
-                {p === 365 ? '12 mois' : `${p} j`}
+        <div className="grid grid-cols-2 border-t border-white/10 text-xs sm:grid-cols-4">
+          <HeaderStat icon={<CalendarDays className="h-4 w-4" />} label="Événements à venir" value={compact(upcoming.length)} />
+          <HeaderStat icon={<Ticket className="h-4 w-4" />} label="Billets émis (total)" value={compact(d.soldCount)} />
+          {isAdmin && organizersCount
+            ? <HeaderStat icon={<Users className="h-4 w-4" />} label="Organisateurs validés" value={`${organizersCount.approved} / ${organizersCount.total}`} />
+            : <HeaderStat icon={<ScanLine className="h-4 w-4" />} label="Entrées enregistrées" value={compact(d.used)} />}
+          {isAdmin && visits
+            ? <HeaderStat icon={<Globe className="h-4 w-4" />} label="Visiteurs aujourd'hui" value={compact(visits.today)} />
+            : <HeaderStat icon={<Wallet className="h-4 w-4" />} label="Reversable" value={money(reversable)} />}
+        </div>
+      </header>
+
+      {/* Administrateur : ce qui attend une décision */}
+      {isAdmin && (todoItems.length ? (
+        <section aria-label="À traiter" className="rounded-2xl border border-amber-300 bg-amber-50/70 p-4">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-sm font-black text-amber-950"><Inbox className="h-4 w-4" /> À traiter</h2>
+            <button type="button" onClick={() => onOpen('admin')} className="inline-flex items-center gap-1 text-xs font-bold text-amber-900 underline">Administration <ArrowRight className="h-3.5 w-3.5" /></button>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+            {todoItems.map(t => (
+              <button key={t.label} type="button" onClick={t.go} className="group flex items-center gap-3 rounded-xl border border-amber-200 bg-white px-3 py-2.5 text-left transition hover:border-amber-400 hover:shadow-sm">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-900">{t.icon}</span>
+                <span className="min-w-0"><span className="block text-xl font-black leading-none text-slate-950">{t.n}</span><span className="block text-[11px] leading-tight text-slate-600">{t.label}</span></span>
               </button>
             ))}
           </div>
-        </div>
-      </div>
+        </section>
+      ) : (
+        <p className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-sm font-semibold text-emerald-900"><CheckCircle2 className="h-4 w-4" /> Rien n'attend de décision : organisateurs, coordonnées, reversements et messages sont à jour.</p>
+      ))}
 
-      {alerts.length > 0 && (
+      {alerts.filter(a => a.level === 'warning').length > 0 && (
         <ul className="space-y-2" aria-label="Alertes">
-          {alerts.map((a, i) => (
+          {alerts.filter(a => a.level === 'warning').map((a, i) => (
             <li key={i} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
               <StatusIcon level={a.level} />
               <span className="flex-1 text-slate-800">{a.text}</span>
@@ -165,45 +235,72 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
           ))}
         </ul>
       )}
+      {!isAdmin && alerts.filter(a => a.level !== 'warning').length > 0 && (
+        <ul className="space-y-2" aria-label="Alertes importantes">
+          {alerts.filter(a => a.level !== 'warning').map((a, i) => (
+            <li key={i} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+              <StatusIcon level={a.level} /><span className="flex-1 text-slate-800">{a.text}</span>
+              {a.action && <button type="button" onClick={a.action} className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-bold text-slate-800 hover:bg-slate-50">{a.actionLabel}</button>}
+            </li>
+          ))}
+        </ul>
+      )}
 
-      {/* Chiffres clés : un chiffre phare + tuiles */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
-        <div className={`${card} col-span-2 flex flex-col justify-between lg:col-span-1`}>
-          <p className="text-xs font-semibold text-slate-500">Recettes · {periodLabel}</p>
-          <p className="mt-1 text-[44px] font-black leading-none tracking-tight text-slate-950 sm:text-5xl" data-testid="kpi-revenue">{money(d.revenue)}</p>
-          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-            {revDelta && <Delta {...revDelta} />}
-            <span className="text-slate-500">vs période précédente</span>
-            <span className="text-slate-500">· commission {money(d.commission)}</span>
-          </div>
-          <Sparkline values={d.days.map(x => x.usd)} />
-        </div>
-        <Tile label="Billets vendus" value={compact(d.ticketsInPeriod)} hint={tixDelta ? undefined : 'sur la période'} delta={tixDelta} sub={`${compact(d.soldAll)} au total`} />
-        <Tile label="Remplissage" value={`${pct(d.soldAll, d.capacity)} %`} sub={`${compact(d.soldAll)} / ${compact(d.capacity)} places`} meter={d.capacity ? d.soldAll / d.capacity : 0} />
-        <Tile wide label="Entrées au portique" value={`${pct(d.used, d.soldCount)} %`} sub={`${compact(d.used)} entrée(s) · ${d.denied} refus`} meter={d.soldCount ? d.used / d.soldCount : 0} />
+      {/* Chiffres clés */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard icon={<TrendingUp className="h-5 w-5" />} tone="sky" label={`Recettes · ${periodLabel}`} value={money(d.revenue)} testId="kpi-revenue" delta={revDelta}
+          foot={<Sparkline values={d.days.map(x => x.usd)} />} />
+        {isAdmin
+          ? <KpiCard icon={<Coins className="h-5 w-5" />} tone="rose" label="Commission de la plateforme" value={money(d.commission)} sub={d.revenue ? `${pct(d.commission, d.revenue)} % des recettes de la période` : 'sur la période'} />
+          : <KpiCard icon={<Coins className="h-5 w-5" />} tone="rose" label="Net pour vous (après commission)" value={money(d.revenue - d.commission)} sub={`commission ${money(d.commission)}`} />}
+        <KpiCard icon={<Ticket className="h-5 w-5" />} tone="violet" label="Billets vendus" value={compact(d.ticketsInPeriod)} delta={tixDelta} sub={`${compact(d.soldAll)} au total`}
+          foot={<Sparkline values={d.days.map(x => x.n)} color="#6250d6" />} />
+        <KpiCard icon={<Percent className="h-5 w-5" />} tone="emerald" label="Remplissage" value={`${pct(d.soldAll, d.capacity)} %`} sub={`${compact(d.soldAll)} / ${compact(d.capacity)} places`}
+          aside={<Ring value={d.capacity ? d.soldAll / d.capacity : 0} />} />
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Tile label="Ventes en ligne" value={money(d.onlineRevenue)} sub={`${d.onlineCount} commande(s) payée(s) · ${d.pendingOrders} en attente`} onClick={() => onOpen('orders')} />
-        <Tile label="Commandes en ligne (total)" value={compact(orderStats?.paid ?? 0)} sub={`${orderStats?.tickets ?? 0} billet(s) · ${orderStats?.failed ?? 0} échouée(s)/expirée(s)`} onClick={() => onOpen('orders')} />
-        <Tile wide label="Reversable aux organisateurs" value={money(Object.entries(balances || {}).filter(([k]) => eventId === 'all' || k === eventId).reduce((s, [, v]) => s + Math.max(0, v), 0))} sub={`${pendingPayouts.length} demande(s) en attente`} onClick={() => onOpen('organizers')} />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard small icon={<ScanLine className="h-4 w-4" />} tone="slate" label="Entrées au portique" value={`${pct(d.used, d.soldCount)} %`} sub={`${compact(d.used)} entrée(s) · ${d.denied} refus sur la période`} aside={<Ring small value={d.soldCount ? d.used / d.soldCount : 0} />} />
+        <KpiCard small icon={<Globe className="h-4 w-4" />} tone="slate" label="Ventes en ligne" value={money(d.onlineRevenue)} sub={`${d.onlineCount} payée(s) · ${d.pendingOrders} en attente · ${orderStats?.failed ?? 0} échouée(s)`} onClick={() => onOpen('orders')} />
+        <KpiCard small icon={<Wallet className="h-4 w-4" />} tone="slate" label="Reversable aux organisateurs" value={money(reversable)} sub={`${pendingPayouts.length} demande(s) en attente`} onClick={() => onOpen(isAdmin ? 'admin' : 'organizers')} />
+        {isAdmin && visits
+          ? <KpiCard small icon={<Users className="h-4 w-4" />} tone="slate" label="Visiteurs du site" value={compact(visits.today)} sub={`aujourd'hui · ${compact(visits.week)} cette semaine · ${compact(visits.month)} ce mois-ci`} />
+          : <KpiCard small icon={<BadgeCheck className="h-4 w-4" />} tone="slate" label="Commandes en ligne (total)" value={compact(orderStats?.paid ?? 0)} sub={`${orderStats?.tickets ?? 0} billet(s) émis en ligne`} onClick={() => onOpen('orders')} />}
       </div>
 
       {/* Tendances */}
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-3 lg:grid-cols-[1.6fr_1fr]">
         <section className={card} aria-label="Recettes par jour">
-          <ChartHeader title="Recettes par jour" sub={`${periodLabel} · survolez une colonne pour le détail`} />
+          <ChartHeader title="Recettes par jour" sub={`${periodLabel} · survolez une colonne pour le détail`} right={<span className="text-sm font-black tabular-nums text-slate-950">{money(d.revenue)}</span>} />
           <ColumnChart
             data={(period > 90 ? weekly(d.days) : d.days).map(x => ({ label: x.label, value: x.usd, detail: `${money(x.usd)} · ${x.n} billet(s)` }))}
             format={v => money(v)}
           />
         </section>
-        <section className={card} aria-label="Entrées par heure">
-          <ChartHeader title="Entrées par heure" sub={d.lastScan ? `24 heures jusqu'au dernier scan (${new Date(d.lastScan).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })})` : 'Aucune entrée enregistrée pour le moment'} />
-          <ColumnChart data={d.hours.map(h => ({ label: h.label, value: h.n, detail: `${h.n} entrée(s) entre ${h.label} et ${String((new Date(h.t).getHours() + 1) % 24).padStart(2, '0')} h` }))} format={v => compact(v)} />
+        <section className={card} aria-label="Meilleurs événements">
+          <ChartHeader title="Meilleurs événements" sub="Classés par recettes" right={<button type="button" onClick={() => onOpen('events')} className="text-xs font-bold text-sky-800 underline">Gérer</button>} />
+          {topEvents.length ? (
+            <ol className="space-y-3">
+              {topEvents.map((r, i) => (
+                <li key={r.e.id} className="flex items-center gap-3">
+                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-black ${i === 0 ? 'bg-amber-400 text-amber-950' : 'bg-slate-100 text-slate-600'}`}>{i + 1}</span>
+                  <Thumb e={r.e} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2"><p className="truncate text-xs font-bold text-slate-900">{r.e.title}</p><p className="shrink-0 text-xs font-black tabular-nums text-slate-950">{money(r.revenue)}</p></div>
+                    <Meter value={r.cap ? r.sold / r.cap : 0} />
+                    <p className="mt-0.5 text-[10.5px] tabular-nums text-slate-500">{compact(r.sold)} / {compact(r.cap)} places · {pct(r.sold, r.cap)} %</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : <Empty text="Pas encore de vente." />}
         </section>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-3 lg:grid-cols-3">
+        <section className={card} aria-label="Entrées par heure">
+          <ChartHeader title="Entrées par heure" sub={d.lastScan ? `24 h jusqu'au dernier scan (${new Date(d.lastScan).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })})` : 'Aucune entrée enregistrée pour le moment'} />
+          <ColumnChart data={d.hours.map(h => ({ label: h.label, value: h.n, detail: `${h.n} entrée(s) entre ${h.label} et ${String((new Date(h.t).getHours() + 1) % 24).padStart(2, '0')} h` }))} format={v => compact(v)} />
+        </section>
         <section className={card} aria-label="Ventes par canal">
           <ChartHeader title="Ventes par canal" sub={`Billets vendus · ${periodLabel}`} />
           {d.channels.length ? <BarList rows={d.channels.map(c => ({ label: c.label, value: c.n, right: `${compact(c.n)} · ${money(c.usd)}` }))} /> : <Empty text="Aucune vente sur la période." />}
@@ -225,22 +322,22 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
 
       {/* Événements */}
       <section className={card} aria-label="Événements">
-        <div className="mb-3 flex items-center justify-between"><ChartHeader title="Événements" sub="À venir d'abord" /><button type="button" onClick={() => onOpen('events')} className="text-xs font-bold text-sky-800 underline">Gérer</button></div>
+        <ChartHeader title="Événements" sub="À venir d'abord" right={<button type="button" onClick={() => onOpen('events')} className="text-xs font-bold text-sky-800 underline">Gérer</button>} />
         {d.evRows.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead className="text-left text-slate-500">
-                <tr className="border-b border-slate-200"><th className="py-2 pr-3 font-semibold">Événement</th><th className="pr-3 font-semibold">Date</th><th className="w-48 pr-3 font-semibold">Remplissage</th><th className="pr-3 text-right font-semibold">Recettes</th><th className="pr-3 text-right font-semibold">Entrées</th><th className="font-semibold">Vente en ligne</th></tr>
+          <div className="-mx-4 overflow-x-auto sm:-mx-5">
+            <table className="w-full min-w-[720px] text-xs">
+              <thead className="bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500">
+                <tr><th className="py-2 pl-4 pr-3 font-semibold sm:pl-5">Événement</th><th className="pr-3 font-semibold">Date</th><th className="w-48 pr-3 font-semibold">Remplissage</th><th className="pr-3 text-right font-semibold">Recettes</th><th className="pr-3 text-right font-semibold">Entrées</th><th className="pr-4 font-semibold sm:pr-5">Statut</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {d.evRows.slice(0, 12).map(r => (
-                  <tr key={r.e.id} className={r.upcoming ? '' : 'text-slate-400'}>
-                    <td className="py-2.5 pr-3"><span className="font-bold text-slate-900">{r.e.title}</span><br /><span className="text-slate-500">{r.e.venue}</span></td>
-                    <td className="whitespace-nowrap pr-3 tabular-nums">{new Date(r.e.eventDate).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })}{!r.upcoming && <><br /><span className="text-[10px]">terminé</span></>}</td>
+                  <tr key={r.e.id} className={`hover:bg-slate-50/80 ${r.upcoming ? '' : 'text-slate-400'}`}>
+                    <td className="py-2.5 pl-4 pr-3 sm:pl-5"><div className="flex items-center gap-2.5"><Thumb e={r.e} /><div className="min-w-0"><p className="truncate font-bold text-slate-900">{r.e.title}</p><p className="truncate text-slate-500">{r.e.venue}{r.e.city ? `, ${r.e.city}` : ''}</p></div></div></td>
+                    <td className="whitespace-nowrap pr-3 tabular-nums">{new Date(r.e.eventDate).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
                     <td className="pr-3"><Meter value={r.cap ? r.sold / r.cap : 0} /><span className="tabular-nums text-slate-600">{compact(r.sold)} / {compact(r.cap)} · {pct(r.sold, r.cap)} %</span></td>
                     <td className="pr-3 text-right font-bold tabular-nums text-slate-900">{money(r.revenue)}</td>
                     <td className="pr-3 text-right tabular-nums">{compact(r.entered)}<span className="text-slate-400"> ({pct(r.entered, r.sold)} %)</span></td>
-                    <td>{r.e.onlineSale === false || r.e.status === 'completed' ? <span className="text-slate-400">fermée</span> : <span className="inline-flex items-center gap-1 font-semibold text-slate-700"><span className="h-2 w-2 rounded-full" style={{ background: C.good }} aria-hidden />ouverte</span>}</td>
+                    <td className="pr-4 sm:pr-5"><StatusPill r={r} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -252,28 +349,29 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
       {/* Activité récente */}
       <div className="grid gap-3 lg:grid-cols-2">
         <section className={card} aria-label="Derniers scans">
-          <div className="mb-2 flex items-center justify-between"><ChartHeader title="Derniers passages au portique" /><button type="button" onClick={() => onOpen('logs')} className="text-xs font-bold text-sky-800 underline">Journal</button></div>
+          <ChartHeader title="Derniers passages au portique" right={<button type="button" onClick={() => onOpen('logs')} className="text-xs font-bold text-sky-800 underline">Journal</button>} />
           {d.recentLogs.length ? (
             <ul className="divide-y divide-slate-100 text-xs">
               {d.recentLogs.map(l => (
-                <li key={l.id} className="flex items-center gap-2 py-2">
+                <li key={l.id} className="flex items-center gap-2.5 py-2">
                   <StatusIcon level={l.result === 'granted' ? 'good' : l.result === 'duplicate_denied' ? 'serious' : 'critical'} />
                   <span className="flex-1 truncate"><span className="font-semibold text-slate-900">{l.holderName}</span> <span className="text-slate-500">· {l.gate} · {l.result === 'granted' ? 'entrée' : l.result === 'duplicate_denied' ? 'déjà entré' : 'refusé'}</span></span>
-                  <span className="tabular-nums text-slate-500">{new Date(l.timestamp).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
+                  <span className="rounded-md bg-slate-100 px-1.5 py-0.5 tabular-nums text-slate-600">{new Date(l.timestamp).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
                 </li>
               ))}
             </ul>
           ) : <Empty text="Aucun scan pour le moment." />}
         </section>
         <section className={card} aria-label="Dernières commandes en ligne">
-          <div className="mb-2 flex items-center justify-between"><ChartHeader title="Dernières commandes en ligne" /><button type="button" onClick={() => onOpen('orders')} className="text-xs font-bold text-sky-800 underline">Tout voir</button></div>
+          <ChartHeader title="Dernières commandes en ligne" right={<button type="button" onClick={() => onOpen('orders')} className="text-xs font-bold text-sky-800 underline">Tout voir</button>} />
           {d.recentOrders.length ? (
             <ul className="divide-y divide-slate-100 text-xs">
               {d.recentOrders.map(o => (
-                <li key={o.id} className="flex items-center gap-2 py-2">
-                  <StatusIcon level={o.status === 'paid' ? 'good' : o.status === 'pending' ? 'warning' : o.status === 'refund_required' ? 'critical' : 'serious'} />
+                <li key={o.id} className="flex items-center gap-2.5 py-2">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-50 text-[10px] font-black text-sky-800">{initials(o.userName)}</span>
                   <span className="flex-1 truncate"><span className="font-semibold text-slate-900">{o.userName}</span> <span className="text-slate-500">· {o.quantity} × {o.tierName} · {o.eventTitle}</span></span>
-                  <span className="font-bold tabular-nums text-slate-900">{money(o.totalUSD)}</span>
+                  <OrderPill status={o.status} />
+                  <span className="w-20 text-right font-bold tabular-nums text-slate-900">{money(o.totalUSD)}</span>
                 </li>
               ))}
             </ul>
@@ -296,9 +394,76 @@ function weekly(days: Array<{ key: string; label: string; usd: number; n: number
   return out;
 }
 
-const ChartHeader: React.FC<{ title: string; sub?: string }> = ({ title, sub }) => (
-  <div className="mb-3"><h2 className="text-sm font-black text-slate-950">{title}</h2>{sub && <p className="text-[11px] text-slate-500">{sub}</p>}</div>
+const ChartHeader: React.FC<{ title: string; sub?: string; right?: React.ReactNode }> = ({ title, sub, right }) => (
+  <div className="mb-3 flex items-start justify-between gap-3"><div className="min-w-0"><h2 className="text-sm font-black text-slate-950">{title}</h2>{sub && <p className="text-[11px] text-slate-500">{sub}</p>}</div>{right && <div className="shrink-0">{right}</div>}</div>
 );
+
+const initials = (name?: string) => (name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() || '').join('') || '?';
+
+const HeaderStat: React.FC<{ icon: React.ReactNode; label: string; value: string }> = ({ icon, label, value }) => (
+  <div className="flex items-center gap-2.5 border-white/10 px-5 py-3 [&:not(:last-child)]:border-r max-sm:[&:nth-child(2)]:border-r-0 max-sm:[&:nth-child(-n+2)]:border-b">
+    <span className="text-sky-300">{icon}</span>
+    <span className="min-w-0"><span className="block truncate text-slate-400">{label}</span><span className="block text-base font-black tabular-nums text-white">{value}</span></span>
+  </div>
+);
+
+const TONES: Record<string, string> = {
+  sky: 'bg-sky-50 text-sky-700', rose: 'bg-rose-50 text-rose-700', violet: 'bg-violet-50 text-violet-700',
+  emerald: 'bg-emerald-50 text-emerald-700', slate: 'bg-slate-100 text-slate-700',
+};
+const KpiCard: React.FC<{ icon: React.ReactNode; tone: keyof typeof TONES; label: string; value: string; sub?: string; delta?: { text: string; up: boolean } | null; foot?: React.ReactNode; aside?: React.ReactNode; onClick?: () => void; small?: boolean; testId?: string }> = ({ icon, tone, label, value, sub, delta, foot, aside, onClick, small, testId }) => {
+  const Tag = onClick ? 'button' : 'div';
+  return (
+    <Tag type={onClick ? 'button' : undefined} onClick={onClick} className={`flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white text-left shadow-[0_1px_2px_rgba(11,11,11,0.04)] ${small ? 'p-4' : 'p-5'} ${onClick ? 'transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md' : ''}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className={`flex shrink-0 items-center justify-center rounded-xl ${small ? 'h-8 w-8' : 'h-10 w-10'} ${TONES[tone]}`}>{icon}</span>
+            <p className="text-xs font-semibold text-slate-500">{label}</p>
+          </div>
+          <p className={`mt-2 font-black tracking-tight tabular-nums text-slate-950 ${small ? 'text-xl' : 'text-3xl'}`} data-testid={testId}>{value}</p>
+        </div>
+        {aside}
+      </div>
+      {delta && <p className="mt-1 text-xs"><Delta {...delta} /> <span className="text-slate-500">vs période précédente</span></p>}
+      {sub && <p className="mt-1 text-[11px] text-slate-500">{sub}</p>}
+      {foot && <div className="mt-auto pt-1">{foot}</div>}
+    </Tag>
+  );
+};
+
+/** Anneau de progression (remplissage, taux d'entrée). */
+const Ring: React.FC<{ value: number; small?: boolean }> = ({ value, small }) => {
+  const v = Math.max(0, Math.min(1, value)), size = small ? 44 : 60, sw = small ? 5 : 7, r = (size - sw) / 2, c = 2 * Math.PI * r;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="shrink-0 -rotate-90" role="img" aria-label={`${Math.round(v * 100)} %`}>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={C.seriesSoft} strokeWidth={sw} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={v >= 0.95 ? C.seriesDark : C.series} strokeWidth={sw} strokeLinecap="round" strokeDasharray={`${c * v} ${c}`} />
+    </svg>
+  );
+};
+
+/** Vignette : photo de l'événement, ou ses initiales. */
+const Thumb: React.FC<{ e: TicketingEvent }> = ({ e }) => (
+  e.imageId
+    ? <img src={`/api/public/media/${e.imageId}`} alt="" loading="lazy" className="h-9 w-14 shrink-0 rounded-lg object-cover" />
+    : <span className="flex h-9 w-14 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-rose-700 to-sky-700 text-[10px] font-black text-white">{initials(e.title)}</span>
+);
+
+const StatusPill: React.FC<{ r: { e: TicketingEvent; upcoming: boolean; cap: number; sold: number } }> = ({ r }) => {
+  const [label, cls] = !r.upcoming || r.e.status === 'completed' ? ['Terminé', 'bg-slate-100 text-slate-500']
+    : r.cap > 0 && r.sold >= r.cap ? ['Complet', 'bg-violet-50 text-violet-800']
+    : (r.e as TicketingEvent & { approval?: string }).approval === 'pending' ? ['En attente', 'bg-amber-50 text-amber-800']
+    : r.e.onlineSale === false ? ['Guichet seul', 'bg-sky-50 text-sky-800']
+    : ['En vente', 'bg-emerald-50 text-emerald-800'];
+  return <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-bold ${cls}`}>{label}</span>;
+};
+
+const OrderPill: React.FC<{ status: string }> = ({ status }) => {
+  const [label, cls] = status === 'paid' ? ['Payée', 'bg-emerald-50 text-emerald-800'] : status === 'pending' ? ['En attente', 'bg-amber-50 text-amber-800']
+    : status === 'refund_required' ? ['À rembourser', 'bg-rose-50 text-rose-800'] : ['Échouée', 'bg-slate-100 text-slate-500'];
+  return <span className={`hidden whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-bold sm:inline-flex ${cls}`}>{label}</span>;
+};
 const Empty: React.FC<{ text: string }> = ({ text }) => <p className="py-6 text-center text-xs text-slate-500">{text}</p>;
 
 const Delta: React.FC<{ text: string; up: boolean }> = ({ text, up }) => (
@@ -325,21 +490,9 @@ const Meter: React.FC<{ value: number }> = ({ value }) => {
   );
 };
 
-const Tile: React.FC<{ label: string; value: string; sub?: string; hint?: string; delta?: { text: string; up: boolean } | null; meter?: number; onClick?: () => void; wide?: boolean }> = ({ label, value, sub, delta, meter, onClick, wide }) => {
-  const Tag = onClick ? 'button' : 'div';
-  return (
-    <Tag type={onClick ? 'button' : undefined} onClick={onClick} className={`min-w-0 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-[0_1px_2px_rgba(11,11,11,0.04)] ${wide ? 'col-span-2 sm:col-span-1' : ''} ${onClick ? 'transition hover:border-slate-400' : ''}`}>
-      <p className="text-xs font-semibold text-slate-500">{label}</p>
-      <p className="mt-1 text-2xl font-black tracking-tight text-slate-950">{value}</p>
-      {delta && <p className="mt-0.5 text-xs"><Delta {...delta} /> <span className="text-slate-500">vs période précédente</span></p>}
-      {meter !== undefined && <div className="mt-2"><Meter value={meter} /></div>}
-      {sub && <p className="mt-1.5 text-[11px] text-slate-500">{sub}</p>}
-    </Tag>
-  );
-};
 
 /** Courbe miniature (tendance) dans la tuile principale. */
-const Sparkline: React.FC<{ values: number[] }> = ({ values }) => {
+const Sparkline: React.FC<{ values: number[]; color?: string }> = ({ values, color = C.series }) => {
   const w = 240, h = 36;
   const max = Math.max(...values, 1);
   if (values.length < 2) return null;
@@ -347,8 +500,8 @@ const Sparkline: React.FC<{ values: number[] }> = ({ values }) => {
   const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="mt-3 h-9 w-full" preserveAspectRatio="none" aria-hidden>
-      <path d={`${line} L${w},${h} L0,${h} Z`} fill={C.series} opacity="0.1" />
-      <path d={line} fill="none" stroke={C.series} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      <path d={`${line} L${w},${h} L0,${h} Z`} fill={color} opacity="0.1" />
+      <path d={line} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 };

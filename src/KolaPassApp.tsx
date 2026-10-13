@@ -232,22 +232,14 @@ export const KolaPassApp: React.FC = () => {
 
       <main className="flex-1 mx-auto w-full max-w-[1400px] px-3 sm:px-6 py-6">
         {tab === 'dashboard' && user.role === 'organizer' && <div className="mb-5"><OrganizerAccountPanel user={user} onUserChange={setUser} plans={state.settings.plans || []} /></div>}
-        {tab === 'dashboard' && pending && pending.total > 0 && (
-          <button type="button" onClick={() => setTab('admin')} className="mb-5 flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-left text-sm text-amber-950 hover:bg-amber-100">
-            <span className="font-black">À traiter : {[
-              pending.organizers && `${pending.organizers} organisateur(s) à valider`,
-              pending.payouts && `${pending.payouts} coordonnée(s) de transfert à vérifier`,
-              pending.messages && `${pending.messages} message(s) de contact`,
-            ].filter(Boolean).join(' · ')}</span>
-            <span className="font-bold underline">Ouvrir l'administration</span>
-          </button>
-        )}
         {tab === 'dashboard' ? (
           <DashboardView
             events={state.events} passes={state.passes} logs={state.logs} orders={state.orders || []}
             orderStats={state.orderStats} payouts={state.payouts} balances={state.balances}
             isAdmin={user.role === 'admin'} displayCurrency={currency} settings={storeSettings}
             onOpen={t => setTab(t)}
+            userName={user.name} todo={pending}
+            organizersCount={user.role === 'admin' ? { approved: state.users.filter(u => u.role === 'organizer' && u.active && (u.organizerStatus || 'approved') === 'approved').length, total: state.users.filter(u => u.role === 'organizer').length } : undefined}
           />
         ) : tab === 'admin' ? (
           <div className="space-y-6">
