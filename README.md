@@ -31,6 +31,13 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.3.6 — relecture défensive
+
+- **Double authentification** : l'activer demande une identité confirmée récemment (mot de passe) ; l'activer ou la désactiver ferme les autres sessions ouvertes du compte.
+- **Calculs de mots de passe plafonnés** (4 en parallèle, 64 en attente) : une rafale de connexions ne ralentit plus le reste (scans, ventes) ; au-delà, réponse « occupé » (503). Mots de passe limités à 200 caractères.
+- **Limites par adresse** : une adresse « locale » annoncée dans un en-tête de proxy n'exempte plus des limites.
+- **En-têtes** : `object-src 'none'` dans la politique de contenu, `Cross-Origin-Resource-Policy: same-origin` ; fichiers cachés (`.env`, `.git`…) jamais servis.
+
 ## Nouveautés 2.3.5 — risques restants traités
 
 - **Archivage des événements terminés et soldés** (Administration → Contrôle → Archives). Leurs billets, scans et commandes quittent la base, donc la mémoire, et vont dans un fichier chiffré et anonymisé de `BACKUP_DIR/archives/`. Un résumé reste sur l'événement ; restauration possible.
