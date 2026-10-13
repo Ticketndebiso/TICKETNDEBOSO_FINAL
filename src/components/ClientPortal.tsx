@@ -63,7 +63,8 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
     catch (e) { setCatalogError(e instanceof ApiError ? e.message : 'Serveur injoignable.'); }
   }, []);
   const loadMine = useCallback(async () => {
-    if (!user) return;
+    // Compte pas encore vérifié : rien à charger (le serveur refuserait), l'écran de vérification est affiché.
+    if (!user || user.mustVerify?.length) return;
     try {
       const r = await api<{ passes: EventTicketPass[]; orders?: OnlineOrder[] }>('GET', '/api/state');
       setMine({ passes: (r.passes || []).map(withQrPayload), orders: r.orders || [] });

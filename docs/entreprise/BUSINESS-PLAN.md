@@ -1,15 +1,16 @@
 # Ticket Nde Biso — Business plan
 
-Chris Kamanda · 9 octobre 2026
+Chris Kamanda · 13 octobre 2026 · application en version 2.4.0
 
 ## 1. Résumé
 
-Ticket Nde Biso vise **236 événements et 118 000 billets par an en troisième année**, pour environ **123 000 $ de chiffre d'affaires et 57 000 $ de résultat d'exploitation**, avec un besoin de financement de départ d'environ **20 000 $**.
+Ticket Nde Biso vise **236 événements et 118 000 billets par an en troisième année**, pour environ **123 000 $ de chiffre d'affaires et 57 000 $ de résultat d'exploitation**, avec un besoin de financement de départ d'environ **20 000 $**, porté à **30 000 $** pour couvrir aussi un démarrage plus lent (section 7.3).
 
 - **L'opportunité** : la RDC compte environ 34 millions de comptes Mobile Money actifs (M-Pesa, Airtel Money, Orange Money, fin 2025), mais la plupart des billets d'événements se vendent encore en espèces, sur papier facile à copier.
-- **L'offre** : une billetterie complète, déjà construite et prête à héberger, qui vend au guichet et en ligne, émet des billets à QR code signé et les contrôle au portique, même sans réseau, avec un tableau de bord en direct pour l'organisateur.
-- **Le revenu** : une commission sur les billets vendus (10 % en ligne, frais de paiement inclus), plus des services facturés par événement (contrôle d'accès, matériel, promotion).
+- **L'offre** : une billetterie complète, déjà construite (version 2.4.0, 630 vérifications automatiques, cinq audits de sécurité) et prête à héberger, qui vend au guichet et en ligne, émet des billets à QR code signé et les contrôle au portique, même sans réseau, avec un tableau de bord en direct pour l'organisateur.
+- **Le revenu** : une commission sur les billets vendus, selon trois formules déjà réglées dans l'application (10 %, 15 % ou 22 %, frais de paiement inclus), plus des services facturés par événement (contrôle d'accès, matériel, promotion).
 - **La rentabilité** : les recettes couvrent les coûts fixes dès le 4e trimestre, et la trésorerie redevient positive au 8e trimestre (section 7).
+- **L'état du projet** : l'application est prête pour un **pilote contrôlé** ; trois contrats restent à signer avant l'ouverture au grand public : FlexPay (paiement), un fournisseur SMS et la relecture juridique des contrats (section 2.1).
 - **La priorité des 12 premiers mois** : signer 5 organisateurs de référence à Kinshasa, réussir 50 événements sans incident de fraude, puis étendre à Lubumbashi et Goma.
 
 > Les montants de ce plan sont des hypothèses de travail, à remplacer par vos propres chiffres (prix moyen des billets, taille des événements, salaires) avant de le présenter à un banquier ou un investisseur.
@@ -28,6 +29,19 @@ Les organisateurs perdent de l'argent à trois endroits : les faux billets, l'ar
 | Revendeurs et lots papier | plages de billets numérotés, suivies une par une jusqu'à l'entrée |
 
 Pour le public, l'achat se fait en quelques minutes sur téléphone, sans se déplacer, avec le moyen de paiement qu'il utilise déjà.
+
+### 2.1 Où en est le produit (octobre 2026)
+
+La technologie n'est plus un risque : tout ce qu'il faut pour vendre et contrôler existe et est testé. Ce qui reste à faire est commercial et juridique.
+
+| Fait (version 2.4.0) | Reste à faire avant l'ouverture au grand public |
+| --- | --- |
+| Site public, comptes clients et organisateurs, vente en ligne, guichet, plages revendeurs, portique Android hors ligne, tableaux de bord, reversements | contrat marchand **FlexPay** au nom de la société, puis un vrai paiement de 1 $ testé |
+| Vérification des comptes : téléphone des clients par SMS, téléphone **et** e-mail des organisateurs | compte **SMS** (Africa's Talking ou agrégateur local) avec nom d'expéditeur validé, et messagerie d'envoi des e-mails |
+| Contrat et accord de partenariat remis aux seuls organisateurs, lecture et acceptation obligatoires | contrat et accord complétés et **relus par un avocat** inscrit au barreau en RDC |
+| Sécurité : 5 audits, plus de 40 failles corrigées, 2FA obligatoire, chiffrement des secrets et des sauvegardes | dépôt GitHub passé en **privé** ; clé `TNB_DATA_KEY` rangée hors du serveur |
+| Données durables : écritures confirmées sur disque, journal, sauvegardes automatiques, archives des événements terminés | hébergement sur NAS Synology ou VPS sur onduleur ; Hyper Backup vers un second support |
+| Guides : déploiement Synology, guide utilisateur illustré, procédures de secours | un pilote de 2 à 3 événements réels avant d'ouvrir largement |
 
 ## 3. Marché
 
@@ -61,17 +75,21 @@ Plusieurs billetteries en ligne existent déjà en RDC ; aucune ne met en avant,
 
 ## 4. Modèle économique
 
-Ticket Nde Biso gagne une **commission sur chaque billet vendu**, déjà calculée par l'application (10 % par défaut, réglable événement par événement), complétée par des **services facturés par événement**.
+Ticket Nde Biso gagne une **commission sur chaque billet vendu**, déjà calculée par l'application selon la formule attribuée à l'organisateur (réglable aussi événement par événement), complétée par des **services facturés par événement**.
 
 ### 4.1 Grille de prix proposée
 
-| Offre | Pour qui | Prix |
-| --- | --- | --- |
-| Standard | tout événement payant | 10 % du prix de chaque billet vendu (en ligne, au guichet ou par plage), frais Mobile Money et carte inclus |
-| Grand événement | plus de 2 000 billets prévus | 7 % négocié (taux négocié dans l'application) |
-| Partenaire | organisations signées sous l'accord de partenariat | 5 à 8 % selon le niveau (Bronze, Argent, Or) |
-| Événement gratuit | conférences, cultes, portes ouvertes | 0,30 $ par billet émis, facturé après l'événement |
-| Minimum par événement | tous | 50 $ |
+Cette grille est celle de la page publique « Tarifs » et des formules de l'application : le business plan, le site et le contrat disent la même chose.
+
+| Formule | Pour qui | Ce qui est inclus | Commission |
+| --- | --- | --- | --- |
+| Billetterie en ligne | conférences, formations, soirées | page dédiée, Mobile Money et carte, billets QR nominatifs | **10 %** |
+| Concerts | concerts et festivals ; l'organisateur fixe ses places | vente en ligne, guichet et revendeurs, contrôle aux portes | **15 %** |
+| Concerts Pro | grands concerts, stades | formule complète : salle et en ligne, comptes, contrôle d'accès avec l'application, reversements | **22 %** |
+| Partenaire Bronze / Argent / Or | organisations signées sous l'accord de partenariat (3, 8 ou 15 événements par an au moins) | les mêmes services | **8 % / 7 % / 5 %** |
+| Taux négocié | plus de 2 000 billets prévus | saisi par l'administrateur pour cet événement | à partir de 7 % |
+| Événement gratuit | cultes, portes ouvertes | billets QR et contrôle | 0,30 $ par billet émis, facturé après l'événement |
+| Minimum par événement | tous | — | 50 $ |
 
 ### 4.2 Services complémentaires
 
@@ -84,11 +102,19 @@ Ticket Nde Biso gagne une **commission sur chaque billet vendu**, déjà calcul�
 
 ### 4.3 Ce que rapporte un billet
 
-Pour un billet à 15 $ vendu en ligne : la commission est de 1,50 $. Les frais de paiement FlexPay, à confirmer dans votre contrat marchand, sont estimés ici à 3 %, soit 0,45 $. Il reste environ **1,05 $ de marge par billet** pour couvrir l'hébergement, l'équipe et le marketing.
+Les frais de paiement FlexPay, à confirmer dans votre contrat marchand, sont estimés ici à 3 % du prix du billet. La vérification d'un nouveau compte client coûte un à deux SMS, soit environ 0,10 à 0,25 $ selon le fournisseur ([tarifs SMS vers la RDC](https://sent.dm/resources/dr-congo-sms-pricing)), une seule fois par client.
+
+| Billet à 15 $ vendu en ligne | Billetterie en ligne (10 %) | Concerts (15 %) | Concerts Pro (22 %) | Partenaire Or (5 %) |
+| --- | --- | --- | --- | --- |
+| Commission | 1,50 $ | 2,25 $ | 3,30 $ | 0,75 $ |
+| Frais de paiement (3 %) | − 0,45 $ | − 0,45 $ | − 0,45 $ | − 0,45 $ |
+| **Marge par billet** | **1,05 $** | **1,80 $** | **2,85 $** | **0,30 $** |
+
+La formule Partenaire Or ne laisse presque rien sur la vente en ligne : elle se justifie par le volume et par la vente au guichet, sans frais de paiement. Un client qui achète deux billets ou plus rembourse son SMS de vérification dès son premier achat.
 
 Vendu au guichet par l'organisateur, le même billet ne coûte aucun frais de paiement à Ticket Nde Biso : la commission est entièrement une marge, mais elle doit être facturée (ou déduite des reversements en ligne), car l'argent est dans la caisse de l'organisateur.
 
-> Ne descendez pas sous 8 % sur la vente en ligne : en dessous, les frais de paiement mangent la marge. Les concurrents affichent entre 8 % et 15 % (section 3.3).
+> Ne descendez pas sous 7 % sur la vente en ligne : en dessous, les frais de paiement mangent la marge. Réservez le taux Or (5 %) aux partenaires dont l'essentiel des ventes passe par le guichet. Les concurrents affichent entre 8 % et 15 % (section 3.3), et jusqu'à 30 % avec salle et contrôle d'accès.
 
 ## 5. Stratégie commerciale
 
@@ -141,10 +167,11 @@ La première année tourne avec une équipe de quatre personnes et environ **3 1
 | Marketing (publicités, impressions, événements de démonstration) | 600 $ |
 | Administration, comptabilité, juridique, téléphone | 300 $ |
 | Hébergement et Internet (serveur ou NAS, nom de domaine, connexion) | 150 $ |
+| SMS de vérification et messagerie d'envoi (environ 600 nouveaux comptes par mois en fin d'année 1) | inclus dans les imprévus, environ 100 $ |
 | Imprévus | 217 $ |
 | **Total** | **3 167 $ (9 500 $ par trimestre)** |
 
-En année 2, un deuxième commercial et un second technicien portent les coûts à 13 000 $ par trimestre ; en année 3, l'ouverture d'une antenne à Lubumbashi les porte à 16 500 $.
+En année 2, un deuxième commercial et un second technicien portent les coûts à 13 000 $ par trimestre ; en année 3, l'ouverture d'une antenne à Lubumbashi les porte à 16 500 $. **Ces embauches ne se déclenchent qu'une fois le jalon atteint** : 20 événements par trimestre pour l'année 2, 40 pour l'antenne de Lubumbashi. C'est ce qui protège la trésorerie si les ventes démarrent plus lentement (section 7.3).
 
 ### 6.3 Investissement de départ (environ 5 000 $)
 
@@ -157,27 +184,28 @@ En année 2, un deuxième commercial et un second technicien portent les coûts 
 
 - Société commerciale immatriculée au RCCM (SARL ou SAS selon le droit OHADA), avec numéro d'identification nationale et numéro fiscal.
 - Contrat marchand FlexPay au nom de la société, compte bancaire professionnel pour les reversements.
+- Compte d'envoi de SMS (Africa's Talking ou agrégateur Orange, Vodacom, Airtel) avec nom d'expéditeur « TNB » validé, et adresse e-mail d'envoi sur votre nom de domaine.
 - Contrat de prestation signé avec chaque organisateur (modèle fourni) et conditions générales de vente affichées sur la billetterie.
 - Protection des données des clients (téléphones, noms) : faites vérifier par un avocat vos obligations au titre du Code du numérique de la RDC.
 
 ## 7. Prévisions financières sur 3 ans
 
-Avec les hypothèses ci-dessous, Ticket Nde Biso couvre ses coûts fixes dès le 4e trimestre et rembourse son démarrage au 8e : le besoin de financement est d'environ **20 000 $** (point bas de trésorerie d'environ 17 400 $, plus une marge de sécurité).
+Avec les hypothèses ci-dessous, Ticket Nde Biso couvre ses coûts fixes dès le 4e trimestre et rembourse son démarrage au 8e : le besoin de financement est d'environ **20 000 $** (point bas de trésorerie d'environ 17 400 $, plus une marge de sécurité). Pour couvrir aussi un démarrage plus lent, prévoyez **30 000 $** (section 7.3).
 
 ![Les recettes couvrent les coûts fixes dès le 4e trimestre](images/previsions-trimestrielles.png)
 
-### Hypothèses
+### 7.1 Hypothèses
 
 | Hypothèse | Valeur retenue |
 | --- | --- |
 | Billets vendus par événement | 500 en moyenne |
 | Prix moyen d'un billet | 12 $ |
-| Commission nette moyenne (mélange en ligne, guichet, tarifs partenaires, après frais de paiement) | 7 % |
+| Commission nette moyenne (mélange des formules 10 à 22 %, tarifs partenaires, après frais de paiement) | 7 % (prudent : la grille donne plus, mais les premiers clients auront des remises) |
 | Services facturés par événement (kit portique, promotion) | 100 $ |
 | Événements par trimestre | de 6 au 1er trimestre à 68 au 12e (environ +6 par trimestre) |
 | Investissement de départ | 5 000 $ |
 
-### Résultat par année
+### 7.2 Résultat par année (scénario de base)
 
 | Année | Événements | Billets | Chiffre d'affaires | Coûts fixes | Résultat d'exploitation |
 | --- | --- | --- | --- | --- | --- |
@@ -185,7 +213,30 @@ Avec les hypothèses ci-dessous, Ticket Nde Biso couvre ses coûts fixes dès le
 | 2 | 140 | 70 000 | 72 800 $ | 52 000 $ | + 20 800 $ |
 | 3 | 236 | 118 000 | 122 720 $ | 66 000 $ | + 56 720 $ |
 
-Le chiffre qui compte le plus est le **nombre d'événements par trimestre** : avec 20 événements par trimestre, l'activité se finance seule. Si le prix moyen des billets ou leur nombre est plus bas que prévu, il faut plus d'événements pour le même résultat ; mettez à jour ce tableau avec vos premiers événements réels.
+Le chiffre qui compte le plus est le **nombre d'événements par trimestre**. Chaque événement rapporte en moyenne 520 $ (500 billets × 12 $ × 7 %, plus 100 $ de services). Il en faut donc **19 par trimestre** pour couvrir les coûts fixes de l'année 1, 25 en année 2 et 32 en année 3.
+
+### 7.3 Trois scénarios et besoin de financement
+
+Le scénario prudent montre pourquoi les embauches doivent suivre les jalons : avec 350 billets par événement et une croissance plus lente, maintenir les recrutements prévus laisserait la trésorerie négative pendant les trois ans (environ − 38 000 $ au 12e trimestre). En gelant les coûts au niveau de l'année 1, l'activité redevient positive au 12e trimestre, avec un point bas de 28 900 $.
+
+![Trésorerie cumulée : scénario de base et scénario prudent](images/scenarios-tresorerie.png)
+
+| Scénario | Hypothèses | Recette par événement | Coûts fixes couverts dès | Point bas de trésorerie | Trésorerie positive dès | Résultat année 3 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Prudent | 350 billets, 4 événements au 1er trimestre puis +4 par trimestre, embauches gelées | 394 $ | T7 | − 28 900 $ | T12 | + 28 190 $ |
+| Base | 500 billets, de 6 à 68 événements par trimestre | 520 $ | T4 | − 17 380 $ | T8 | + 56 720 $ |
+| Ambitieux | 700 billets, commission nette 8 %, 8 événements au 1er trimestre puis +7 | 772 $ | T2 | − 8 320 $ | T3 | + 164 060 $ |
+
+**Utilisation des 30 000 $ demandés**
+
+| Poste | Montant |
+| --- | --- |
+| Investissement de départ (téléphones, serveur, société et contrats, lancement : section 6.3) | 5 000 $ |
+| Pertes d'exploitation jusqu'au point bas (scénario prudent) | 23 900 $ |
+| Réserve (fonds de roulement des reversements, imprévus) | 1 100 $ |
+| **Total** | **30 000 $** |
+
+Une solution souple : 20 000 $ en fonds propres au départ, et une ligne de 10 000 $ mobilisable seulement si, au 4e trimestre, l'activité suit le scénario prudent.
 
 ## 8. Risques et parades
 
@@ -200,7 +251,10 @@ Le risque principal n'est pas technique : c'est un échec visible le soir d'un g
 | Annulation ou report d'un événement | remboursements, image | règles d'annulation dans le contrat ; reversements après l'événement, pas avant |
 | Frais Mobile Money élevés ou modifiés | marge réduite | négocier avec FlexPay à partir du volume ; ne pas descendre sous 8 % en ligne |
 | Fuite de données des clients | perte de confiance, risque juridique | double authentification obligatoire, accès limité par rôle, serveur à jour, aucune revente de données |
-| Dépendance au fondateur | blocage si absence | documentation complète (manuels fournis), deuxième administrateur formé dès l'année 1 |
+| SMS de vérification qui n'arrivent pas | inscriptions bloquées, clients perdus | deux fournisseurs possibles (Africa's Talking ou agrégateur local par adresse web) ; vérification manuelle par l'administrateur après appel |
+| Dépendance à FlexPay | ventes en ligne arrêtées si FlexPay est en panne | guichet et plages revendeurs toujours disponibles ; le connecteur de paiement est séparé et peut accueillir un second prestataire |
+| Code et modèles de contrat visibles sur GitHub | copie de la plateforme, contrats lus avant signature | passer le dépôt en privé avant le lancement |
+| Dépendance au fondateur | blocage si absence | documentation complète (guide utilisateur illustré, guide de déploiement, procédures de secours), deuxième administrateur formé dès l'année 1 |
 
 ## 9. Plan d'action des 12 premiers mois
 
@@ -210,14 +264,14 @@ Le plan avance par preuves : on ne passe à la phase suivante qu'une fois le jal
 
 | Phase | Actions clés | Jalon de sortie |
 | --- | --- | --- |
-| Lancement (M1–M2) | immatriculer la société, signer le contrat marchand FlexPay, mettre le site en ligne, faire relire les contrats | site en ligne avec paiement réel testé |
+| Lancement (M1–M2) | immatriculer la société, signer FlexPay et le fournisseur SMS, installer le site sur le NAS, faire relire les contrats, passer le dépôt en privé | site en ligne : paiement réel de 1 $ et SMS de vérification testés |
 | Preuve sur le terrain (M2–M4) | 5 organisateurs pilotes, présence aux portes, bilans chiffrés | premier bilan public (M3) |
 | Croissance à Kinshasa (M4–M9) | accords avec 2 salles et 3 médias, réseau de revendeurs, campagne WhatsApp et réseaux sociaux | 20 événements par trimestre (M6) |
 | Deuxième ville (M9–M12) | partenaire local à Lubumbashi, recrutement d'un relais terrain, premiers événements | 50 événements cumulés et première vente à Lubumbashi (M12) |
 
 ## 10. Indicateurs à suivre chaque mois
 
-Six chiffres suffisent pour piloter ; la plupart se lisent directement dans le **Tableau de bord** et l'onglet **Ventes en ligne** de l'application.
+Sept chiffres suffisent pour piloter ; la plupart se lisent directement dans le **Tableau de bord** et l'onglet **Ventes en ligne** de l'application.
 
 | Indicateur | Où le lire | Objectif an 1 |
 | --- | --- | --- |
@@ -227,6 +281,7 @@ Six chiffres suffisent pour piloter ; la plupart se lisent directement dans le *
 | Taux de remplissage moyen | Tableau de bord, « Remplissage » | au moins 60 % |
 | Doublons et faux billets bloqués | Journal des scans | 100 % bloqués, aucun doublon accepté |
 | Organisateurs qui reviennent | liste des événements par organisateur | 70 % refont un événement dans les 6 mois |
+| Inscriptions vérifiées | Administration → Clients et Organisateurs (étiquettes « vérifié ») | au moins 90 % des comptes créés vérifiés dans l'heure ; sinon, contrôler le fournisseur SMS |
 
 Une fois par trimestre, comparez ces chiffres aux hypothèses de la section 7 et mettez à jour les prévisions.
 
@@ -234,4 +289,5 @@ Une fois par trimestre, comparez ces chiffres aux hypothèses de la section 7 et
 
 - [Macrotrends — Kinshasa Metro Area Population](https://www.macrotrends.net/global-metrics/cities/20853/kinshasa/population) (population 2024)
 - [Bankable — Mobile Money en RDC, revenus et abonnés actifs 2025, d'après l'ARPTC](https://bankable.africa/en/numerique/1205-2922-mobile-money-avec-194-8-millions-de-revenus-en-2025-airtel-money-talonne-m-pesa-en-rdc)
+- [sent.dm — tarifs des SMS vers la RDC](https://sent.dm/resources/dr-congo-sms-pricing) (prix par SMS des principaux fournisseurs, page de mai 2025)
 - [Événements RDC](https://www.evenementsrdc.com/), [Passora](https://passora.biz/), [BissoEvent](https://www.bisso-event.com/download), [Somba Ticket](https://sombaticket.com/events/all-kin-festival-1783087572053) (offres et prix affichés, consultés le 9 octobre 2026)

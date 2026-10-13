@@ -68,7 +68,9 @@ export const KolaPassApp: React.FC = () => {
 
   useEffect(() => {
     const onExpired = () => { setUser(null); setState(null); setNotice('Votre session a expiré : reconnectez-vous.'); };
-    const onNeed2fa = () => { api<{ user: ServerUser }>('GET', '/api/auth/me').then(r => setUser(r.user)).catch(() => {}); };
+    // Le serveur demande une étape (2FA, écran d'accueil, vérification) : on relit le compte, sans recréer l'objet
+    // s'il n'a pas changé (sinon les écrans qui en dépendent rechargeraient en boucle).
+    const onNeed2fa = () => { api<{ user: ServerUser }>('GET', '/api/auth/me').then(r => setUser(prev => (prev && JSON.stringify(prev) === JSON.stringify(r.user) ? prev : r.user))).catch(() => {}); };
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
     window.addEventListener(NEED_2FA_EVENT, onNeed2fa);
     return () => { window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired); window.removeEventListener(NEED_2FA_EVENT, onNeed2fa); };
