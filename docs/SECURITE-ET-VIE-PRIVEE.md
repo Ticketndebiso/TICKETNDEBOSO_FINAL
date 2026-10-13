@@ -1,4 +1,4 @@
-# Sécurité des données et vie privée — Ticket Nde Biso v2.3.5
+# Sécurité des données et vie privée — Ticket Nde Biso v2.3.6
 
 Ce document présente les audits de la plateforme (octobre 2026) : comment les données des utilisateurs sont protégées, ce qui a été corrigé dans les versions 2.2.0, 2.2.2, 2.3.1 et 2.3.4 (volatilité des données et tests d'attaque), qui voit quoi, et ce qui reste à faire de votre côté avant la mise en service.
 
@@ -163,6 +163,15 @@ Tout le serveur (authentification, sessions, API, contrôle des droits, données
 | **Deux serveurs sur la même base MySQL** | **Verrou exclusif** (`GET_LOCK`), tenu pendant toute la vie du serveur. Un second serveur refuse de démarrer. Le verrou d'un serveur éteint brutalement se libère en 60 s, et le redémarrage l'attend jusqu'à 75 s (`MYSQL_LOCK_WAIT_S`). Un serveur qui perd son verrou au profit d'un autre s'arrête aussitôt (ses opérations confirmées sont déjà enregistrées). |
 | **Copie externe du stockage fichier** | `deploy/sauvegarde.sh` copie `kolapass.journal` puis `kolapass.json`. Les lignes du journal sont numérotées, donc jamais rejouées deux fois. |
 | **MySQL indisponible pendant un événement** | Comportement voulu : les ventes sont refusées pendant la panne plutôt que confirmées sans être enregistrées, et les portiques passent hors ligne. Supervisez `/api/health` (503 pendant la panne). |
+
+### Relecture défensive 2.3.6
+
+| Point renforcé | Mesure |
+| --- | --- |
+| Activation de la double authentification depuis une session détournée | identité confirmée récemment exigée ; activation et désactivation ferment les autres sessions du compte |
+| Rafale de connexions (calculs de mots de passe coûteux) | 4 calculs en parallèle, 64 en attente, puis « occupé » (503) ; mots de passe de 200 caractères au plus |
+| Exemption des limites pour le serveur lui-même | seulement pour une vraie connexion locale sans en-tête de proxy |
+| En-têtes et fichiers statiques | `object-src 'none'`, `Cross-Origin-Resource-Policy: same-origin`, fichiers cachés jamais servis |
 
 ---
 

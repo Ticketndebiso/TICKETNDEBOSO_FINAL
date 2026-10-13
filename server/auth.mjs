@@ -8,6 +8,29 @@ const pbkdf2 = promisify(crypto.pbkdf2);
 const ITERATIONS = 600_000;
 
 export const MIN_PASSWORD_LENGTH = 10;
+export const MAX_PASSWORD_LENGTH = 200;
+
+// Calculs de mots de passe (coûteux exprès) : au plus 4 en même temps, 64 en attente. Au-delà, le serveur
+// répond « occupé » (503) au lieu de laisser une rafale de connexions saturer le processeur et retarder
+// tout le reste (scans aux portiques, ventes).
+const HASH_CONCURRENCY = 4;
+const HASH_QUEUE_MAX = 64;
+let hashRunning = 0;
+const hashQueue = [];
+export class ServerBusyError extends Error {
+  constructor() { super('Serveur momentanément très sollicité : réessayez dans quelques secondes.'); this.status = 503; }
+}
+async function limited(fn) {
+  if (hashRunning >= HASH_CONCURRENCY) {
+    if (hashQueue.length >= HASH_QUEUE_MAX) throw new ServerBusyError();
+    await new Promise(r => hashQueue.push(r));
+  }
+  hashRunning++;
+  try { return await fn(); } finally {
+    hashRunning--;
+    hashQueue.shift()?.();
+  }
+}
 export const MAX_FAILED_ATTEMPTS = 5;
 export const LOCK_MINUTES = 15;
 export const SESSION_IDLE_MS = 12 * 60 * 60 * 1000; // une journée d'événement
@@ -15,7 +38,7 @@ export const SESSION_MAX_MS = 24 * 60 * 60 * 1000;
 
 export async function hashPassword(password) {
   const salt = crypto.randomBytes(16);
-  const hash = await pbkdf2(String(password), salt, ITERATIONS, 32, 'sha256');
+  const hash = await limited(() => pbkdf2(String(password).slice(0, MAX_PASSWORD_LENGTH), salt, ITERATIONS, 32, 'sha256'));
   return `pbkdf2-sha256$${ITERATIONS}$${salt.toString('base64')}$${hash.toString('base64')}`;
 }
 
@@ -23,7 +46,11 @@ export async function verifyPassword(password, stored) {
   if (typeof password !== 'string' || typeof stored !== 'string' || !stored.startsWith('pbkdf2-sha256$')) return false;
   const [, iter, saltB64, hashB64] = stored.split('$');
   const expected = Buffer.from(hashB64, 'base64');
-  const got = await pbkdf2(password, Buffer.from(saltB64, 'base64'), Number(iter), expected.length, 'sha256');
+  // Un mot de passe plus long que permis n'a jamais pu être enregistré : la comparaison est faite quand même
+  // (même durée), sur la partie autorisée, puis refusée.
+  const tooLong = password.length > MAX_PASSWORD_LENGTH;
+  const got = await limited(() => pbkdf2(password.slice(0, MAX_PASSWORD_LENGTH), Buffer.from(saltB64, 'base64'), Number(iter), expected.length, 'sha256'));
+  if (tooLong) return false;
   return got.length === expected.length && crypto.timingSafeEqual(got, expected);
 }
 
@@ -123,7 +150,7 @@ export function passwordProblem(password, login = '') {
   if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
     return `Le mot de passe doit contenir au moins ${MIN_PASSWORD_LENGTH} caractères.`;
   }
-  if (password.length > 200) return 'Mot de passe trop long.';
+  if (password.length > MAX_PASSWORD_LENGTH) return 'Mot de passe trop long.';
   if (!/[A-Za-zÀ-ÿ]/.test(password) || !/\d/.test(password)) return 'Le mot de passe doit contenir au moins une lettre et un chiffre.';
   const lower = password.toLowerCase();
   if (['password', 'motdepasse', '1234567890', 'azerty', 'kolapass'].some(w => lower.includes(w))) return 'Mot de passe trop courant.';

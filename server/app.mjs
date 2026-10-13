@@ -6,7 +6,7 @@ import zlib from 'node:zlib';
 import {
   verifyPassSignature, newTotpSecret, otpauthUri, verifyTotp,
   LOCK_MINUTES, MAX_FAILED_ATTEMPTS, SESSION_IDLE_MS, SESSION_MAX_MS,
-  burnTime, encryptBuffer, hasDataKey, hashPassword, hashToken, needsRehash, newToken, passwordProblem, safeEqual, sealSecret, temporaryPassword, verifyPassword,
+  burnTime, encryptBuffer, hasDataKey, hashPassword, hashToken, needsRehash, newToken, passwordProblem, safeEqual, sealSecret, temporaryPassword, verifyPassword, ServerBusyError,
 } from './auth.mjs';
 import {
   CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
@@ -38,8 +38,9 @@ const SECURITY_HEADERS = {
   'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'geolocation=(), microphone=(), camera=(self)',
   'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Resource-Policy': 'same-origin',
 };
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+const CSP = "default-src 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -71,7 +72,10 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   const RATE = { api: 1200, sensitive: 40 }; // un portique entier derrière une même box reste sous 1 200/min
   function rateLimited(req, kind) {
     const ip = clientIp(req);
-    if (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') return false; // le serveur lui-même (tests, supervision)
+    // Le serveur lui-même (supervision, tests) : seulement une vraie connexion locale SANS en-tête de proxy.
+    // Une adresse « 127.0.0.1 » annoncée dans X-Forwarded-For / X-Real-IP n'exempte jamais de la limite.
+    const loopback = a => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+    if (loopback(ip) && loopback(String(req.socket.remoteAddress || '')) && !req.headers['x-forwarded-for'] && !req.headers['x-real-ip']) return false;
     const key = `${kind}|${ip}`;
     const now = Date.now();
     let e = ipRate.get(key);
@@ -245,7 +249,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   }
   const confirmFails = new Map();
 
-  const TWO_FA_SETUP_PATHS = new Set(['/api/auth/me', '/api/auth/logout', '/api/auth/password', '/api/auth/2fa/setup', '/api/auth/2fa/enable']);
+  const TWO_FA_SETUP_PATHS = new Set(['/api/auth/me', '/api/auth/logout', '/api/auth/password', '/api/auth/confirm', '/api/auth/2fa/setup', '/api/auth/2fa/enable']);
   async function requireUser(req, { allowPasswordChange = false } = {}) {
     const s = await sessionUser(req);
     if (!s) throw new HttpError(401, 'Session expirée : reconnectez-vous.');
@@ -677,7 +681,10 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
 
     // ----- Double authentification (administrateurs et organisateurs) -----
     if (p === '/api/auth/2fa/setup' && m === 'POST') {
-      const { user } = await requireUser(req);
+      const s2 = await requireUser(req);
+      const { user } = s2;
+      // Identité confirmée récemment (mot de passe) : une session volée ne peut pas lier SON téléphone au compte.
+      requireConfirmed(s2);
       if (!['admin', 'organizer'].includes(user.role)) throw new HttpError(403, 'Double authentification réservée aux administrateurs et organisateurs.');
       if (user.totpEnabled) throw new HttpError(409, 'Double authentification déjà activée : désactivez-la d\'abord (mot de passe + code) pour changer de téléphone.');
       const secret = newTotpSecret();
@@ -686,20 +693,25 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       return send(res, 200, { secret, uri: otpauthUri(secret, user.login, issuer) });
     }
     if (p === '/api/auth/2fa/enable' && m === 'POST') {
-      const { user } = await requireUser(req);
+      const s2 = await requireUser(req);
+      const { user } = s2;
+      requireConfirmed(s2);
       const body = await readBody(req);
       const counter = verifyTotp(user.totpPending, body.code);
       if (counter === null) throw new HttpError(400, 'Code incorrect : vérifiez l\'heure du téléphone et réessayez.');
       const u = await store.write(d => {
         const x = d.users.find(y => y.id === user.id);
         Object.assign(x, { totpSecret: x.totpPending, totpPending: undefined, totpEnabled: true, totpLastCounter: counter });
+        // Les autres sessions ouvertes (peut-être volées) sont fermées : elles devront passer par la 2FA.
+        d.sessions = d.sessions.filter(t => t.userId !== x.id || t.tokenHash === s2.tokenHash);
         audit(d, x, 'Double authentification activée', x.login);
         return x;
       });
       return send(res, 200, { user: selfView(u) });
     }
     if (p === '/api/auth/2fa/disable' && m === 'POST') {
-      const { user } = await requireUser(req);
+      const s2 = await requireUser(req);
+      const { user } = s2;
       const body = await readBody(req);
       if (needs2fa({ ...user, totpEnabled: false })) throw new HttpError(409, 'La double authentification est obligatoire pour ce compte : elle ne peut pas être désactivée.');
       if (!(await verifyPassword(body.password, user.passwordHash))) throw new HttpError(401, 'Mot de passe incorrect.');
@@ -708,6 +720,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const u = await store.write(d => {
         const x = d.users.find(y => y.id === user.id);
         Object.assign(x, { totpSecret: undefined, totpPending: undefined, totpEnabled: false });
+        d.sessions = d.sessions.filter(t => t.userId !== x.id || t.tokenHash === s2.tokenHash);
         audit(d, x, 'Double authentification désactivée', x.login);
         return x;
       });
@@ -1009,8 +1022,11 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     let rel;
     try { rel = decodeURIComponent(url.pathname); } catch { res.writeHead(400); return res.end(); }
     if (rel.includes('\0')) { res.writeHead(400); return res.end(); }
-    let file = path.join(distDir, path.normalize(rel).replace(/^(\.\.[/\\])+/, ''));
-    if (!file.startsWith(path.resolve(distDir))) { res.writeHead(403); return res.end(); }
+    const root = path.resolve(distDir);
+    let file = path.join(root, path.normalize(rel).replace(/^(\.\.[/\\])+/, ''));
+    if (file !== root && !file.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
+    // Fichiers cachés (.env, .git…) jamais servis, même s'ils se retrouvaient dans le dossier compilé.
+    if (path.relative(root, file).split(path.sep).some(part => part.startsWith('.'))) { res.writeHead(404); return res.end(); }
     if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(distDir, 'index.html');
     if (!fs.existsSync(file)) { res.writeHead(404); return res.end('Application non compilée : lancez « npm run build ».'); }
     const ext = path.extname(file);
@@ -1041,6 +1057,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         if (res.headersSent) return;
         if (err instanceof HttpError) return send(res, err.status, { error: err.message, ...(err.extra || {}) });
         if (err instanceof StoreUnavailableError) return send(res, 503, { error: err.message, storage: 'indisponible' });
+        if (err instanceof ServerBusyError) return send(res, 503, { error: err.message }, { 'Retry-After': '5' });
         console.error(err);
         send(res, 500, { error: 'Erreur interne du serveur.' });
       }
