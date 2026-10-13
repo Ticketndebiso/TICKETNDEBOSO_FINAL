@@ -31,6 +31,13 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.4.8 — tableau de bord embelli
+
+- En-tête d'accueil (bonjour, date, en direct) avec filtres, et bandeau de chiffres : événements à venir, billets émis, organisateurs validés, visiteurs du jour.
+- Administrateur : cartes « À traiter » cliquables (organisateurs, coordonnées, reversements, messages, remboursements) dans le tableau de bord.
+- Chiffres clés avec icônes, tendances et anneaux de progression ; commission de la plateforme (admin) ou net après commission (organisateur).
+- Classement des meilleurs événements avec leurs photos, statuts en pastilles, activité récente plus lisible.
+
 ## Nouveautés 2.4.7 — formulaire de création d'événement encadré
 
 - Fenêtre « Créer un événement » redimensionnée : en-tête et boutons (Annuler, Publier) toujours visibles, contenu qui défile dans un cadre, tient sur un portable comme sur un téléphone.
