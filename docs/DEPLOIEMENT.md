@@ -33,7 +33,7 @@ Ce guide installe Ticket Nde Biso de bout en bout :
 
 - **Un seul serveur fait foi.** Un billet ne peut entrer qu'une fois, quel que soit le nombre de portes ou de téléphones.
 - **Les postes ne stockent rien d'important.** Seule exception : la file des scans faits hors connexion, envoyée dès que le réseau revient.
-- **Aucune base de données à installer.** Les données tiennent dans un seul fichier, `data/kolapass.json`. Le serveur en garde une copie par jour dans `data/sauvegardes/` (les 14 dernières).
+- **Aucune base de données à installer.** Les données tiennent dans `data/kolapass.json` et son journal `data/kolapass.journal` (modifications des dernières minutes, repliées dans `kolapass.json` toutes les 10 minutes et à l'arrêt). Chaque opération est enregistrée sur le disque **avant** d'être confirmée : une coupure de courant ne fait rien perdre. Le serveur garde aussi une copie par jour dans `data/sauvegardes/` (les 14 dernières).
 
 ---
 
@@ -345,8 +345,9 @@ Pour **restaurer** : **Administration → Restaurer…**, puis choisissez le fic
 Si le serveur ne démarre plus :
 
 1. arrêtez-le ;
-2. remplacez `data/kolapass.json` par la copie voulue ;
-3. redémarrez.
+2. lisez son message : il indique ce qui ne va pas (fichier illisible, journal endommagé, fichier absent alors que des sauvegardes existent) ;
+3. remplacez `data/kolapass.json` par la copie voulue. Pour revenir **à cet état-là**, mettez aussi le `kolapass.journal` de la même copie (copie faite par `sauvegarde.sh`), ou **supprimez** `data/kolapass.journal` (copie du jour de `data/sauvegardes/`, qui est complète). Sinon, le journal actuel serait rejoué par-dessus ;
+4. redémarrez.
 
 ---
 

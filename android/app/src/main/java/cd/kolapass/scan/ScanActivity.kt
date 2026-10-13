@@ -205,6 +205,9 @@ class ScanActivity : AppCompatActivity() {
                 val body = JSONObject().put("code", raw).put("gate", gate)
                 if (eventId.isNotBlank()) body.put("eventId", eventId)
                 val res = withContext(Dispatchers.IO) { api.call("POST", "/api/scan", body, timeoutMs = 4000) }
+                // Serveur joignable mais en panne (base indisponible : 503 ; serveur arrêté derrière le proxy :
+                // 502/504) : contrôle hors ligne, comme sans réseau. Le scan sera envoyé à la synchronisation.
+                if (res.code >= 500) { setOnline(false); offlineCheck(raw, gate, eventId); return@launch }
                 setOnline(true)
                 when {
                     res.code == 401 -> return@launch sessionExpired()
@@ -339,6 +342,7 @@ class ScanActivity : AppCompatActivity() {
             if (queue.length() > 0) {
                 val res = withContext(Dispatchers.IO) { api.call("POST", "/api/scan/sync", JSONObject().put("scans", queue)) }
                 if (res.code == 401) return sessionExpired()
+                if (res.code >= 500) throw IOException("Serveur indisponible (${res.code})") // scans gardés en attente
                 if (res.ok) {
                     store.dropQueued(queue.length())
                     val results = res.body.optJSONObject("result")?.optJSONArray("results") ?: JSONArray()
@@ -354,6 +358,7 @@ class ScanActivity : AppCompatActivity() {
                 res.code to fresh
             }
             if (code == 401) return sessionExpired()
+            if (code >= 500) throw IOException("Serveur indisponible ($code)")
             if (code == 403) { // mot de passe provisoire non changé, ou double authentification à activer (écran de connexion)
                 store.cookie = null
                 return sessionExpired()

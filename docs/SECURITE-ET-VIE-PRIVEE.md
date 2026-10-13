@@ -1,6 +1,6 @@
-# Sécurité des données et vie privée — Ticket Nde Biso v2.3.1
+# Sécurité des données et vie privée — Ticket Nde Biso v2.3.4
 
-Ce document présente les audits de la plateforme (octobre 2026) : comment les données des utilisateurs sont protégées, ce qui a été corrigé dans les versions 2.2.0, 2.2.2 et 2.3.1, qui voit quoi, et ce qui reste à faire de votre côté avant la mise en service.
+Ce document présente les audits de la plateforme (octobre 2026) : comment les données des utilisateurs sont protégées, ce qui a été corrigé dans les versions 2.2.0, 2.2.2, 2.3.1 et 2.3.4 (volatilité des données et tests d'attaque), qui voit quoi, et ce qui reste à faire de votre côté avant la mise en service.
 
 ---
 
@@ -90,7 +90,7 @@ Tout le serveur (authentification, sessions, API, contrôle des droits, données
 | # | Problème trouvé | Risque | Correction |
 |---|---|---|---|
 | 22 | Les organisateurs recevaient le **numéro Mobile Money** qui avait payé chaque commande, et des détails de la passerelle | donnée financière inutile à l'organisation de l'événement, exposée chez un tiers | retirés de la vue des organisateurs ; seul l'administrateur les voit |
-| 23 | Un organisateur inscrit en ligne pouvait créer **sans limite** des événements (et leurs photos) avant toute validation | encombrement de la base par des comptes factices | 3 événements préparés au plus tant que le compte n'est pas validé, 10 ensuite |
+| 23 | Un organisateur inscrit en ligne pouvait créer **sans limite** des événements (et leurs photos) avant toute validation | encombrement de la base par des comptes factices | 3 événements préparés au plus tant que le compte n'est pas validé ; ensuite 10 nouveaux par 24 h (voir n° 39) |
 | 24 | Les **photos** envoyées directement à l'API gardaient leurs métadonnées EXIF | position GPS et appareil de l'organisateur publiés sur la billetterie | métadonnées retirées par le serveur (en plus de la compression dans le navigateur) |
 | 25 | Le contrat (article 7.3) limite les reversements **avant l'événement**, mais l'application ne le faisait pas | un organisateur inscrit en ligne pouvait tout retirer avant l'événement, sans réserve pour rembourser les acheteurs en cas d'annulation | plafond appliqué (50 % par défaut, réglable : Administration → Tarifs et contact) ; le reste est reversable après l'événement |
 | 26 | Les **adresses IP** restaient sans limite de durée dans le journal d'audit et sur l'acceptation du contrat | donnée personnelle conservée trop longtemps | masquées après la durée de conservation (date et version de l'acceptation gardées) |
@@ -115,6 +115,51 @@ Tout le serveur (authentification, sessions, API, contrôle des droits, données
 4. **Organisateurs** : ils ne peuvent pas supprimer eux-mêmes leur compte (données comptables à conserver) ; l'administrateur le désactive sur demande, une fois les reversements soldés.
 5. **Dépôt GitHub public** : le code, le business plan et les modèles de contrat sont lisibles par tous. Passez le dépôt en privé (*Settings → Danger Zone → Change visibility*).
 6. **Contrat et accord de partenariat** : modèles avec des passages entre crochets ; à compléter, faire relire par un avocat, puis publier depuis l'administration avant d'ouvrir les inscriptions d'organisateurs.
+
+---
+
+## 3 ter. Audit 2.3.4 : volatilité des données et tests d'attaque (octobre 2026)
+
+**Méthode.** Pannes **réellement provoquées** sur un serveur en marche : processus tué sans prévenir (`kill -9`, comme une coupure de courant) juste après des ventes et des entrées, fichier de données coupé en deux, journal coupé en pleine écriture, disque qui refuse d'écrire, volume de données absent. Puis mesures sur une base de 150 000 billets et 225 000 scans. Puis **attaques** menées contre l'API avec de vrais comptes : organisateurs malveillants, clients, agents, opérations lancées en même temps pour provoquer des courses.
+
+**Mesure de départ.** 20 ventes confirmées au guichet, puis serveur coupé : **les 20 billets avaient disparu** au redémarrage. Le client avait payé et avait son billet, mais celui-ci était refusé à l'entrée. Dans la version 2.3.4, avec la même expérience, **aucun billet n'est perdu**.
+
+### Failles corrigées dans la version 2.3.4
+
+| # | Problème trouvé | Conséquence | Correction |
+| --- | --- | --- | --- |
+| 30 | Les opérations étaient **confirmées avant d'être enregistrées** : en mémoire d'abord, puis écrites au plus une fois par seconde (fichier et MySQL) | une coupure de courant, un plantage ou un redémarrage forcé effaçait les dernières ventes, entrées, commandes payées et reversements, alors qu'ils avaient été confirmés (billet remis, argent encaissé, entrée accordée : le billet pouvait resservir) | **écriture durable** : une opération n'est confirmée qu'une fois **enregistrée** (fichier forcé sur le disque, ou transaction MySQL validée). Les opérations rapprochées partagent un même enregistrement : environ 2 à 5 ms par scan |
+| 31 | Une opération qui échouait **à mi-chemin** (erreur, bogue) laissait ses premières modifications en mémoire, et elles étaient enregistrées ensuite | places comptées sans billet, journal incohérent | **transactions** : en cas d'échec, toutes les modifications de l'opération sont annulées |
+| 32 | **Toute la base** était relue et réécrite à chaque enregistrement (MySQL : chaque ligne comparée ; fichier : tout le fichier réécrit) | à 150 000 billets, **0,6 à 0,7 s de blocage par seconde** : portiques ralentis au moment de l'affluence, puis serveur saturé | seules les **lignes modifiées** sont écrites (suivi des modifications) : 40 scans = 160 lignes, au lieu de toute la base. Stockage fichier : un **journal** (`kolapass.journal`) reçoit les modifications, et il est replié dans `kolapass.json` toutes les 10 minutes et à l'arrêt |
+| 33 | **Stockage en panne** (MySQL arrêté, disque plein) : le serveur continuait à confirmer les opérations, gardées en mémoire seulement | une coupure pendant la panne effaçait tout ce qui avait été fait depuis son début | écritures **refusées (503)** tant que le stockage ne répond pas, avec un nouvel essai automatique et `/api/health` en 503 (supervision). Les opérations en cours ne sont confirmées qu'une fois enregistrées. Les lectures continuent |
+| 34 | Fichier de données **endommagé** : arrêt du serveur sans explication. Fichier **absent** (volume Docker non monté, mauvais `DATA_DIR`) : création silencieuse d'une base vide avec une **nouvelle clé de signature** | tous les billets déjà vendus devenaient invalides ; la vraie base risquait d'être écrasée | démarrage **refusé** avec un message clair qui indique la copie du jour à utiliser ; le fichier endommagé n'est jamais écrasé. Aucune base vide n'est créée à côté de sauvegardes existantes. Une ligne de journal coupée par une panne (opération jamais confirmée) est ignorée ; une ligne illisible au milieu du journal arrête le démarrage |
+| 35 | Fichiers écrits **sans être forcés sur le disque** (`fsync`) | après une coupure de courant, fichier de données vide possible (selon le système de fichiers) | `fsync` du fichier et du dossier ; copie du jour écrite de la même façon (fichier temporaire, puis renommage) |
+| 36 | Vérification de l'unicité des codes de billets **billet par billet sur toute la base** | une plage de 5 000 billets sur une base de 150 000 bloquait le serveur plusieurs secondes | vérification instantanée (index des codes construit une fois par opération) |
+| 37 | Application **Android** : une réponse « serveur en panne » (502 ou 504 du proxy quand le serveur est arrêté, 503 quand la base est indisponible) affichait « ERREUR » | file bloquée à l'entrée alors que le mode hors ligne existe | toute réponse 5xx bascule en **contrôle hors ligne** (comme sans réseau) ; les scans restent en attente jusqu'à la synchronisation |
+| 38 | **Fraude au reversement** : un organisateur pouvait **avancer dans le passé** la date d'un événement déjà vendu (sans validation depuis la 2.3.3) | il retirait alors **85 $ sur 90** avant le vrai concert, en contournant le plafond du contrat (article 7.3) | l'organisateur peut **reporter** un événement vendu, pas l'avancer ; seul l'administrateur le peut |
+| 39 | **Inondation** par un organisateur validé (compte piraté ou malveillant) : 60 000 billets générés en 5 s, événements illimités publiés aussitôt | saturation de la mémoire du serveur, site public envahi | pour les organisateurs inscrits en ligne : **10 nouveaux événements par 24 h**, **120 000 places** au plus par événement, **30 000 billets** émis au guichet et en plages par 24 h. L'administrateur n'est pas limité |
+| 40 | Corps JSON acceptés avec les clés `__proto__` et `constructor` | aucune exploitation trouvée (défense en profondeur contre la pollution de prototype) | ces clés sont retirées de toutes les requêtes et des sauvegardes importées |
+
+### Attaques tentées et repoussées
+
+- **Courses** :
+  - 12 clients achètent les 5 dernières places au même instant → 5 commandes, aucune survente ;
+  - la même commande confirmée 3 fois en même temps → billets émis une seule fois ;
+  - le même billet présenté à 4 portiques à la fois → une seule entrée ;
+  - 5 demandes de reversement simultanées → plafond respecté.
+- **Accès croisés** : un organisateur tente de modifier, photographier, vendre, générer des plages ou demander un reversement sur l'événement d'un autre, de valider son propre compte, de changer sa formule ou de modifier les réglages. Les 11 tentatives sont refusées, et il ne voit ni les événements ni les coordonnées bancaires des autres.
+- **Champs imposés** :
+  - à la création d'un événement, propriétaire, commission, identifiant, statut et ventes envoyés par l'organisateur sont ignorés ;
+  - un compte en attente ne peut pas vendre en ligne (commande directe refusée).
+- **Fichiers piégés** : un SVG avec script, ou du HTML déguisé en PNG, est refusé.
+- **Vues** : un client ne voit pas la commande d'un autre ; un agent ne reçoit ni signatures ni coordonnées bancaires.
+
+### Risques résiduels
+
+1. **Base en mémoire** : toute la base est chargée en mémoire vive (environ 1 Go pour un million de billets). Archivez les vieux événements quand la base grossit.
+2. **Recherche d'un billet** : elle parcourt la liste des billets (4 ms à 150 000 billets). Un index sera utile au-delà de 500 000 billets.
+3. **Un seul serveur par base MySQL** : deux serveurs branchés sur la même base s'écraseraient mutuellement. Ce cas n'est pas bloqué techniquement ; ne le faites pas.
+4. **Copie externe du stockage fichier** : copier `kolapass.json` seul manque les dernières minutes, qui sont dans `kolapass.journal`. Le script `deploy/sauvegarde.sh` copie maintenant les deux. En production, utilisez MySQL et les sauvegardes de l'administration.
 
 ---
 
@@ -162,4 +207,4 @@ Tout le serveur (authentification, sessions, API, contrôle des droits, données
 
 ## 7. Vérifications automatiques
 
-`node server/tests/privacy.test.mjs` (66 vérifications), `durcissement.test.mjs` (46), `organisateurs.test.mjs` (78) et `audit-final.test.mjs` (22), lancés à chaque compilation, contrôlent notamment : organisateurs (contrat, coordonnées, validation, reversements plafonnés), minimisation des données, photos sans métadonnées, copie quotidienne chiffrée, et aussi : vues des agents, énumération, blocage par adresse, 2FA obligatoire, chiffrement des secrets et des sauvegardes, refus d'une mauvaise clé, consentement, export, effacement, durée de conservation, permissions des fichiers. Le filtre des journaux Caddy est validé par la compilation automatique (CI).
+`node server/tests/privacy.test.mjs` (66 vérifications), `durcissement.test.mjs` (46), `organisateurs.test.mjs` (78), `audit-final.test.mjs` (22), `volatilite.test.mjs` (26 : pannes réelles) et `attaques.test.mjs` (32 : attaques et courses), lancés à chaque compilation, contrôlent notamment : organisateurs (contrat, coordonnées, validation, reversements plafonnés), minimisation des données, photos sans métadonnées, copie quotidienne chiffrée, et aussi : vues des agents, énumération, blocage par adresse, 2FA obligatoire, chiffrement des secrets et des sauvegardes, refus d'une mauvaise clé, consentement, export, effacement, durée de conservation, permissions des fichiers, coupures brutales, fichiers endommagés, stockage en panne, opérations interrompues, accès croisés et opérations simultanées. Dans tous les tests, un **contrôle du suivi des modifications** vérifie après chaque enregistrement que la base reconstruite à partir des seules lignes enregistrées est identique à la base en mémoire. Le test MySQL coupe aussi le serveur (`kill -9`) après des ventes. Le filtre des journaux Caddy est validé par la compilation automatique (CI).

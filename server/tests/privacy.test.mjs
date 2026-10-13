@@ -54,7 +54,7 @@ setDataKey(KEY);
 // ---------------------------------------------------------------------------
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tnb-priv-'));
 const store = createMemoryStore();
-sealDatabaseSecrets(store.read());
+await store.write(d => { sealDatabaseSecrets(d); });
 ok(store.read().secret.startsWith('enc1:'), 'clé de signature des billets chiffrée dans la base');
 const backups = createBackupManager({ store, dir, log: () => {} });
 const srv = await listen(createApp({ store, setupCode: 'code', trustProxy: true, payment: createPaymentProvider({}), backups }));

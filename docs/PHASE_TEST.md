@@ -124,6 +124,11 @@ Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-and
 - [ ] L'administrateur publie une nouvelle version du contrat → l'organisateur doit l'accepter de nouveau à sa connexion.
 - [ ] Un organisateur créé par l'administrateur (Comptes du personnel) fonctionne comme avant : pas d'écran d'accueil, événements publiés d'office, à la formule fixée par l'administrateur (commission par défaut s'il n'en a pas fixé).
 
+### G bis. Pannes (v2.3.4)
+- [ ] Pendant des ventes au guichet, **coupez le serveur brutalement** (fermez la fenêtre, débranchez le NAS ou `docker kill`), puis redémarrez : toutes les ventes et entrées confirmées sont là.
+- [ ] MySQL arrêté pendant l'exploitation (`docker stop` du conteneur MySQL) : les ventes sont refusées avec « base de données indisponible », `/api/health` répond 503, le portique Android passe **hors ligne** et continue à contrôler. MySQL redémarré : tout reprend seul, les scans hors ligne se synchronisent.
+- [ ] Un organisateur essaie d'**avancer** la date d'un événement déjà vendu → refusé ; le **reporter** → accepté.
+
 ### H. Sécurité et données personnelles
 - [ ] Administrateur resté connecté plus de 5 minutes : « Réinitialiser » un compte, changer un rôle, télécharger ou restaurer une sauvegarde → **fenêtre de confirmation** (mot de passe + code 2FA). 5 erreurs → déconnexion.
 - [ ] Agent : ni montant, ni téléphone, ni code complet de billet, nulle part.

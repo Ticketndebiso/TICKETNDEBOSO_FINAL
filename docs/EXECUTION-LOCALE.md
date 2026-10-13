@@ -141,7 +141,8 @@ Notez chaque écart (ce que vous avez fait, ce que vous attendiez, ce qui s'est 
 
 ## 7. Données, arrêt, remise à zéro
 
-- Les données sont dans le dossier `data/` (`kolapass.json`) ; une copie par jour est gardée dans `data/sauvegardes/` (chiffrée si `TNB_DATA_KEY` est définie).
+- Les données sont dans le dossier `data/` : `kolapass.json` et son journal `kolapass.journal` (les dernières modifications, repliées dans `kolapass.json` toutes les 10 minutes et à l'arrêt). Copiez toujours les **deux** fichiers. Une copie par jour est gardée dans `data/sauvegardes/` (chiffrée si `TNB_DATA_KEY` est définie).
+- Chaque opération est écrite sur le disque **avant** d'être confirmée : vous pouvez couper le serveur brutalement (fenêtre fermée, coupure de courant), rien n'est perdu. Si le serveur refuse de démarrer, lisez son message : il indique quel fichier pose problème et quelle copie utiliser.
 - Arrêt : `Ctrl + C` dans la fenêtre du serveur (les données sont enregistrées).
 - **Repartir de zéro** (test uniquement) : arrêtez le serveur, renommez le dossier `data/` en `data-ancien/`, puis relancez. Vous recréez l'administrateur avec le code d'installation.
 

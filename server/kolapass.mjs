@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomPassCode, signPass, verifyPassSignature } from './auth.mjs';
+import { unwrap } from './tracking.mjs';
 import { amountIn, normalizePhone } from './payments.mjs';
 
 export class HttpError extends Error {
@@ -114,8 +115,17 @@ export const documentsOf = db => ({
   updatedAt: db.documents?.updatedAt || null,
 });
 
-/** Événements en attente de validation : 3 tant que le compte n'est pas validé, 10 ensuite. */
+/** Événements préparés tant que le compte n'est pas validé par l'administrateur. */
 export const MAX_EVENTS_BEFORE_APPROVAL = 3;
+// Organisateurs inscrits en ligne (publication libre après validation) : garde-fous contre l'inondation
+// (compte piraté ou malveillant qui saturerait la mémoire du serveur ou le site public). L'administrateur
+// n'est pas limité ; au-delà, l'organisateur s'adresse à lui.
+/** Nouveaux événements par 24 h. */
+export const MAX_EVENTS_PER_DAY = 10;
+/** Capacité totale d'un événement (toutes catégories). */
+export const MAX_EVENT_CAPACITY = 120_000;
+/** Billets émis au guichet et en plages par 24 h. */
+export const MAX_ISSUED_PER_DAY = 30_000;
 /** Contrat, article 7.3 : avant la date de l'événement, part du solde reversable (en %). */
 export const DEFAULT_PAYOUT_BEFORE_EVENT_PERCENT = 50;
 
@@ -301,6 +311,13 @@ export function createEvent(db, u, body) {
     tier('VVIP', body.vvipPriceUSD, body.vvipCap),
   ];
   if (!tiers.some(t => t.capacity > 0)) throw new HttpError(400, 'Au moins une catégorie doit avoir une capacité.');
+  if (isControlledOrganizer(u)) {
+    const total = tiers.reduce((n, t) => n + t.capacity, 0);
+    if (total > MAX_EVENT_CAPACITY) throw new HttpError(400, `Capacité totale limitée à ${MAX_EVENT_CAPACITY.toLocaleString('fr-FR')} places par événement : pour plus, contactez l'administrateur.`);
+    const since = Date.now() - 86400_000;
+    const today = db.events.filter(e => e.ownerId === u.id && Date.parse(e.createdAt) >= since).length;
+    if (today >= MAX_EVENTS_PER_DAY) throw new HttpError(429, `${MAX_EVENTS_PER_DAY} nouveaux événements par jour au plus : réessayez demain ou contactez l'administrateur.`);
+  }
   const ev = {
     id: newId('evt'),
     code: nextReference('EVT', db.events.map(e => e.code), 2),
@@ -343,6 +360,15 @@ export function updateEvent(db, u, id, body) {
   if (body.eventDate !== undefined) {
     const d = new Date(body.eventDate);
     if (Number.isNaN(d.getTime())) throw new HttpError(400, 'Date de l\'événement invalide.');
+    // Billets déjà vendus : l'organisateur peut reporter l'événement, pas l'avancer (ni le placer dans le passé).
+    // Sinon il contournerait le plafond des reversements avant l'événement (contrat, article 7.3) et les
+    // acheteurs seraient pris de court. L'administrateur, lui, le peut.
+    if (!isAdmin(u) && d.getTime() < Date.parse(ev.eventDate) && ev.tiers.some(t => t.sold > 0)) {
+      throw new HttpError(409, 'Des billets sont déjà vendus : vous pouvez reporter l\'événement, mais pas avancer sa date. Pour l\'avancer, contactez l\'administrateur (les acheteurs doivent être prévenus).');
+    }
+    if (!isAdmin(u) && d.getTime() < Date.now() - 6 * 3600_000 && ev.tiers.some(t => t.sold > 0)) {
+      throw new HttpError(409, 'Date passée impossible pour un événement dont des billets sont vendus.');
+    }
     next.eventDate = d.toISOString();
   }
   if (body.status !== undefined && !['upcoming', 'completed'].includes(body.status)) throw new HttpError(400, 'Statut invalide.');
@@ -381,7 +407,7 @@ export const updateEventStatus = (db, u, id, status) => updateEvent(db, u, id, {
 /** Places réservées par des paiements en ligne en cours, par « événement|catégorie ». */
 function reservedMap(db, now = Date.now()) {
   const m = new Map();
-  for (const o of db.orders || []) {
+  for (const o of unwrap(db.orders || [])) {
     if (o.status === 'pending' && Date.parse(o.expiresAt) > now) {
       const k = `${o.eventId}|${o.tierName}`;
       m.set(k, (m.get(k) || 0) + o.quantity);
@@ -400,11 +426,17 @@ export function seatsLeft(db, ev, tier, reserved = null) {
 // ---------------------------------------------------------------------------
 // Billets
 // ---------------------------------------------------------------------------
-function buildPass(db, ev, tierName, fields) {
+/** Codes déjà attribués (lecture directe, une fois par opération : la vérification reste instantanée). */
+function usedPassCodes(db) {
+  const s = new Set();
+  for (const p of unwrap(db.passes)) s.add(p.passCode);
+  return s;
+}
+function buildPass(db, ev, tierName, fields, used = usedPassCodes(db)) {
   const passCode = (() => {
     for (;;) {
       const c = randomPassCode(ev.code.replace(/^EVT-\d{4}-/, 'E'));
-      if (!db.passes.some(p => p.passCode === c)) return c;
+      if (!used.has(c)) { used.add(c); return c; }
     }
   })();
   const pass = {
@@ -440,6 +472,18 @@ function discountFor(db, u, body) {
   return { percent: manual, label: manual ? 'Remise manuelle' : '' };
 }
 
+/** Organisateur inscrit en ligne : billets émis (guichet, plages) sur 24 h, contrôlés avant chaque émission. */
+function checkDailyIssue(db, u, qty) {
+  if (!isControlledOrganizer(u)) return;
+  const since = Date.now() - 86400_000;
+  let n = 0;
+  for (const p of unwrap(db.passes)) {
+    if (p.soldById === u.id && Date.parse(p.purchasedAt) >= since) n++;
+    else if (Date.parse(p.purchasedAt) < since) break; // liste du plus récent au plus ancien
+  }
+  if (n + qty > MAX_ISSUED_PER_DAY) throw new HttpError(429, `Au plus ${MAX_ISSUED_PER_DAY.toLocaleString('fr-FR')} billets émis (guichet et plages) par 24 h : ${Math.max(0, MAX_ISSUED_PER_DAY - n).toLocaleString('fr-FR')} encore possibles. Pour plus, contactez l'administrateur.`);
+}
+
 export function sellPasses(db, u, body) {
   requireRole(u, 'admin', 'organizer');
   const ev = findEvent(db, body.eventId);
@@ -452,15 +496,17 @@ export function sellPasses(db, u, body) {
   const qty = Math.floor(num(body.quantity) || 1);
   if (qty < 1 || qty > 50) throw new HttpError(400, 'Quantité entre 1 et 50.');
   if (qty > seatsLeft(db, ev, tier)) throw new HttpError(409, `Plus que ${seatsLeft(db, ev, tier)} place(s) en ${tier.name}.`);
+  checkDailyIssue(db, u, qty);
   const holderName = str(body.holderName, 120);
   if (!holderName) throw new HttpError(400, 'Nom de l\'acheteur obligatoire.');
   const rail = RAILS.includes(body.paymentRail) ? body.paymentRail : 'Espèces';
   const discount = discountFor(db, u, body);
   const unit = round2(tier.priceUSD * (1 - discount.percent / 100));
   const fee = round2(unit * (ev.commissionRatePercent / 100));
-  const txRef = str(body.paymentReference, 60) || nextReference('VTE', db.passes.map(p => p.transactionReference), 5);
+  const txRef = str(body.paymentReference, 60) || nextReference('VTE', unwrap(db.passes).map(p => p.transactionReference), 5);
   const guests = Array.isArray(body.guestNames) ? body.guestNames : [];
   const created = [];
+  const used = usedPassCodes(db);
   for (let i = 0; i < qty; i++) {
     created.push(buildPass(db, ev, tier.name, {
       holderName: qty === 1 ? holderName : (str(guests[i], 120) || `${holderName} (invité ${i + 1})`),
@@ -473,7 +519,7 @@ export function sellPasses(db, u, body) {
       discountLabel: discount.label || undefined,
       soldById: u.id,
       soldByName: u.name,
-    }));
+    }, used));
   }
   tier.sold += qty;
   db.passes.unshift(...created);
@@ -494,6 +540,7 @@ export function generateBatch(db, u, body) {
   const quantity = end - start + 1;
   if (!(start >= 1) || !(quantity >= 1)) throw new HttpError(400, 'La plage de numéros est invalide.');
   if (quantity > 5000) throw new HttpError(400, '5 000 billets maximum par plage.');
+  checkDailyIssue(db, u, quantity);
   if (quantity > seatsLeft(db, ev, tier)) throw new HttpError(409, `Capacité insuffisante : seulement ${seatsLeft(db, ev, tier)} places disponibles.`);
   const unit = num(body.unitPriceUSD) > 0 ? round2(num(body.unitPriceUSD)) : tier.priceUSD;
   const fee = round2(unit * (ev.commissionRatePercent / 100));
@@ -501,6 +548,7 @@ export function generateBatch(db, u, body) {
   const batchNumber = nextReference('PLG', db.batches.map(b => b.batchNumber));
   const label = str(body.distributorName, 120) || 'Porteur';
   const passes = [];
+  const used = usedPassCodes(db);
   for (let n = start; n <= end; n++) {
     passes.push(buildPass(db, ev, tier.name, {
       // Le numéro imprimé (N°) sert au rangement ; le code d'entrée reste aléatoire et imprévisible.
@@ -514,7 +562,7 @@ export function generateBatch(db, u, body) {
       batchId, batchNumber, batchName: str(body.name, 120), rangeIndex: n, rangeTotal: quantity,
       isBatchTicket: true, distributorName: str(body.distributorName, 120) || undefined,
       soldById: u.id, soldByName: u.name,
-    }));
+    }, used));
   }
   const batch = {
     id: batchId, batchNumber, name: str(body.name, 120) || batchNumber,
@@ -807,13 +855,14 @@ export function issueOrder(db, order, note) {
   }
   const fee = round2(order.unitPriceUSD * (ev.commissionRatePercent / 100));
   const rail = order.method === 'card' ? 'Visa / Mastercard' : railForPhone(order.payPhone);
+  const used = usedPassCodes(db);
   const passes = order.holderNames.map(holderName => buildPass(db, ev, tier.name, {
     holderName, holderPhone: order.userPhone,
     pricePaidUSD: order.unitPriceUSD, platformFeeUSD: fee, netOrganizerUSD: round2(order.unitPriceUSD - fee),
     paymentRail: rail, transactionReference: order.reference, discountLabel: order.discountLabel,
     soldByName: 'Vente en ligne', buyerUserId: order.userId, orderId: order.id, onlineSale: true,
     testPayment: order.testMode || undefined,
-  }));
+  }, used));
   tier.sold += passes.length;
   db.passes.unshift(...passes);
   Object.assign(order, { status: 'paid', paidAt: nowIso(), passIds: passes.map(p => p.id), paymentNote: note || undefined, failureReason: undefined });
@@ -921,7 +970,7 @@ export function decidePayout(db, u, id, body) {
 export function updateSettings(db, u, body) {
   requireRole(u, 'admin');
   // Tout est validé sur une copie, puis appliqué d'un coup (pas de réglage à moitié enregistré).
-  const s = structuredClone(db.settings);
+  const s = JSON.parse(JSON.stringify(db.settings));
   if (body.organizationName !== undefined) s.organizationName = str(body.organizationName, 120);
   if (body.brandName !== undefined) s.brandName = str(body.brandName, 60) || BRAND_DEFAULTS.brandName;
   if (body.logoText !== undefined) s.logoText = str(body.logoText, 4).toUpperCase() || BRAND_DEFAULTS.logoText;

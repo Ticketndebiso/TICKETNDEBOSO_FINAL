@@ -29,7 +29,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { createApp, randomSetupCode } from './app.mjs';
 import { createPaymentProvider } from './payments.mjs';
-import { createFileStore } from './store.mjs';
+import { createFileStore, loadFileDb, DataFileError } from './store.mjs';
 import { createBackupManager } from './backups.mjs';
 import { hasDataKey, hashPassword, openSecret, sealDatabaseSecrets, temporaryPassword } from './auth.mjs';
 
@@ -81,16 +81,23 @@ let store;
 if (env.MYSQL_URL) {
   const { createMysqlStore, mysqlSslOptions } = await import('./store-mysql.mjs');
   // Première mise en service : les données de la phase de test (fichier JSON) sont importées.
-  const jsonFile = path.join(DATA_DIR, 'kolapass.json');
-  const seed = fs.existsSync(jsonFile) ? JSON.parse(fs.readFileSync(jsonFile, 'utf8')) : null;
+  let seed = null;
   try {
+    seed = loadFileDb(DATA_DIR).db; // photographie + journal de la phase de test
+
     store = await createMysqlStore(env.MYSQL_URL, { seed, ssl: mysqlSslOptions(env) });
   } catch (e) {
     console.error(e.message);
     process.exit(1);
   }
 } else {
-  store = createFileStore(DATA_DIR);
+  try {
+    store = createFileStore(DATA_DIR);
+  } catch (e) {
+    if (!(e instanceof DataFileError)) throw e;
+    console.error(`Démarrage refusé : ${e.message}`);
+    process.exit(1);
+  }
 }
 
 // ----- Commande de secours : désactiver la double authentification d'un compte -----

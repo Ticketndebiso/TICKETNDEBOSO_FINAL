@@ -43,6 +43,10 @@ jobs:
         run: node server/tests/organisateurs.test.mjs
       - name: Audit final 2.3.1 (minimisation, photos, reversements, conservation, copie chiffrée, secours)
         run: node server/tests/audit-final.test.mjs
+      - name: Volatilité des données 2.3.4 (kill -9, fichiers endommagés, stockage en panne, transactions)
+        run: node server/tests/volatilite.test.mjs
+      - name: Attaques 2.3.4 (accès croisés, courses, fraude au reversement, inondation, fichiers piégés)
+        run: node server/tests/attaques.test.mjs
       - name: Contrat de l'application Android (base vierge)
         run: |
           NODE_ENV=production SETUP_CODE=code-and PORT=3101 DATA_DIR=/tmp/kp-and node server/index.mjs &
