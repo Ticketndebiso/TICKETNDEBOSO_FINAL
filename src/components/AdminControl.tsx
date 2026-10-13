@@ -2,13 +2,13 @@
 // comptes (validation, suspension), coordonnées de transfert (vérification), événements (validation avant mise
 // en vente), messages du site, grille tarifaire et coordonnées publiques, contrat et accord de partenariat.
 import React, { useEffect, useMemo, useState } from 'react';
-import { BadgeCheck, CalendarCheck, FileText, Inbox, Mail, MessageCircle, Phone, Settings2, Users } from 'lucide-react';
+import { Archive, BadgeCheck, CalendarCheck, FileText, Inbox, Mail, MessageCircle, Phone, Settings2, Users } from 'lucide-react';
 import { api, ApiError, op, payoutLabel, waNumber, type ServerState, type ServerUser } from '../lib/api';
-import type { TicketingEvent } from '../types';
+import type { EventArchiveSummary, TicketingEvent } from '../types';
 import { loadDocuments } from '../content/documents';
 import { DEFAULT_PLANS } from './PublicSite';
 
-type Section = 'organizers' | 'events' | 'messages' | 'pricing' | 'documents';
+type Section = 'organizers' | 'events' | 'messages' | 'pricing' | 'documents' | 'archives';
 const box = 'rounded-2xl border-2 border-sky-200 bg-white p-5 shadow-xs';
 const btn = 'rounded-lg border-2 px-2.5 py-1 text-xs font-bold disabled:opacity-50';
 const input = 'w-full rounded-lg border-2 border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-800 focus:outline-none';
@@ -40,6 +40,7 @@ export const AdminControl: React.FC<{ state: ServerState; onChanged: () => void;
     ['messages', 'Messages', <Inbox className="h-4 w-4" />, counts.messages],
     ['pricing', 'Tarifs et contact', <Settings2 className="h-4 w-4" />, 0],
     ['documents', 'Contrat et partenariat', <FileText className="h-4 w-4" />, 0],
+    ['archives', 'Archives', <Archive className="h-4 w-4" />, 0],
   ];
   return (
     <section className={`${box} space-y-4`} aria-labelledby="ctrl-title">
@@ -59,6 +60,7 @@ export const AdminControl: React.FC<{ state: ServerState; onChanged: () => void;
       {section === 'messages' && <MessagesSection state={state} busy={busy} run={run} />}
       {section === 'pricing' && <PricingSettings state={state} busy={busy} run={run} />}
       {section === 'documents' && <DocumentsSettings state={state} busy={busy} run={run} />}
+      {section === 'archives' && <ArchivesSection state={state} busy={busy} run={run} />}
     </section>
   );
 };
@@ -222,6 +224,68 @@ const EventsSection: React.FC<SectionProps> = ({ state, busy, run }) => {
           );
         })}
       </ul>
+    </div>
+  );
+};
+
+interface ArchiveRow { id: string; code: string; title: string; eventDate: string; organizerName?: string; records: number; passes: number; blocker: string | null; archived: EventArchiveSummary | null }
+interface ArchiveOverview { totals: { events: number; passes: number; logs: number; orders: number }; memoryMB: number; archivable: ArchiveRow[]; blocked: ArchiveRow[]; archived: ArchiveRow[]; dir: string }
+const usd = (n: number) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} $`;
+
+/** Archivage des événements terminés et soldés : la base en mémoire reste légère. */
+const ArchivesSection: React.FC<SectionProps> = ({ state, busy, run }) => {
+  const [data, setData] = useState<ArchiveOverview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const load = () => api<ArchiveOverview>('GET', '/api/archives').then(d => { setData(d); setError(null); }).catch(e => setError(e instanceof ApiError ? e.message : 'Chargement impossible.'));
+  useEffect(() => { load(); }, [state.version]);
+  if (error) return <p className="text-sm text-rose-800">{error}</p>;
+  if (!data) return <p className="text-sm text-slate-500">Chargement…</p>;
+  const act = (id: string, restore: boolean) => run(`arch-${id}`, async () => { await api('POST', `/api/archives/${id}${restore ? '/restore' : ''}`, {}); setConfirmId(null); await load(); }, restore ? 'Archive restaurée : billets et scans revenus (noms anonymisés).' : 'Événement archivé : ses données ont quitté la base.');
+  return (
+    <div className="space-y-4 text-xs">
+      <div className="rounded-xl bg-slate-50 p-3 text-slate-700">
+        <p><strong>Base actuelle</strong> : {data.totals.events.toLocaleString('fr-FR')} événements, {data.totals.passes.toLocaleString('fr-FR')} billets, {data.totals.logs.toLocaleString('fr-FR')} scans, {data.totals.orders.toLocaleString('fr-FR')} commandes · mémoire du serveur : {data.memoryMB.toLocaleString('fr-FR')} Mo.</p>
+        <p className="mt-1">Un événement terminé depuis plus de 30 jours, sans paiement ni reversement en cours et dont le solde est reversé, peut être archivé. Ses billets, scans, commandes et reversements quittent la base et sont rangés, chiffrés et <strong>anonymisés</strong>, dans un fichier ({data.dir}). Le résumé reste sur l'événement ; la restauration est possible à tout moment, sans les noms. Les tableaux de bord ne comptent plus les événements archivés.</p>
+      </div>
+      <section className="space-y-2">
+        <h3 className="text-sm font-black text-slate-950">Archivables ({data.archivable.length})</h3>
+        {!data.archivable.length && <p className="text-slate-500">Aucun événement à archiver pour le moment.</p>}
+        <ul className="space-y-2">
+          {data.archivable.map(e => (
+            <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-slate-200 p-3">
+              <span><strong className="text-slate-950">{e.title}</strong> <span className="font-mono text-slate-500">{e.code}</span> · {fmt(e.eventDate)} · {e.organizerName} · {e.passes.toLocaleString('fr-FR')} billets, {e.records.toLocaleString('fr-FR')} lignes</span>
+              {confirmId === e.id ? (
+                <span className="flex items-center gap-1.5">
+                  <span className="font-bold text-amber-800">Retirer ces données de la base ?</span>
+                  <button type="button" disabled={!!busy} onClick={() => act(e.id, false)} className={`${btn} border-slate-800 bg-slate-800 text-white`}>Archiver</button>
+                  <button type="button" onClick={() => setConfirmId(null)} className={`${btn} border-slate-300 text-slate-700`}>Annuler</button>
+                </span>
+              ) : <button type="button" disabled={!!busy} onClick={() => setConfirmId(e.id)} className={`${btn} border-slate-800 text-slate-800`}>Archiver…</button>}
+            </li>
+          ))}
+        </ul>
+      </section>
+      {data.blocked.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-black text-slate-950">Pas encore archivables ({data.blocked.length})</h3>
+          <ul className="space-y-1">
+            {data.blocked.map(e => <li key={e.id} className="text-slate-700"><strong>{e.title}</strong> <span className="font-mono text-slate-500">{e.code}</span> · <span className="text-amber-800">{e.blocker}</span></li>)}
+          </ul>
+        </section>
+      )}
+      <section className="space-y-2">
+        <h3 className="text-sm font-black text-slate-950">Archivés ({data.archived.length})</h3>
+        {!data.archived.length && <p className="text-slate-500">Aucun événement archivé.</p>}
+        <ul className="space-y-2">
+          {data.archived.map(e => e.archived && (
+            <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-slate-200 bg-slate-50 p-3">
+              <span><strong className="text-slate-950">{e.title}</strong> <span className="font-mono text-slate-500">{e.code}</span> · archivé le {fmt(e.archived.at)} par {e.archived.by} · {e.archived.counts.passes.toLocaleString('fr-FR')} billets ({e.archived.counts.used.toLocaleString('fr-FR')} entrées) · recette {usd(e.archived.totals.grossUSD)} · reversé {usd(e.archived.totals.payoutsUSD)} · <span className="font-mono">{e.archived.file}</span></span>
+              <button type="button" disabled={!!busy} onClick={() => act(e.id, true)} className={`${btn} border-slate-300 text-slate-700`}>Restaurer</button>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 };

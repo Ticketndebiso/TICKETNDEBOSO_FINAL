@@ -1,4 +1,4 @@
-# Sécurité des données et vie privée — Ticket Nde Biso v2.3.4
+# Sécurité des données et vie privée — Ticket Nde Biso v2.3.5
 
 Ce document présente les audits de la plateforme (octobre 2026) : comment les données des utilisateurs sont protégées, ce qui a été corrigé dans les versions 2.2.0, 2.2.2, 2.3.1 et 2.3.4 (volatilité des données et tests d'attaque), qui voit quoi, et ce qui reste à faire de votre côté avant la mise en service.
 
@@ -154,12 +154,15 @@ Tout le serveur (authentification, sessions, API, contrôle des droits, données
 - **Fichiers piégés** : un SVG avec script, ou du HTML déguisé en PNG, est refusé.
 - **Vues** : un client ne voit pas la commande d'un autre ; un agent ne reçoit ni signatures ni coordonnées bancaires.
 
-### Risques résiduels
+### Risques restants de l'audit 2.3.4, traités dans la version 2.3.5
 
-1. **Base en mémoire** : toute la base est chargée en mémoire vive (environ 1 Go pour un million de billets). Archivez les vieux événements quand la base grossit.
-2. **Recherche d'un billet** : elle parcourt la liste des billets (4 ms à 150 000 billets). Un index sera utile au-delà de 500 000 billets.
-3. **Un seul serveur par base MySQL** : deux serveurs branchés sur la même base s'écraseraient mutuellement. Ce cas n'est pas bloqué techniquement ; ne le faites pas.
-4. **Copie externe du stockage fichier** : copier `kolapass.json` seul manque les dernières minutes, qui sont dans `kolapass.journal`. Le script `deploy/sauvegarde.sh` copie maintenant les deux. En production, utilisez MySQL et les sauvegardes de l'administration.
+| Risque | Traitement |
+| --- | --- |
+| **Base en mémoire** (environ 1 Go par million de billets) | **Archivage** (Administration → Contrôle → Archives). Un événement terminé depuis plus de 30 jours, sans paiement, remboursement ni reversement en cours et dont le solde est reversé, quitte la base : billets, scans, commandes, plages, reversements et photo. Ils sont rangés dans `BACKUP_DIR/archives/`, dans un fichier compressé et chiffré (`TNB_DATA_KEY`), avec une empreinte SHA-256 et une copie dans `BACKUP_MIRROR_DIR`. Les données personnelles sont **anonymisées** dans l'archive. L'événement garde un résumé (billets, entrées, recette, commission, reversements). La restauration est possible à tout moment, sans les noms. L'écran indique la taille de la base et la mémoire du serveur. |
+| **Recherche d'un billet** par parcours de la liste | **Index des codes** : un scan durable prend 0,7 ms à 150 000 billets (3 600 scans/s), quelle que soit la taille de la base. Les codes neufs sont aussi vérifiés par l'index. |
+| **Deux serveurs sur la même base MySQL** | **Verrou exclusif** (`GET_LOCK`), tenu pendant toute la vie du serveur. Un second serveur refuse de démarrer. Le verrou d'un serveur éteint brutalement se libère en 60 s, et le redémarrage l'attend jusqu'à 75 s (`MYSQL_LOCK_WAIT_S`). Un serveur qui perd son verrou au profit d'un autre s'arrête aussitôt (ses opérations confirmées sont déjà enregistrées). |
+| **Copie externe du stockage fichier** | `deploy/sauvegarde.sh` copie `kolapass.journal` puis `kolapass.json`. Les lignes du journal sont numérotées, donc jamais rejouées deux fois. |
+| **MySQL indisponible pendant un événement** | Comportement voulu : les ventes sont refusées pendant la panne plutôt que confirmées sans être enregistrées, et les portiques passent hors ligne. Supervisez `/api/health` (503 pendant la panne). |
 
 ---
 
@@ -207,4 +210,4 @@ Tout le serveur (authentification, sessions, API, contrôle des droits, données
 
 ## 7. Vérifications automatiques
 
-`node server/tests/privacy.test.mjs` (66 vérifications), `durcissement.test.mjs` (46), `organisateurs.test.mjs` (78), `audit-final.test.mjs` (22), `volatilite.test.mjs` (26 : pannes réelles) et `attaques.test.mjs` (32 : attaques et courses), lancés à chaque compilation, contrôlent notamment : organisateurs (contrat, coordonnées, validation, reversements plafonnés), minimisation des données, photos sans métadonnées, copie quotidienne chiffrée, et aussi : vues des agents, énumération, blocage par adresse, 2FA obligatoire, chiffrement des secrets et des sauvegardes, refus d'une mauvaise clé, consentement, export, effacement, durée de conservation, permissions des fichiers, coupures brutales, fichiers endommagés, stockage en panne, opérations interrompues, accès croisés et opérations simultanées. Dans tous les tests, un **contrôle du suivi des modifications** vérifie après chaque enregistrement que la base reconstruite à partir des seules lignes enregistrées est identique à la base en mémoire. Le test MySQL coupe aussi le serveur (`kill -9`) après des ventes. Le filtre des journaux Caddy est validé par la compilation automatique (CI).
+`node server/tests/privacy.test.mjs` (66 vérifications), `durcissement.test.mjs` (46), `organisateurs.test.mjs` (78), `audit-final.test.mjs` (22), `volatilite.test.mjs` (26 : pannes réelles) et `attaques.test.mjs` (32 : attaques et courses), `archives.test.mjs` (39 : archivage), lancés à chaque compilation, contrôlent notamment : organisateurs (contrat, coordonnées, validation, reversements plafonnés), minimisation des données, photos sans métadonnées, copie quotidienne chiffrée, et aussi : vues des agents, énumération, blocage par adresse, 2FA obligatoire, chiffrement des secrets et des sauvegardes, refus d'une mauvaise clé, consentement, export, effacement, durée de conservation, permissions des fichiers, coupures brutales, fichiers endommagés, stockage en panne, opérations interrompues, accès croisés et opérations simultanées. Dans tous les tests, un **contrôle du suivi des modifications** vérifie après chaque enregistrement que la base reconstruite à partir des seules lignes enregistrées est identique à la base en mémoire. Le test MySQL coupe aussi le serveur (`kill -9`) après des ventes, et vérifie qu'un second serveur sur la même base est refusé. Le filtre des journaux Caddy est validé par la compilation automatique (CI).

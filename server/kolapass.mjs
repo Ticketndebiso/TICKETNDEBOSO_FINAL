@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomPassCode, signPass, verifyPassSignature } from './auth.mjs';
-import { unwrap } from './tracking.mjs';
+import { findBy, unwrap } from './tracking.mjs';
 import { amountIn, normalizePhone } from './payments.mjs';
 
 export class HttpError extends Error {
@@ -166,6 +166,10 @@ export function canManageEvent(u, ev) {
 }
 function requireRole(u, ...roles) {
   if (!u || !roles.includes(u.role)) throw new HttpError(403, 'Action non autorisée pour votre rôle.');
+}
+/** Événement archivé : ses billets ne sont plus dans la base ; il faut d'abord restaurer l'archive. */
+function notArchived(ev) {
+  if (ev?.archived) throw new HttpError(409, 'Événement archivé : restaurez son archive (Administration → Contrôle → Archives) avant toute opération.');
 }
 function findEvent(db, id) {
   const ev = db.events.find(e => e.id === id);
@@ -348,6 +352,7 @@ export function createEvent(db, u, body) {
 /** Modification d'un événement : statut (clôture), vente en ligne, description. */
 export function updateEvent(db, u, id, body) {
   const ev = findEvent(db, id);
+  notArchived(ev);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Seul l\'organisateur de l\'événement ou l\'administrateur peut le modifier.');
   const changes = [];
   // Titre, lieu, ville, date, catégorie : validés d'abord, puis appliqués (et recopiés sur les billets
@@ -426,17 +431,15 @@ export function seatsLeft(db, ev, tier, reserved = null) {
 // ---------------------------------------------------------------------------
 // Billets
 // ---------------------------------------------------------------------------
-/** Codes déjà attribués (lecture directe, une fois par opération : la vérification reste instantanée). */
-function usedPassCodes(db) {
-  const s = new Set();
-  for (const p of unwrap(db.passes)) s.add(p.passCode);
-  return s;
+/** Codes générés dans l'opération en cours (pas encore dans la base) ; les autres sont vérifiés par l'index. */
+function usedPassCodes() {
+  return new Set();
 }
-function buildPass(db, ev, tierName, fields, used = usedPassCodes(db)) {
+function buildPass(db, ev, tierName, fields, used = usedPassCodes()) {
   const passCode = (() => {
     for (;;) {
       const c = randomPassCode(ev.code.replace(/^EVT-\d{4}-/, 'E'));
-      if (!used.has(c)) { used.add(c); return c; }
+      if (!used.has(c) && !findBy(db, 'passes', 'passCode', c)) { used.add(c); return c; }
     }
   })();
   const pass = {
@@ -487,6 +490,7 @@ function checkDailyIssue(db, u, qty) {
 export function sellPasses(db, u, body) {
   requireRole(u, 'admin', 'organizer');
   const ev = findEvent(db, body.eventId);
+  notArchived(ev);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez vendre que les billets de vos événements.');
   if (!isEventApproved(ev)) throw new HttpError(409, 'Événement en attente de validation par l\'administrateur : vente impossible pour l\'instant.');
   if (organizerStatusOf(u) && organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
@@ -506,7 +510,7 @@ export function sellPasses(db, u, body) {
   const txRef = str(body.paymentReference, 60) || nextReference('VTE', unwrap(db.passes).map(p => p.transactionReference), 5);
   const guests = Array.isArray(body.guestNames) ? body.guestNames : [];
   const created = [];
-  const used = usedPassCodes(db);
+  const used = usedPassCodes();
   for (let i = 0; i < qty; i++) {
     created.push(buildPass(db, ev, tier.name, {
       holderName: qty === 1 ? holderName : (str(guests[i], 120) || `${holderName} (invité ${i + 1})`),
@@ -530,6 +534,7 @@ export function sellPasses(db, u, body) {
 export function generateBatch(db, u, body) {
   requireRole(u, 'admin', 'organizer');
   const ev = findEvent(db, body.eventId);
+  notArchived(ev);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez générer des billets que pour vos événements.');
   if (!isEventApproved(ev)) throw new HttpError(409, 'Événement en attente de validation par l\'administrateur : vente impossible pour l\'instant.');
   if (organizerStatusOf(u) && organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
@@ -548,7 +553,7 @@ export function generateBatch(db, u, body) {
   const batchNumber = nextReference('PLG', db.batches.map(b => b.batchNumber));
   const label = str(body.distributorName, 120) || 'Porteur';
   const passes = [];
-  const used = usedPassCodes(db);
+  const used = usedPassCodes();
   for (let n = start; n <= end; n++) {
     passes.push(buildPass(db, ev, tier.name, {
       // Le numéro imprimé (N°) sert au rangement ; le code d'entrée reste aléatoire et imprévisible.
@@ -636,7 +641,7 @@ export function scan(db, u, body, opts = {}) {
       throw new HttpError(429, `Limite de ${MAX_MANUAL_SCANS_PER_HOUR} saisies manuelles par heure atteinte : scannez le QR code, ou faites contrôler ce billet par un responsable.`);
     }
   }
-  const pass = db.passes.find(p => p.passCode.toUpperCase() === code);
+  const pass = findBy(db, 'passes', 'passCode', code); // index : instantané quelle que soit la taille de la base
   const log = (result, notes, p) => {
     const entry = {
       id: newId('log'), timestamp: at, passId: p?.id, passCode: p?.passCode || code,
@@ -855,7 +860,7 @@ export function issueOrder(db, order, note) {
   }
   const fee = round2(order.unitPriceUSD * (ev.commissionRatePercent / 100));
   const rail = order.method === 'card' ? 'Visa / Mastercard' : railForPhone(order.payPhone);
-  const used = usedPassCodes(db);
+  const used = usedPassCodes();
   const passes = order.holderNames.map(holderName => buildPass(db, ev, tier.name, {
     holderName, holderPhone: order.userPhone,
     pricePaidUSD: order.unitPriceUSD, platformFeeUSD: fee, netOrganizerUSD: round2(order.unitPriceUSD - fee),
@@ -913,6 +918,7 @@ export function payoutBalance(db, eventId) {
 export function requestPayout(db, u, body) {
   requireRole(u, 'admin', 'organizer');
   const ev = findEvent(db, body.eventId);
+  notArchived(ev);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Reversement réservé à l\'organisateur de l\'événement.');
   const amount = round2(num(body.amountUSD));
   if (!(amount > 0)) throw new HttpError(400, 'Montant invalide.');
@@ -1070,7 +1076,7 @@ export function updateSettings(db, u, body) {
 /** Version de la politique de confidentialité acceptée à l'inscription (page /confidentialite). */
 export const PRIVACY_VERSION = '2026-10';
 export const DEFAULT_RETENTION_MONTHS = 24;
-const ANON = 'Anonyme';
+export const ANON = 'Anonyme';
 
 /** Toutes les données personnelles d'un compte (droit d'accès et de portabilité), au format JSON. */
 export function exportPersonalData(db, u) {
@@ -1346,6 +1352,7 @@ export function stripJpegMetadata(buf) {
 const IMAGE_TYPES = { 'image/jpeg': [0xff, 0xd8, 0xff], 'image/png': [0x89, 0x50, 0x4e, 0x47], 'image/webp': [0x52, 0x49, 0x46, 0x46] };
 export function setEventImage(db, u, id, body) {
   const ev = findEvent(db, id);
+  notArchived(ev);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Seul l\'organisateur de l\'événement ou l\'administrateur peut changer sa photo.');
   db.media ||= [];
   const drop = () => { if (ev.imageId) db.media = db.media.filter(m => m.id !== ev.imageId); };
