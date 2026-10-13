@@ -17,6 +17,7 @@ import {
 } from './kolapass.mjs';
 import { PaymentError, createPaymentProvider, normalizePhone } from './payments.mjs';
 import { BackupError, validBackupData } from './backups.mjs';
+import { StoreUnavailableError } from './store-core.mjs';
 
 const COOKIE = 'kp_session';
 // Au-delà de ce nombre d'échecs sur un même compte (toutes adresses confondues), les essais sur ce compte
@@ -159,6 +160,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     res.end(json);
   }
 
+  // Clés dangereuses retirées des corps JSON (pollution de prototype : « __proto__ », « constructor »).
+  const safeJsonKeys = (k, v) => (k === '__proto__' || k === 'constructor' || k === 'prototype' ? undefined : v);
   function readBody(req, max = MAX_BODY, raw = false) {
     return new Promise((resolve, reject) => {
       let size = 0;
@@ -174,7 +177,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         if (tooBig) return reject(new HttpError(413, `Requête trop volumineuse (maximum ${Math.round(max / 1e6)} Mo).`));
         if (raw) return resolve(Buffer.concat(chunks));
         if (!chunks.length) return resolve({});
-        try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new HttpError(400, 'JSON invalide.')); }
+        try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'), safeJsonKeys)); } catch { reject(new HttpError(400, 'JSON invalide.')); }
       });
       req.on('error', reject);
     });
@@ -379,7 +382,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       let body = {};
       try {
         const raw = await readRaw(req, 64 * 1024);
-        try { body = JSON.parse(raw); } catch { body = Object.fromEntries(new URLSearchParams(raw)); }
+        try { body = JSON.parse(raw, safeJsonKeys); } catch { body = Object.fromEntries(new URLSearchParams(raw)); }
       } catch { /* corps illisible : ignoré */ }
       const pickAny = (...k) => { for (const key of Object.keys(body || {})) if (k.includes(key.toLowerCase())) return String(body[key]); return ''; };
       const ref = pickAny('reference');
@@ -1000,6 +1003,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       } catch (err) {
         if (res.headersSent) return;
         if (err instanceof HttpError) return send(res, err.status, { error: err.message, ...(err.extra || {}) });
+        if (err instanceof StoreUnavailableError) return send(res, 503, { error: err.message, storage: 'indisponible' });
         console.error(err);
         send(res, 500, { error: 'Erreur interne du serveur.' });
       }

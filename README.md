@@ -31,6 +31,18 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.3.4 — données à l'épreuve des pannes, tests d'attaque
+
+Audit de la volatilité des données, avec des pannes réellement provoquées, et tests d'attaque (détails : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md), section 3 ter).
+
+- **Rien n'est confirmé avant d'être enregistré.** Une vente, une entrée ou un paiement n'est confirmé qu'une fois écrit sur le disque (`fsync`) ou validé dans MySQL. Avant, un serveur coupé juste après 20 ventes les perdait toutes ; désormais aucune.
+- **Transactions.** Une opération qui échoue à mi-chemin est entièrement annulée.
+- **Seules les lignes modifiées sont écrites.** Avant, toute la base était réécrite : 0,7 s de blocage par seconde à 150 000 billets. Désormais un scan s'enregistre en quelques millisecondes. Le stockage fichier ajoute un journal, `kolapass.journal`.
+- **Stockage en panne** (MySQL arrêté, disque plein) : les écritures sont refusées (503) au lieu d'être gardées en mémoire, avec un nouvel essai automatique. L'application Android passe en mode hors ligne sur toute réponse 5xx.
+- **Démarrage sûr.** Un fichier endommagé ou absent provoque un refus clair, jamais une base vide créée par erreur (avec une nouvelle clé qui invaliderait tous les billets).
+- **Fraude et inondation bloquées.** Un organisateur ne peut plus avancer la date d'un événement vendu (contournement du plafond des reversements). Les organisateurs inscrits en ligne sont limités à 10 événements et 30 000 billets émis par 24 h, et à 120 000 places par événement.
+- **Nouvelles suites de tests.** `volatilite.test.mjs` (26 vérifications) et `attaques.test.mjs` (32), plus une coupure brutale dans le test MySQL.
+
 ## Nouveautés 2.3.3 — type d'événements et publication libre
 
 - À l'inscription, l'organisateur choisit son **type d'événements** : Concerts, Concerts Pro ou Billetterie en ligne.

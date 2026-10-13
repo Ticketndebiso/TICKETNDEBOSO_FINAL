@@ -1,15 +1,26 @@
-// server/store.mjs — fichier de données JSON partagé par tous les postes.
+// server/store.mjs — stockage des données (fichier JSON en phase de test, base en mémoire pour les tests).
 //
-// Toutes les écritures passent par une file : une seule modification à la fois, appliquée directement
-// en mémoire (les règles métier valident AVANT de modifier : une erreur métier ne laisse rien à moitié
-// fait), puis enregistrée au plus une fois par seconde dans un fichier temporaire renommé (pas de
-// fichier à moitié écrit en cas de coupure de courant).
-// Une copie de sécurité horodatée est conservée chaque jour (les 14 dernières).
+// Principes communs (fichier et MySQL, voir store-core.mjs) :
+//   - une seule modification à la fois, appliquée en mémoire dans une TRANSACTION : si elle échoue à
+//     mi-chemin, tout est annulé (rien n'est laissé à moitié fait) ;
+//   - ÉCRITURE DURABLE : une opération n'est confirmée (réponse au poste, au client, au portique) qu'une fois
+//     enregistrée sur le disque (fsync) ou dans MySQL. Une coupure de courant ou un plantage juste après la
+//     confirmation ne fait plus rien perdre ;
+//   - seules les lignes modifiées sont écrites (pas toute la base à chaque fois).
+//
+// Stockage fichier (DATA_DIR) :
+//   kolapass.json      photographie complète de la base (écrite dans un fichier temporaire puis renommée)
+//   kolapass.journal   journal des modifications depuis la dernière photographie (une ligne JSON par lot,
+//                      ajoutée puis forcée sur le disque) ; rejoué au démarrage, puis replié dans la photographie
+//   sauvegardes/       copie du jour (les 14 dernières), chiffrée avec TNB_DATA_KEY
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { encryptBuffer, hasDataKey } from './auth.mjs';
+import { applyDelta, createStoreCore, StoreUnavailableError } from './store-core.mjs';
+
+export { StoreUnavailableError };
 
 export const EMPTY_DB = () => ({
   schema: 1,
@@ -44,91 +55,178 @@ export const EMPTY_DB = () => ({
   messages: [], // messages du formulaire « Nous contacter »
 });
 
-export function createFileStore(dataDir) {
+/** Taille du journal au-delà de laquelle il est replié dans la photographie. */
+const JOURNAL_MAX_BYTES = 16 * 1024 * 1024;
+
+/** Écriture atomique et durable : fichier temporaire, fsync, renommage, fsync du dossier. */
+export function writeFileDurable(file, data, mode = 0o600) {
+  const tmp = `${file}.tmp`;
+  const fd = fs.openSync(tmp, 'w', mode);
+  try { fs.writeSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  fs.renameSync(tmp, file);
+  syncDir(path.dirname(file));
+}
+function syncDir(dir) {
+  try { const fd = fs.openSync(dir, 'r'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); } } catch { /* Windows : sans effet */ }
+}
+
+export class DataFileError extends Error {}
+
+/**
+ * Lit la base d'un dossier de données : photographie + journal rejoué.
+ * Refuse (DataFileError) plutôt que de repartir d'une base vide quand quelque chose cloche.
+ * @returns {{ db: object|null, replayed: number, truncatedTail: boolean }}
+ */
+export function loadFileDb(dataDir, { collections } = {}) {
   const file = path.join(dataDir, 'kolapass.json');
-  const backupDir = path.join(dataDir, 'sauvegardes');
-  fs.mkdirSync(backupDir, { recursive: true });
-
+  const journal = path.join(dataDir, 'kolapass.journal');
+  if (!fs.existsSync(file)) {
+    if (fs.existsSync(journal) && fs.statSync(journal).size > 0) {
+      throw new DataFileError(`Le fichier de données ${file} est introuvable alors que son journal existe : démarrage refusé pour ne rien perdre. Restaurez kolapass.json (copie du jour dans ${path.join(dataDir, 'sauvegardes')}) ou contactez le support.`);
+    }
+    return { db: null, replayed: 0, truncatedTail: false };
+  }
   let db;
-  if (fs.existsSync(file)) {
-    db = { ...EMPTY_DB(), ...JSON.parse(fs.readFileSync(file, 'utf8')) };
-  } else {
-    db = EMPTY_DB();
-    fs.writeFileSync(file, JSON.stringify(db), { mode: 0o600 });
+  let snapshotSeq = 0;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    snapshotSeq = Number(parsed.journalSeq) || 0; // dernière ligne du journal déjà contenue dans la photographie
+    delete parsed.journalSeq;
+    db = { ...EMPTY_DB(), ...parsed };
+  } catch (e) {
+    throw new DataFileError(`Le fichier de données ${file} est illisible (${e.message}) : démarrage refusé pour ne rien écraser. Remplacez-le par la copie du jour la plus récente (${path.join(dataDir, 'sauvegardes')}) ou restaurez une sauvegarde.`);
   }
-  try { fs.chmodSync(file, 0o600); fs.chmodSync(backupDir, 0o700); } catch { /* Windows : sans effet */ }
-
-  let queue = Promise.resolve();
-  let lastBackupDay = '';
-  let timer = null;
-  // Regroupe les écritures rapprochées (plusieurs scans par seconde aux portiques).
-  function schedulePersist() {
-    if (timer) return;
-    timer = setTimeout(() => { timer = null; try { persist(); } catch (e) { console.error('Écriture du fichier de données impossible :', e); } }, 1000);
-  }
-
-  function persist() {
-    const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(db), { mode: 0o600 }); // lisible par le seul compte du serveur
-    fs.renameSync(tmp, file);
-    const day = new Date().toISOString().slice(0, 10);
-    if (day !== lastBackupDay) {
-      lastBackupDay = day;
-      // Copie du jour sans les sessions de connexion (jetons), lisible par le seul compte du serveur.
-      // Avec TNB_DATA_KEY : copie chiffrée (AES-256-GCM), comme les sauvegardes de l'administration.
-      const { sessions, ...copy } = db;
-      if (hasDataKey()) fs.writeFileSync(path.join(backupDir, `kolapass-${day}.json.gz.enc`), encryptBuffer(zlib.gzipSync(JSON.stringify(copy))), { mode: 0o600 });
-      else fs.writeFileSync(path.join(backupDir, `kolapass-${day}.json`), JSON.stringify(copy), { mode: 0o600 });
-      const old = fs.readdirSync(backupDir).filter(f => f.startsWith('kolapass-')).sort();
-      for (const f of old.slice(0, Math.max(0, old.length - 14))) fs.unlinkSync(path.join(backupDir, f));
+  let replayed = 0;
+  let truncatedTail = false;
+  let lastSeq = snapshotSeq;
+  if (fs.existsSync(journal)) {
+    const buf = fs.readFileSync(journal);
+    let start = 0;
+    while (start < buf.length) {
+      const nl = buf.indexOf(10, start);
+      const end = nl < 0 ? buf.length : nl;
+      const line = buf.subarray(start, end).toString('utf8').trim();
+      if (line) {
+        let delta;
+        try { delta = JSON.parse(line); } catch {
+          if (nl < 0 || buf.subarray(end + 1).toString('utf8').trim() === '') {
+            // Dernière ligne coupée (coupure pendant l'écriture) : ce lot n'avait pas été confirmé.
+            truncatedTail = true;
+            break;
+          }
+          throw new DataFileError(`Le journal ${journal} est endommagé (ligne illisible au milieu du fichier) : démarrage refusé. Mettez ce fichier de côté et contactez le support.`);
+        }
+        // Lignes numérotées : celles déjà contenues dans la photographie ne sont pas rejouées (sinon une
+        // ancienne version d'un enregistrement pourrait recouvrir une plus récente).
+        const seq = Number(delta.seq) || 0;
+        if (seq > snapshotSeq) {
+          delete delta.seq;
+          applyDelta(db, delta, collections);
+          replayed++;
+        }
+        if (seq > lastSeq) lastSeq = seq;
+      }
+      if (nl < 0) break;
+      start = nl + 1;
     }
   }
+  return { db, replayed, truncatedTail, lastSeq };
+}
+
+/**
+ * @param dataDir dossier des données
+ * @param opts    { verify: contrôle du suivi des modifications (tests) }
+ */
+export function createFileStore(dataDir, opts = {}) {
+  const file = path.join(dataDir, 'kolapass.json');
+  const journalFile = path.join(dataDir, 'kolapass.journal');
+  const backupDir = path.join(dataDir, 'sauvegardes');
+  fs.mkdirSync(dataDir, { recursive: true });
+
+  const { COLLECTIONS } = opts;
+  const loaded = loadFileDb(dataDir, { collections: COLLECTIONS });
+  if (!loaded.db) {
+    // Premier démarrage. Des sauvegardes déjà présentes indiquent plutôt un mauvais dossier (volume non monté).
+    const existing = fs.existsSync(backupDir) ? fs.readdirSync(backupDir).filter(f => /^(kolapass-|tnb-)/.test(f)) : [];
+    if (existing.length && !opts.allowNew) {
+      throw new DataFileError(`Aucun fichier de données dans ${dataDir}, mais ${existing.length} sauvegarde(s) s'y trouvent : démarrage refusé pour ne pas repartir d'une base vide (mauvais DATA_DIR ou volume non monté ?). Corrigez DATA_DIR, ou restaurez kolapass.json depuis ${backupDir}.`);
+    }
+  }
+  fs.mkdirSync(backupDir, { recursive: true });
+  const db = loaded.db || EMPTY_DB();
+  if (loaded.truncatedTail) console.warn('Journal : dernière ligne incomplète ignorée (coupure pendant une écriture non confirmée).');
+
+  let journalFd = null;
+  let journalBytes = 0;
+  let seq = loaded.lastSeq || 0; // numéro de la dernière ligne écrite dans le journal
+  let lastDailyCopy = '';
+  function openJournal() {
+    journalFd = fs.openSync(journalFile, 'a', 0o600);
+    journalBytes = fs.fstatSync(journalFd).size;
+  }
+
+  /** Photographie complète + journal vidé (+ copie du jour). Synchrone : rien ne peut s'intercaler. */
+  function compact() {
+    writeFileDurable(file, JSON.stringify({ ...db, journalSeq: seq }));
+    if (journalFd !== null) { fs.ftruncateSync(journalFd, 0); fs.fsyncSync(journalFd); }
+    journalBytes = 0;
+    dailyCopy();
+  }
+  function dailyCopy() {
+    const day = new Date().toISOString().slice(0, 10);
+    if (day === lastDailyCopy) return;
+    lastDailyCopy = day;
+    // Copie du jour sans les sessions de connexion (jetons), lisible par le seul compte du serveur.
+    // Avec TNB_DATA_KEY : copie chiffrée (AES-256-GCM), comme les sauvegardes de l'administration.
+    const { sessions, ...copy } = db;
+    if (hasDataKey()) writeFileDurable(path.join(backupDir, `kolapass-${day}.json.gz.enc`), encryptBuffer(zlib.gzipSync(JSON.stringify(copy))));
+    else writeFileDurable(path.join(backupDir, `kolapass-${day}.json`), JSON.stringify(copy));
+    const old = fs.readdirSync(backupDir).filter(f => /^kolapass-\d{4}-\d{2}-\d{2}\.json/.test(f)).sort();
+    for (const f of old.slice(0, Math.max(0, old.length - 14))) fs.unlinkSync(path.join(backupDir, f));
+  }
+
+  // Démarrage : le journal rejoué est replié dans la photographie (état propre).
+  if (!loaded.db || loaded.replayed || loaded.truncatedTail) compact();
+  else dailyCopy();
+  try { fs.chmodSync(file, 0o600); fs.chmodSync(backupDir, 0o700); } catch { /* Windows : sans effet */ }
+  openJournal();
+  if (loaded.truncatedTail) { fs.ftruncateSync(journalFd, 0); journalBytes = 0; }
+
+  const core = createStoreCore(db, {
+    collections: COLLECTIONS,
+    verify: opts.verify ?? process.env.TNB_VERIFY_TRACKING === '1',
+    label: 'fichier',
+    empty: EMPTY_DB,
+    persist(delta) {
+      seq++;
+      const line = Buffer.from(JSON.stringify({ seq, ...delta }) + '\n', 'utf8');
+      fs.writeSync(journalFd, line);
+      fs.fdatasyncSync(journalFd);
+      journalBytes += line.length;
+      if (journalBytes > JOURNAL_MAX_BYTES) compact();
+      else dailyCopy();
+    },
+  });
+  // Repli périodique du journal (et copie du jour), même quand l'activité est faible.
+  const timer = setInterval(() => { try { if (journalBytes > 0 || lastDailyCopy !== new Date().toISOString().slice(0, 10)) compact(); } catch (e) { console.error('Photographie des données impossible :', e.message); } }, 10 * 60_000);
+  timer.unref?.();
 
   return {
+    ...core,
     file,
-    /** Lecture (pas de copie : ne pas modifier l'objet renvoyé hors de `write`). */
-    read: () => db,
-    /** Modification : `fn(db)` modifie la base (une à la fois) ; si fn échoue, la version n'avance pas. */
-    write(fn) {
-      const run = queue.then(() => {
-        const result = fn(db);
-        db.version = (db.version || 0) + 1;
-        schedulePersist();
-        return result;
-      });
-      queue = run.catch(() => {});
-      return run;
+    journal: journalFile,
+    /** Tout ce qui est en mémoire est photographié sur le disque (arrêt du serveur, tests). */
+    flush() {
+      compact();
+      return core.drain();
     },
-    /** Mise à jour technique (activité des sessions) : enregistrée, sans changer la version des données. */
-    quiet(fn) { const run = queue.then(() => { fn(db); schedulePersist(); }); queue = run.catch(() => {}); return run; },
-    /** Écrit immédiatement les modifications en attente (arrêt du serveur). */
-    flush() { if (timer) { clearTimeout(timer); timer = null; persist(); } },
-    /** Remplacement complet (restauration d'une sauvegarde). */
-    replace(next) {
-      return this.write(d => { Object.keys(d).forEach(k => delete d[k]); Object.assign(d, EMPTY_DB(), next); });
-    },
+    async close() { clearInterval(timer); await this.flush(); try { fs.closeSync(journalFd); } catch { /* déjà fermé */ } },
   };
 }
 
-/** Base en mémoire (tests). */
-export function createMemoryStore() {
-  let db = EMPTY_DB();
-  let queue = Promise.resolve();
-  return {
-    file: ':memory:',
-    read: () => db,
-    quiet(fn) { const run = queue.then(() => { fn(db); }); queue = run.catch(() => {}); return run; },
-    write(fn) {
-      const run = queue.then(() => {
-        const result = fn(db);
-        db.version = (db.version || 0) + 1;
-        return result;
-      });
-      queue = run.catch(() => {});
-      return run;
-    },
-    replace(next) {
-      return this.write(d => { Object.keys(d).forEach(k => delete d[k]); Object.assign(d, EMPTY_DB(), next); });
-    },
-  };
+/** Base en mémoire (tests) : mêmes transactions, et contrôle que chaque modification est bien suivie. */
+export function createMemoryStore(opts = {}) {
+  const db = EMPTY_DB();
+  const core = createStoreCore(db, { collections: opts.COLLECTIONS, verify: opts.verify ?? true, label: 'mémoire', empty: EMPTY_DB, persist() {} });
+  return { ...core, file: ':memory:', flush: () => core.drain() };
 }

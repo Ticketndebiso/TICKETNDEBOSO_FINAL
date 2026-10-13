@@ -1,9 +1,9 @@
 // server/store-mysql.mjs — stockage des données dans MySQL 8 (production).
 //
-// Même fonctionnement que le fichier JSON (store.mjs) : la base de travail est en mémoire, les
-// modifications passent une à une par une file, et sont enregistrées au plus une fois par seconde.
-// Ici, l'enregistrement se fait dans de vraies tables MySQL, une ligne par enregistrement : seules
-// les lignes modifiées sont écrites (INSERT … ON DUPLICATE KEY UPDATE), dans une transaction.
+// Même fonctionnement que le fichier (voir store-core.mjs) : la base de travail est en mémoire, chaque
+// modification est une transaction, et n'est confirmée qu'une fois enregistrée dans MySQL. Seules les
+// lignes modifiées sont écrites (INSERT … ON DUPLICATE KEY UPDATE / DELETE), dans une transaction MySQL ;
+// les modifications rapprochées partagent la même transaction.
 //
 // Tables : tnb_meta (réglages, clé de signature, version) et une table par collection
 // (tnb_users, tnb_events, tnb_passes, tnb_orders, tnb_logs…). Chaque ligne contient l'enregistrement
@@ -12,8 +12,8 @@
 //
 // Un seul serveur Ticket Nde Biso doit utiliser une même base (le serveur garde la base en mémoire).
 import fs from 'node:fs';
-import crypto from 'node:crypto';
 import { EMPTY_DB } from './store.mjs';
+import { createStoreCore } from './store-core.mjs';
 
 /** Collections : sens d'insertion (front = les plus récents en tête du tableau) et colonnes indexées. */
 export const COLLECTIONS = {
@@ -51,7 +51,6 @@ const META_DDL = `CREATE TABLE IF NOT EXISTS \`tnb_meta\` (
   \`v\` JSON NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
 
-const hash = s => crypto.createHash('sha1').update(s).digest('base64');
 // mysql2 renvoie les colonnes JSON déjà décodées (MySQL) ou en texte (MariaDB) : on accepte les deux.
 const parse = v => (typeof v === 'string' ? JSON.parse(v) : v);
 // Les valeurs de tnb_meta sont enveloppées ({ value }) : une simple chaîne y serait ambiguë.
@@ -61,7 +60,7 @@ const unwrap = v => parse(v)?.value;
  * @param pool  pool mysql2/promise (ou équivalent : query(sql, params), getConnection())
  * @param opts  { seed: base à importer si MySQL est vide (ex. ancien fichier JSON) }
  */
-export async function createMysqlStoreFromPool(pool, { seed = null, log = console } = {}) {
+export async function createMysqlStoreFromPool(pool, { seed = null, log = console, verifyTracking = false } = {}) {
   await pool.query(META_DDL);
   for (const name of Object.keys(COLLECTIONS)) await pool.query(ddl(name));
 
@@ -69,13 +68,11 @@ export async function createMysqlStoreFromPool(pool, { seed = null, log = consol
   const [metaRows] = await pool.query('SELECT `k`, `v` FROM `tnb_meta`');
   const empty = metaRows.length === 0;
   let db = EMPTY_DB();
-  const persisted = { meta: new Map(), rows: Object.fromEntries(Object.keys(COLLECTIONS).map(n => [n, new Map()])) };
   if (!empty) {
-    for (const r of metaRows) { const v = unwrap(r.v); db[r.k] = v; persisted.meta.set(r.k, hash(JSON.stringify(v))); }
+    for (const r of metaRows) db[r.k] = unwrap(r.v);
     for (const [name, c] of Object.entries(COLLECTIONS)) {
       const [rows] = await pool.query(`SELECT \`id\`, \`ord\`, \`data\` FROM \`${table(name)}\` ORDER BY \`ord\` ${c.dir === 'front' ? 'DESC' : 'ASC'}`);
       db[name] = rows.map(r => parse(r.data));
-      for (const r of rows) persisted.rows[name].set(r.id, hash(`${r.ord}|${JSON.stringify(parse(r.data))}`));
     }
     db.settings = { ...EMPTY_DB().settings, ...(db.settings || {}) };
   } else if (seed) {
@@ -83,58 +80,58 @@ export async function createMysqlStoreFromPool(pool, { seed = null, log = consol
     log.log?.(`MySQL vide : import des données existantes (${db.passes?.length || 0} billets, ${db.users?.length || 0} comptes).`);
   }
 
-  // ----- Enregistrement (seulement ce qui a changé) -----
-  async function persist() {
-    const metaChanges = [];
-    for (const [k, v] of Object.entries(db)) {
-      if (Array.isArray(v) || COLLECTIONS[k] || v === undefined) continue;
-      const json = JSON.stringify(v);
-      const h = hash(json);
-      if (persisted.meta.get(k) !== h) metaChanges.push([k, json, h]);
-    }
-    const changes = [];
-    for (const [name, c] of Object.entries(COLLECTIONS)) {
-      const arr = db[name] || [];
-      const seen = new Set();
-      const upserts = [];
-      const n = arr.length;
-      for (let i = 0; i < n; i++) {
-        const rec = arr[i];
-        const id = String(rec[c.key]);
-        if (seen.has(id)) continue; // sécurité : jamais deux fois la même clé
-        seen.add(id);
-        const ord = c.dir === 'front' ? n - i : i;
-        const json = JSON.stringify(rec);
-        const h = hash(`${ord}|${json}`);
-        if (persisted.rows[name].get(id) !== h) upserts.push([id, ord, json, h]);
-      }
-      const deletes = [...persisted.rows[name].keys()].filter(id => !seen.has(id));
-      if (upserts.length || deletes.length) changes.push({ name, upserts, deletes });
-    }
-    if (!metaChanges.length && !changes.length) return;
+  // Plus grand numéro d'ordre de chaque table : les nouveaux enregistrements prennent les suivants.
+  const maxOrd = {};
+  for (const name of Object.keys(COLLECTIONS)) {
+    const [[row]] = await pool.query(`SELECT COALESCE(MAX(\`ord\`), 0) AS m FROM \`${table(name)}\``);
+    maxOrd[name] = Number(row.m) || 0;
+  }
 
+  // ----- Enregistrement d'un lot (seulement ce qui a changé), dans une transaction -----
+  async function persist(delta) {
     const conn = await pool.getConnection();
+    const ords = { ...maxOrd };
     try {
       await conn.beginTransaction();
-      if (metaChanges.length) {
-        await conn.query('INSERT INTO `tnb_meta` (`k`, `v`) VALUES ? ON DUPLICATE KEY UPDATE `v` = VALUES(`v`)', [metaChanges.map(([k, json]) => [k, `{"value":${json}}`])]);
+      const meta = Object.entries(delta.meta).filter(([k, v]) => !COLLECTIONS[k] && v !== undefined && !Array.isArray(v));
+      if (meta.length) await conn.query('INSERT INTO `tnb_meta` (`k`, `v`) VALUES ? ON DUPLICATE KEY UPDATE `v` = VALUES(`v`)', [meta.map(([k, v]) => [k, JSON.stringify({ value: v })])]);
+      const gone = Object.keys(delta.meta).filter(k => !COLLECTIONS[k] && delta.meta[k] === undefined);
+      if (gone.length) await conn.query('DELETE FROM `tnb_meta` WHERE `k` IN (?)', [gone]);
+      const insert = async (name, rows, keepOrd) => {
+        for (let i = 0; i < rows.length; i += 500) {
+          await conn.query(`INSERT INTO \`${table(name)}\` (\`id\`, \`ord\`, \`data\`) VALUES ? ON DUPLICATE KEY UPDATE ${keepOrd ? '' : '`ord` = VALUES(`ord`), '}\`data\` = VALUES(\`data\`)`, [rows.slice(i, i + 500)]);
+        }
+      };
+      // Collections réécrites en entier (liste remplacée : sessions filtrées, restauration…).
+      for (const [name, recs] of Object.entries(delta.rebuild)) {
+        const c = COLLECTIONS[name];
+        await conn.query(`DELETE FROM \`${table(name)}\``);
+        const n = recs.length;
+        const seen = new Set();
+        const rows = [];
+        recs.forEach((r, i) => { const id = String(r[c.key]); if (seen.has(id)) return; seen.add(id); rows.push([id, c.dir === 'front' ? n - i : i + 1, JSON.stringify(r)]); });
+        await insert(name, rows, false);
+        ords[name] = n;
       }
-      for (const { name, upserts, deletes } of changes) {
-        for (let i = 0; i < deletes.length; i += 1000) {
-          await conn.query(`DELETE FROM \`${table(name)}\` WHERE \`id\` IN (?)`, [deletes.slice(i, i + 1000)]);
-        }
-        for (let i = 0; i < upserts.length; i += 500) {
-          const chunk = upserts.slice(i, i + 500).map(([id, ord, json]) => [id, ord, json]);
-          await conn.query(`INSERT INTO \`${table(name)}\` (\`id\`, \`ord\`, \`data\`) VALUES ? ON DUPLICATE KEY UPDATE \`ord\` = VALUES(\`ord\`), \`data\` = VALUES(\`data\`)`, [chunk]);
-        }
+      for (const [name, ids] of Object.entries(delta.removed)) {
+        if (delta.rebuild[name]) continue;
+        for (let i = 0; i < ids.length; i += 1000) await conn.query(`DELETE FROM \`${table(name)}\` WHERE \`id\` IN (?)`, [ids.slice(i, i + 1000)]);
+      }
+      for (const [name, recs] of Object.entries(delta.changed)) {
+        if (delta.rebuild[name]) continue;
+        const c = COLLECTIONS[name];
+        await insert(name, recs.map(r => [String(r[c.key]), 0, JSON.stringify(r)]), true); // ordre conservé
+      }
+      for (const [name, recs] of Object.entries(delta.added)) {
+        if (delta.rebuild[name]) continue;
+        const c = COLLECTIONS[name];
+        const n = recs.length;
+        // front : recs[0] est le plus récent (numéro le plus grand) ; back : dans l'ordre d'ajout.
+        await insert(name, recs.map((r, j) => [String(r[c.key]), c.dir === 'front' ? ords[name] + n - j : ords[name] + j + 1, JSON.stringify(r)]), false);
+        ords[name] += n;
       }
       await conn.commit();
-      // Mémorise ce qui est désormais en base (seulement après la validation de la transaction).
-      for (const [k, , h] of metaChanges) persisted.meta.set(k, h);
-      for (const { name, upserts, deletes } of changes) {
-        for (const id of deletes) persisted.rows[name].delete(id);
-        for (const [id, , , h] of upserts) persisted.rows[name].set(id, h);
-      }
+      Object.assign(maxOrd, ords);
     } catch (e) {
       await conn.rollback().catch(() => {});
       throw e;
@@ -143,50 +140,19 @@ export async function createMysqlStoreFromPool(pool, { seed = null, log = consol
     }
   }
 
-  let queue = Promise.resolve();
-  let timer = null;
-  let saving = Promise.resolve();
-  let failures = 0;
-  function runPersist() {
-    saving = saving.then(() => persist()).then(
-      () => { if (failures) log.log?.('MySQL : enregistrement rétabli.'); failures = 0; },
-      e => { failures++; log.error?.(`MySQL : enregistrement impossible (${e.code || e.message}) — nouvel essai dans 2 s.`); schedulePersist(2000); },
-    );
-    return saving;
+  const core = createStoreCore(db, { persist, collections: COLLECTIONS, label: 'MySQL', log, empty: EMPTY_DB, verify: verifyTracking });
+  if (empty) {
+    // Première mise en service (ou import des données de la phase de test) : tout est écrit.
+    core.markAll();
+    await core.drain();
   }
-  function schedulePersist(delay = 1000) {
-    if (timer) return;
-    timer = setTimeout(() => { timer = null; runPersist(); }, delay);
-  }
-  if (empty && seed) await runPersist();
-  else if (empty) await runPersist(); // crée la clé de signature et les réglages par défaut
 
   return {
+    ...core,
     file: 'MySQL',
-    read: () => db,
-    write(fn) {
-      const run = queue.then(() => {
-        const result = fn(db);
-        db.version = (db.version || 0) + 1;
-        schedulePersist();
-        return result;
-      });
-      queue = run.catch(() => {});
-      return run;
-    },
-    quiet(fn) { const run = queue.then(() => { fn(db); schedulePersist(); }); queue = run.catch(() => {}); return run; },
-    replace(next) {
-      return this.write(d => { Object.keys(d).forEach(k => delete d[k]); Object.assign(d, EMPTY_DB(), next); });
-    },
     /** Enregistre immédiatement (arrêt du serveur). */
-    async flush() {
-      if (timer) { clearTimeout(timer); timer = null; }
-      await queue;
-      await runPersist();
-    },
-    async close() { await this.flush(); await pool.end?.(); },
-    /** État de la connexion (pour /api/health). */
-    healthy: () => failures === 0,
+    flush: () => core.drain(),
+    async close() { await core.drain(); await pool.end?.(); },
   };
 }
 

@@ -136,7 +136,7 @@ Le mode exploitation (`APP_ENV=production`) **refuse de démarrer** si un régla
 
 ### 3.6 Données de la phase de test
 
-Si vous avez testé avec le fichier JSON : copiez `kolapass.json` dans `deploy/data/` **avant le premier démarrage**. Au premier lancement, quand MySQL est encore vide, il est **importé automatiquement** : comptes, événements, billets et journal. Ensuite, retirez ce fichier.
+Si vous avez testé avec le fichier JSON : **arrêtez proprement** le serveur de test (le journal `kolapass.journal` est alors replié dans `kolapass.json`), puis copiez `kolapass.json` (et `kolapass.journal` s'il n'est pas vide) dans `deploy/data/` **avant le premier démarrage**. Au premier lancement, quand MySQL est encore vide, il est **importé automatiquement** : comptes, événements, billets et journal. Ensuite, retirez ce fichier.
 
 ---
 

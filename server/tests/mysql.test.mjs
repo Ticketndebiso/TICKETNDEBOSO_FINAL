@@ -65,13 +65,25 @@ try {
   const sig = JSON.stringify({ v: 2, code: st.passes.find(p => p.status === 'valid').passCode, sig: st.passes.find(p => p.status === 'valid').qrSignature.replace('HMAC-SHA256:', '') });
   const r2 = await api('POST', '/api/scan', { code: sig, gate: 'Quai 1' });
   ok(r2.json.result.outcome === 'valid_entry', 'après redémarrage : la clé de signature des billets est conservée');
-  await new Promise(res => setTimeout(res, 1500)); // enregistrement (1 s)
+
+  // Coupure brutale (kill -9) juste après des ventes confirmées : rien n'est perdu (écriture durable).
+  const evK = (await api('POST', '/api/events', { title: 'Coupure MySQL', venue: 'Salle', eventDate: new Date(Date.now() + 9e8).toISOString(), standardPriceUSD: 5, standardCap: 100 })).json.result;
+  let soldK = 0;
+  for (let i = 0; i < 15; i++) { const x = await api('POST', '/api/passes/sell', { eventId: evK.id, tierName: 'Standard', holderName: `Coupure ${i}` }); if (x.status === 200) soldK++; }
+  const orderBefore = (await api('GET', '/api/state')).json.passes.slice(0, 40).map(p => p.id).join();
+  await new Promise(res => { s.on('exit', res); s.kill('SIGKILL'); });
+  s = await start(3301, { MYSQL_URL: URL1, DATA_DIR: tmp('tnb-k') });
+  api = await login(3301);
+  st = (await api('GET', '/api/state')).json;
+  ok(soldK === 15 && st.passes.filter(p => p.eventId === evK.id).length === 15, `kill -9 après 15 ventes confirmées : ${st.passes.filter(p => p.eventId === evK.id).length} billets retrouvés dans MySQL`);
+  ok(st.passes.slice(0, 40).map(p => p.id).join() === orderBefore, 'ordre des billets identique après la coupure (numéros d\'ordre MySQL)');
+  ok(st.events.find(e => e.id === evK.id).tiers[0].sold === 15, 'compteur de places vendues cohérent avec les billets');
 
   // Lecture SQL directe : vraies tables et colonnes indexées
   const mysql = await import('mysql2/promise');
   const conn = await mysql.createConnection(URL1);
   const [[{ n }]] = await conn.query('SELECT COUNT(*) AS n FROM tnb_passes');
-  ok(Number(n) === before.passes, `table tnb_passes : ${n} billets`);
+  ok(Number(n) === st.passes.length, `table tnb_passes : ${n} billets`, { n, attendu: st.passes.length });
   const [[row]] = await conn.query("SELECT pass_code, status FROM tnb_passes WHERE pass_code = ?", [sample.passCode]);
   ok(row && row.status === 'used', 'colonnes SQL indexées (code du billet, statut) renseignées');
   const [[{ k }]] = await conn.query("SELECT COUNT(*) AS k FROM tnb_logs WHERE result = 'granted'");

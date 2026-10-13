@@ -25,7 +25,7 @@ jobs:
           if grep -rqE "Entre les soussignés|Niveaux de partenariat et fiche du Partenaire" dist/; then echo "::error::Le texte du contrat ou de l'accord de partenariat se trouve dans le site compilé"; exit 1; fi
       - name: Tests de l'API (serveur de production, base vierge)
         run: |
-          NODE_ENV=production SETUP_CODE=code-ci PORT=3100 DATA_DIR=/tmp/kp-ci node server/index.mjs &
+          TNB_VERIFY_TRACKING=1 NODE_ENV=production SETUP_CODE=code-ci PORT=3100 DATA_DIR=/tmp/kp-ci node server/index.mjs &
           for i in $(seq 1 20); do curl -fs http://localhost:3100/api/health && break; sleep 0.5; done
           BASE_URL=http://localhost:3100 SETUP_CODE=code-ci node server/tests/api.test.mjs
           curl -fsS http://localhost:3100/ | grep -q '<div id="root">'
@@ -43,9 +43,13 @@ jobs:
         run: node server/tests/organisateurs.test.mjs
       - name: Audit final 2.3.1 (minimisation, photos, reversements, conservation, copie chiffrée, secours)
         run: node server/tests/audit-final.test.mjs
+      - name: Volatilité des données 2.3.4 (kill -9, fichiers endommagés, stockage en panne, transactions)
+        run: node server/tests/volatilite.test.mjs
+      - name: Attaques 2.3.4 (accès croisés, courses, fraude au reversement, inondation, fichiers piégés)
+        run: node server/tests/attaques.test.mjs
       - name: Contrat de l'application Android (base vierge)
         run: |
-          NODE_ENV=production SETUP_CODE=code-and PORT=3101 DATA_DIR=/tmp/kp-and node server/index.mjs &
+          TNB_VERIFY_TRACKING=1 NODE_ENV=production SETUP_CODE=code-and PORT=3101 DATA_DIR=/tmp/kp-and node server/index.mjs &
           for i in $(seq 1 20); do curl -fs http://localhost:3101/api/health && break; sleep 0.5; done
           BASE_URL=http://localhost:3101 SETUP_CODE=code-and node server/tests/android.test.mjs
 
@@ -91,7 +95,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p dist && echo '<!doctype html><div id="root"></div>' > dist/index.html
-          MYSQL_URL=mysql://tnb:tnb-ci-2026@127.0.0.1:3306/tnb MYSQL_URL_IMPORT=mysql://tnb:tnb-ci-2026@127.0.0.1:3306/tnb2 node server/tests/mysql.test.mjs 2>&1 | tee mysql.log || { grep -E "✗|Error|refus" mysql.log | head -20 | while read -r l; do echo "::error::$l"; done; exit 1; }
+          TNB_VERIFY_TRACKING=1 MYSQL_URL=mysql://tnb:tnb-ci-2026@127.0.0.1:3306/tnb MYSQL_URL_IMPORT=mysql://tnb:tnb-ci-2026@127.0.0.1:3306/tnb2 node server/tests/mysql.test.mjs 2>&1 | tee mysql.log || { grep -E "✗|Error|refus" mysql.log | head -20 | while read -r l; do echo "::error::$l"; done; exit 1; }
 
   production-compose:
     runs-on: ubuntu-latest

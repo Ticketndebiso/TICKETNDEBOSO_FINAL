@@ -22,6 +22,9 @@ const NAME_RE = /^tnb-\d{8}-\d{6}-(auto|manuel|avant-restauration)(-\d+)?\.json\
 const KEEP_PRE_RESTORE = 10;
 const MAX_JSON = 1024 * 1024 * 1024; // 1 Go décompressé au plus (fichier piégé refusé)
 
+/** Clés dangereuses retirées d'un fichier importé (pollution de prototype). */
+const safeKeys = (k, v) => (k === '__proto__' || k === 'constructor' || k === 'prototype' ? undefined : v);
+
 export class BackupError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
@@ -145,7 +148,7 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
       throw new BackupError(422, 'Sauvegarde endommagée (empreinte différente) : restauration refusée.');
     }
     let data;
-    try { data = JSON.parse(raw); } catch { throw new BackupError(422, 'Sauvegarde illisible.'); }
+    try { data = JSON.parse(raw, safeKeys); } catch { throw new BackupError(422, 'Sauvegarde illisible.'); }
     if (!validBackupData(data)) throw new BackupError(422, 'Sauvegarde invalide (aucun administrateur actif).');
     return data;
   }
@@ -224,7 +227,7 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
     if (buf[0] === 0x1f && buf[1] === 0x8b) {
       try { buf = await gunzip(buf, { maxOutputLength: MAX_JSON }); } catch { throw new BackupError(422, 'Fichier compressé illisible.'); }
     }
-    try { return JSON.parse(buf.toString('utf8')); } catch { throw new BackupError(400, 'Fichier de sauvegarde illisible.'); }
+    try { return JSON.parse(buf.toString('utf8'), safeKeys); } catch { throw new BackupError(400, 'Fichier de sauvegarde illisible.'); }
   }
 
   return { dir, decodeUpload, list, create, load, restore, restoreData, remove, status, tick, start, stop, fileOf, prune };
