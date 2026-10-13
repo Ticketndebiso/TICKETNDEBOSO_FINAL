@@ -91,7 +91,7 @@ const OrganizersSection: React.FC<SectionProps> = ({ state, busy, run }) => {
     }
     let reason = '';
     if (status === 'suspended') { reason = window.prompt(`Motif de la suspension de ${u.name} (affiché à l'organisateur) :`) || ''; if (!reason.trim()) return; }
-    run(`${u.id}-${status}`, () => api('PATCH', `/api/organizers/${u.id}`, { status, reason }), status === 'approved' ? 'Organisateur validé.' : status === 'suspended' ? 'Organisateur suspendu : ses événements sont retirés de la vente.' : 'Organisateur remis en attente.');
+    run(`${u.id}-${status}`, () => api('PATCH', `/api/organizers/${u.id}`, { status, reason }), status === 'suspended' ? 'Organisateur suspendu : ses événements sont retirés de la vente.' : 'Organisateur remis en attente.');
   };
   if (!orgs.length) return <p className="text-sm text-slate-500">Aucun organisateur pour le moment.</p>;
   return (
