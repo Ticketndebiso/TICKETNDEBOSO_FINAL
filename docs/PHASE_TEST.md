@@ -14,6 +14,7 @@ Il n'y a **aucune donnée de démonstration** : l'administrateur crée tout à l
 
 1. Démarrez le serveur (voir le README) et notez son adresse, par exemple `http://192.168.1.20:3000`.
 2. Ouvrez cette adresse et créez le compte **administrateur** avec le code d'installation.
+   Depuis la 2.6.0, le même écran crée aussi l'**équipe de validation des reversements** (Chef d'entreprise, Responsable commercial, Admin financier) : voir [VALIDATION-REVERSEMENTS.md](VALIDATION-REVERSEMENTS.md).
 3. Dans **Administration → Paramètres** :
    - nom de l'organisation ;
    - taux du jour (CDF, XOF, EUR) ;

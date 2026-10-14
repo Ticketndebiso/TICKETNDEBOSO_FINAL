@@ -219,9 +219,9 @@ export const HomeSection: React.FC<{
         </div>
         <div className={`${card} space-y-3 p-5`}>
           <h2 className="text-lg font-black text-slate-950">Vous organisez un événement</h2>
-          <Steps items={['Inscrivez-vous comme organisateur.', 'Lisez et acceptez le contrat de billetterie et l\'accord de partenariat, puis renseignez vos coordonnées de transfert.', 'Notre équipe valide votre compte et fixe votre commission selon votre type d\'événements ; vous publiez ensuite vos événements vous-même.', 'Suivez vos ventes en direct et demandez vos reversements.']} />
+          <Steps items={['Contactez-nous pour prendre rendez-vous dans nos bureaux.', 'Présentez vos documents (pièce d\'identité, RCCM…) : notre équipe ouvre votre compte organisateur ou partenaire.', 'Acceptez le contrat de billetterie et l\'accord de partenariat, puis renseignez vos coordonnées de transfert.', 'Publiez vos événements, suivez vos ventes en direct et demandez vos reversements (validés en trois étapes).']} />
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={onRegisterOrganizer} className={btnPrimary}>S'inscrire comme organisateur</button>
+            <button type="button" onClick={onRegisterOrganizer} className={btnPrimary}>Prendre rendez-vous</button>
             <button type="button" onClick={() => onGo('tarifs')} className={btnOutline}>Voir les tarifs</button>
           </div>
         </div>
@@ -284,7 +284,7 @@ export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () =>
             <h2 className="text-lg font-black text-slate-950">{p.name}</h2>
             <p className="mt-2 flex items-baseline gap-1"><span className="text-4xl font-black text-rose-800">{p.percent.toLocaleString('fr-FR')} %</span><span className="text-xs font-semibold text-slate-500">des ventes</span></p>
             <p className="mt-3 flex-1 text-sm text-slate-600">{p.description}</p>
-            <button type="button" onClick={onRegisterOrganizer} className={`${btnPrimary} mt-4`}>Choisir cette formule</button>
+            <button type="button" onClick={onRegisterOrganizer} className={`${btnPrimary} mt-4`}>Nous contacter pour cette formule</button>
           </article>
         ))}
       </div>
@@ -325,7 +325,7 @@ export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () =>
             <p className="text-sm text-slate-300">Reversements, remboursements, minimum par événement, services complémentaires : le contrat de billetterie et l'accord de partenariat sont remis à chaque organisateur dans son espace, dès l'ouverture de son compte, et doivent être lus et acceptés avant toute vente.</p>
           </div>
         </div>
-        <button type="button" onClick={onRegisterOrganizer} className="inline-flex items-center gap-2 rounded-xl border-2 border-white/70 px-3 py-2 text-sm font-bold hover:bg-white/10"><Handshake className="h-4 w-4" /> Ouvrir un compte organisateur</button>
+        <button type="button" onClick={onRegisterOrganizer} className="inline-flex items-center gap-2 rounded-xl border-2 border-white/70 px-3 py-2 text-sm font-bold hover:bg-white/10"><Handshake className="h-4 w-4" /> Devenir organisateur ou partenaire</button>
       </section>
     </div>
   );
@@ -335,8 +335,8 @@ export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () =>
 // Nous contacter
 // ---------------------------------------------------------------------------
 const TOPICS = ['Acheter un billet', 'Organiser un événement', 'Partenariat', 'Paiement ou remboursement', 'Autre'];
-export const ContactSection: React.FC<{ brand: Brand }> = ({ brand }) => {
-  const [form, setForm] = useState({ name: '', email: '', phone: '', topic: TOPICS[0], message: '', website: '' });
+export const ContactSection: React.FC<{ brand: Brand; organizerIntro?: boolean }> = ({ brand, organizerIntro }) => {
+  const [form, setForm] = useState({ name: '', email: '', phone: '', topic: organizerIntro ? TOPICS[1] : TOPICS[0], message: '', website: '' });
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -363,6 +363,12 @@ export const ContactSection: React.FC<{ brand: Brand }> = ({ brand }) => {
         <div>
           <h1 className="text-2xl font-black text-slate-950">Nous contacter</h1>
           <p className="text-sm text-slate-600">Une question sur un billet, un paiement, ou un projet d'événement ? Écrivez-nous : notre équipe vous répond.</p>
+        </div>
+        <div className={`${card} space-y-2 border-amber-300 bg-amber-50/60 p-5 text-sm`}>
+          <p className="flex items-center gap-2 font-black text-slate-950"><Handshake className="h-4 w-4 text-amber-700" /> Organisateurs et partenaires</p>
+          <p className="text-slate-700">Les comptes organisateur et partenaire ne s'ouvrent pas en ligne : pour protéger l'argent des acheteurs, notre équipe vérifie d'abord vos documents en rendez-vous, puis ouvre votre compte et vous remet vos accès.</p>
+          <p className="text-slate-700">À apporter : pièce d'identité du responsable, RCCM, identification nationale et NIF de votre structure (ou les documents équivalents), justificatif d'adresse.</p>
+          <p className="text-slate-600">Écrivez-nous ci-contre (sujet « Organiser un événement » ou « Partenariat ») ou appelez-nous pour fixer le rendez-vous.</p>
         </div>
         <ul className={`${card} space-y-3 p-5 text-sm`}>
           {lines.filter(l => l[1]).map(([icon, text, href]) => (

@@ -6,6 +6,7 @@ import { createApp } from '../app.mjs';
 import { createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
 import { totpCode } from '../auth.mjs';
+import { TEAM } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 400) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -29,7 +30,7 @@ const store = createMemoryStore();
 const srv = await listen(createApp({ store, setupCode: 'code', secureCookies: true, trustProxy: true, payment: createPaymentProvider({}) }));
 const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B, '198.51.100.1');
-let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' });
+let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
 ok(r.status === 201, 'administrateur créé');
 ok(/max-age=31536000/.test(r.headers.get('strict-transport-security') || ''), 'HTTPS imposé au navigateur (HSTS)');
 

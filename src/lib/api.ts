@@ -48,7 +48,42 @@ export interface ServerUser {
   phoneVerifiedAt?: string;
   emailVerifiedAt?: string;
   verifyRequired?: Array<'phone' | 'email'>;
+  // ----- 2.6.0 -----
+  /** Responsable commercial : région. */
+  region?: string;
+  /** Organisateur ou partenaire (comptes ouverts par l'administrateur). */
+  accountKind?: 'organizer' | 'partner';
+  /** Pièces vérifiées par l'administrateur avant l'ouverture du compte. */
+  documentsVerified?: { list: string[]; at: string; by: string; note?: string };
+  controlled?: boolean;
 }
+
+export const TEAM_ROLES = ['ceo', 'commercial', 'finance'] as const;
+export const TEAM_LABEL: Record<'ceo' | 'commercial' | 'finance', string> = { ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial (région)', finance: 'Admin financier' };
+export interface BankAccount { bankName: string; accountName: string; accountNumber: string; currency?: 'USD' | 'CDF' }
+export interface TreasuryPart { tickets: number; collectedUSD: number; commissionUSD: number; organizersShareUSD: number }
+export interface Treasury {
+  online: TreasuryPart; cash: TreasuryPart; test: TreasuryPart;
+  collectedUSD: number; commissionUSD: number; organizersShareUSD: number; paidOutUSD: number; inProgressUSD: number; inProgress: number;
+  commissionTransferredUSD: number; commissionToTransferUSD: number; expectedCollectionBalanceUSD: number; owedToOrganizersUSD: number;
+  accounts: { collection: string; commission: string };
+}
+export interface Transfer { id: string; kind: 'commission'; amountUSD: number; reference: string; fromAccount: string; toAccount: string; at: string; by: string; note?: string }
+export type TeamStatus = Record<'ceo' | 'commercial' | 'finance', Array<{ id: string; name: string; login: string; region?: string }>>;
+/** Étapes du circuit de validation d'un reversement. */
+export const PAYOUT_STEPS = [
+  { status: 'pending', role: 'ceo', label: 'Chef d\'entreprise' },
+  { status: 'ceo_approved', role: 'commercial', label: 'Responsable commercial' },
+  { status: 'commercial_approved', role: 'finance', label: 'Admin financier' },
+] as const;
+export const PAYOUT_STATUS_LABEL: Record<string, string> = {
+  pending: 'Étape 1/3 — confirmation du Chef d\'entreprise',
+  ceo_approved: 'Étape 2/3 — confirmation du Responsable commercial',
+  commercial_approved: 'Étape 3/3 — transfert par l\'Admin financier',
+  completed: 'Payé',
+  rejected: 'Refusé',
+};
+export const isPayoutOpen = (s: string) => s === 'pending' || s === 'ceo_approved' || s === 'commercial_approved';
 
 export interface PayoutInfo {
   method: 'mobile' | 'bank';
@@ -95,6 +130,10 @@ export interface ServerSettings extends Partial<Brand> {
   plans?: Plan[]; partnerLevels?: PartnerLevel[];
   /** Contrat, article 7.3 : part du solde reversable avant l'événement (organisateurs inscrits en ligne). */
   payoutBeforeEventPercent?: number;
+  /** Comptes bancaires de l'entreprise (équipe et administrateur seulement). */
+  bankAccounts?: { collection?: BankAccount | null; commission?: BankAccount | null };
+  /** Service financier : demandes de reversement et demandes de modification. */
+  financeEmail?: string;
 }
 
 export interface AuditEntry { id: string; at: string; userName: string; action: string; details: string }
@@ -146,6 +185,10 @@ export interface ServerState {
   messages?: ContactMessage[];
   /** Administrateur : version en vigueur du contrat et de l'accord de partenariat. */
   documents?: { version: string; contract: string | null; partnership: string | null; updatedAt: string | null };
+  /** Administrateur et équipe : trésorerie, virements des commissions, équipe de validation. */
+  treasury?: Treasury;
+  transfers?: Transfer[];
+  team?: TeamStatus;
 }
 
 /**

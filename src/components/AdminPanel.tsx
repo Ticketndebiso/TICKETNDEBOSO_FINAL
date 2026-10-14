@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { KeyRound, Plus, Save, Settings, Users, Wallet } from 'lucide-react';
-import { api, ApiError, op, type ServerState, type ServerUser, type PromoCode } from '../lib/api';
+import { KeyRound, Landmark, Plus, Save, Settings, ShieldCheck, Users, Wallet } from 'lucide-react';
+import { api, ApiError, op, PAYOUT_STATUS_LABEL, TEAM_LABEL, isPayoutOpen, type BankAccount, type ServerState, type ServerUser, type PromoCode } from '../lib/api';
 import type { UserRole } from '../types';
 import { BackupPanel } from './BackupPanel';
 
@@ -11,7 +11,9 @@ interface Props {
   onNotify: (type: 'success' | 'error', message: string) => void;
 }
 
-const ROLE_LABEL: Record<UserRole, string> = { admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de contrôle' };
+const ROLE_LABEL: Record<UserRole, string> = { admin: 'Administrateur', organizer: 'Organisateur / partenaire', agent: 'Agent de contrôle', ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', finance: 'Admin financier' };
+/** Pièces à vérifier avant d'ouvrir un compte organisateur ou partenaire. */
+const DOCS = ['Pièce d\'identité du responsable', 'RCCM', 'Identification nationale', 'NIF', 'Statuts ou attestation de la structure', 'Justificatif d\'adresse'];
 const box = 'rounded-2xl border-2 border-sky-200 bg-white p-5 shadow-xs space-y-4';
 const input = 'rounded-lg border-2 border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-800 focus:outline-none';
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border-2 px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-50';
@@ -28,13 +30,16 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
   };
 
   // ----- Nouveau compte -----
-  const [nu, setNu] = useState({ name: '', login: '', phone: '', role: 'agent' as UserRole });
+  const emptyNu = { name: '', login: '', phone: '', role: 'agent' as UserRole, email: '', region: '', organizationName: '', accountKind: 'organizer' as 'organizer' | 'partner', plan: '', onboarding: true, documents: [] as string[], documentsNote: '' };
+  const [nu, setNu] = useState(emptyNu);
   const createUser = (e: React.FormEvent) => {
     e.preventDefault();
+    if (nu.role === 'organizer' && !nu.documents.length) { onNotify('error', 'Cochez les documents vérifiés avant d\'ouvrir le compte.'); return; }
     run(async () => {
-      const r = await api<{ user: ServerUser; temporaryPassword: string }>('POST', '/api/users', nu);
+      const body = { ...nu, email: nu.email || undefined, region: nu.role === 'commercial' ? nu.region : undefined, plan: nu.role === 'organizer' && nu.plan ? nu.plan : undefined };
+      const r = await api<{ user: ServerUser; temporaryPassword: string }>('POST', '/api/users', body);
       setCredential({ name: r.user.name, login: r.user.login, password: r.temporaryPassword });
-      setNu({ name: '', login: '', phone: '', role: nu.role });
+      setNu({ ...emptyNu, role: nu.role });
     }, 'Compte créé.');
   };
   const patchUser = (u: ServerUser, body: Record<string, unknown>, success: string) =>
@@ -92,25 +97,32 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
     }), 'Paramètres enregistrés.');
   };
 
-  // ----- Reversements -----
-  const pending = state.payouts.filter(p => p.status === 'pending');
+  // ----- Reversements (validés par l'équipe : onglet Finance) -----
+  const pending = state.payouts.filter(p => isPayoutOpen(p.status));
+  const teamMissing = state.team ? (['ceo', 'commercial', 'finance'] as const).filter(r => !state.team![r].length) : [];
+  // ----- Comptes bancaires de l'entreprise -----
+  const emptyAcc: BankAccount = { bankName: '', accountName: '', accountNumber: '' };
+  const [accounts, setAccounts] = useState({ collection: { ...emptyAcc, ...(s.bankAccounts?.collection || {}) }, commission: { ...emptyAcc, ...(s.bankAccounts?.commission || {}) }, financeEmail: s.financeEmail || '' });
+  const saveAccounts = (e: React.FormEvent) => {
+    e.preventDefault();
+    run(() => op('PUT', '/api/settings', { bankAccounts: { collection: accounts.collection, commission: accounts.commission }, financeEmail: accounts.financeEmail }), 'Comptes bancaires enregistrés.');
+  };
   const staff = state.users.filter(u => u.role !== 'client');
   const clients = state.users.filter(u => u.role === 'client');
   const [clientQuery, setClientQuery] = useState('');
   const q = clientQuery.trim().toLowerCase();
   const filteredClients = q ? clients.filter(u => `${u.name} ${u.phone} ${u.email || ''} ${u.login}`.toLowerCase().includes(q)) : clients;
   const shownClients = filteredClients.slice(0, 200);
-  const decide = (id: string, status: 'completed' | 'rejected') => {
-    const value = window.prompt(status === 'completed' ? 'Référence du transfert (Mobile Money / banque) :' : 'Motif du refus :');
-    if (!value) return;
-    run(() => op('PATCH', `/api/payouts/${id}`, status === 'completed' ? { status, reference: value } : { status, reason: value }),
-      status === 'completed' ? 'Reversement marqué payé.' : 'Reversement refusé.');
-  };
-
   const now = Date.now();
 
   return (
     <div className="space-y-6">
+      {teamMissing.length > 0 && (
+        <div role="alert" className="flex items-start gap-2 rounded-2xl border-2 border-rose-400 bg-rose-50 p-4 text-sm text-rose-950">
+          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" />
+          <p><strong>Configuration incomplète.</strong> Créez d'abord l'équipe de validation des reversements : il manque {teamMissing.map(r => TEAM_LABEL[r]).join(', ')}. Tant qu'elle n'est pas complète, aucun organisateur ne peut être ouvert et aucun reversement demandé.</p>
+        </div>
+      )}
       {credential && (
         <div role="alert" className="rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-4 text-sm text-emerald-950 space-y-1">
           <p className="font-bold">Identifiants à remettre à {credential.name} (affichés une seule fois) :</p>
@@ -129,10 +141,39 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
           <input aria-label="Téléphone" placeholder="Téléphone" value={nu.phone} onChange={e => setNu({ ...nu, phone: e.target.value })} className={`${input} w-36`} />
           <select aria-label="Rôle" value={nu.role} onChange={e => setNu({ ...nu, role: e.target.value as UserRole })} className={input}>
             <option value="agent">Agent de contrôle</option>
-            <option value="organizer">Organisateur</option>
+            <option value="organizer">Organisateur / partenaire</option>
+            <option value="ceo">Chef d'entreprise (validation 1)</option>
+            <option value="commercial">Responsable commercial (validation 2)</option>
+            <option value="finance">Admin financier (validation 3)</option>
             <option value="admin">Administrateur</option>
           </select>
+          {(nu.role === 'finance' || nu.role === 'ceo' || nu.role === 'organizer') && <input aria-label="E-mail" type="email" required={nu.role === 'finance'} placeholder={nu.role === 'organizer' ? 'E-mail (recommandé)' : 'E-mail'} value={nu.email} onChange={e => setNu({ ...nu, email: e.target.value })} className={`${input} w-52`} />}
+          {nu.role === 'commercial' && <input aria-label="Région" required placeholder="Région (ex. Kinshasa)" value={nu.region} onChange={e => setNu({ ...nu, region: e.target.value })} className={`${input} w-40`} />}
           <button disabled={busy} className={`${btn} border-slate-800 bg-slate-800 text-white`}><Plus className="h-3.5 w-3.5" /> Créer le compte</button>
+          {nu.role === 'organizer' && (
+            <fieldset className="w-full space-y-2 rounded-xl border-2 border-amber-200 bg-amber-50/50 p-3 text-xs">
+              <legend className="px-1 font-black text-slate-900">Ouverture après vérification des documents (en rendez-vous)</legend>
+              <div className="flex flex-wrap gap-2">
+                <input aria-label="Structure" placeholder="Structure / nom d'artiste" value={nu.organizationName} onChange={e => setNu({ ...nu, organizationName: e.target.value })} className={`${input} w-56`} />
+                <select aria-label="Type de compte" value={nu.accountKind} onChange={e => setNu({ ...nu, accountKind: e.target.value as 'organizer' | 'partner' })} className={input}>
+                  <option value="organizer">Organisateur</option><option value="partner">Partenaire</option>
+                </select>
+                <select aria-label="Formule" value={nu.plan} onChange={e => setNu({ ...nu, plan: e.target.value })} className={input}>
+                  <option value="">Formule : à choisir plus tard</option>
+                  {(s.plans || []).map(pl => <option key={pl.id} value={pl.id}>{pl.name} ({pl.percent} %)</option>)}
+                </select>
+              </div>
+              <p className="font-bold text-slate-700">Documents vérifiés (originaux présentés) :</p>
+              <div className="grid gap-1 sm:grid-cols-2">
+                {DOCS.map(d => (
+                  <label key={d} className="flex items-center gap-2"><input type="checkbox" checked={nu.documents.includes(d)} onChange={e => setNu({ ...nu, documents: e.target.checked ? [...nu.documents, d] : nu.documents.filter(x => x !== d) })} /> {d}</label>
+                ))}
+              </div>
+              <input aria-label="Note sur les documents" placeholder="Note (ex. RCCM CD/KNG/RCCM/26-B-00123)" value={nu.documentsNote} onChange={e => setNu({ ...nu, documentsNote: e.target.value })} className={`${input} w-full`} />
+              <label className="flex items-center gap-2"><input type="checkbox" checked={nu.onboarding} onChange={e => setNu({ ...nu, onboarding: e.target.checked })} /> À la 1re connexion : accepter le contrat et l'accord de partenariat, puis saisir ses coordonnées de transfert (recommandé)</label>
+              <p className="text-slate-600">Les organisateurs et partenaires ne peuvent plus s'inscrire seuls sur le site : seul l'administrateur ouvre leur compte.</p>
+            </fieldset>
+          )}
         </form>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
@@ -222,25 +263,40 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
         )}
       </section>
 
-      {/* REVERSEMENTS */}
+      {/* REVERSEMENTS : lecture seule, validés par l'équipe dans l'onglet Finance */}
       <section className={box}>
-        <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Wallet className="h-4 w-4 text-sky-700" /> Reversements à traiter ({pending.length})</h2>
-        {pending.length === 0 ? <p className="text-xs text-slate-500">Aucune demande en attente.</p> : (
+        <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Wallet className="h-4 w-4 text-sky-700" /> Reversements en cours de validation ({pending.length})</h2>
+        <p className="text-xs text-slate-600">Validés dans l'onglet <strong>Finance</strong> par le Chef d'entreprise, puis le Responsable commercial, puis l'Admin financier (transfert). L'administrateur de la plateforme ne valide pas les reversements.</p>
+        {pending.length === 0 ? <p className="text-xs text-slate-500">Aucune demande en cours.</p> : (
           <ul className="divide-y divide-slate-100 text-xs">
             {pending.map(p => (
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span>
-                  <strong>{p.amountUSD.toFixed(2)} $</strong> — {p.eventTitle} — {p.organizerName} → {p.paymentRail} {p.destinationAccount}
-                  {(p as any).availableAtRequestUSD !== undefined && <span className="block text-[11px] text-slate-500">Solde reversable au moment de la demande : {(p as any).availableAtRequestUSD.toFixed(2)} $ (ventes en ligne et ventes de l'administration, net de commission)</span>}
-                </span>
-                <span className="space-x-1">
-                  <button className={`${btn} border-emerald-600 bg-emerald-600 text-white`} disabled={busy} onClick={() => decide(p.id, 'completed')}>Marquer payé</button>
-                  <button className={`${btn} border-rose-400 text-rose-800`} disabled={busy} onClick={() => decide(p.id, 'rejected')}>Refuser</button>
-                </span>
+                <span><span className="font-mono text-slate-500">{p.reference}</span> — <strong>{p.amountUSD.toFixed(2)} $</strong> — {p.eventTitle} — {p.organizerName}</span>
+                <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 font-bold text-amber-900">{PAYOUT_STATUS_LABEL[p.status]}</span>
               </li>
             ))}
           </ul>
         )}
+      </section>
+
+      {/* COMPTES BANCAIRES */}
+      <section className={box}>
+        <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Landmark className="h-4 w-4 text-sky-700" /> Comptes bancaires de l'entreprise</h2>
+        <p className="text-xs text-slate-600">Le compte 1 reçoit le paiement de chaque achat en ligne (c'est le compte à déclarer chez FlexPay) ; le compte 2 reçoit le pourcentage de Ticket Nde Biso, viré depuis le compte 1 par l'Admin financier. Visibles de l'équipe financière seulement, jamais des organisateurs.</p>
+        <form onSubmit={saveAccounts} className="grid gap-3 text-xs md:grid-cols-2">
+          {(['collection', 'commission'] as const).map((k, i) => (
+            <fieldset key={k} className="space-y-2 rounded-xl border-2 border-slate-200 p-3">
+              <legend className="px-1 font-black text-slate-900">{i + 1}. {k === 'collection' ? 'Compte d\'encaissement des achats en ligne' : 'Compte des commissions'}</legend>
+              <input aria-label={`Banque du compte ${i + 1}`} required placeholder="Banque (ex. Rawbank)" value={accounts[k].bankName} onChange={e => setAccounts({ ...accounts, [k]: { ...accounts[k], bankName: e.target.value } })} className={`${input} w-full`} />
+              <input aria-label={`Intitulé du compte ${i + 1}`} required placeholder="Intitulé (ex. Ticket Nde Biso SARL)" value={accounts[k].accountName} onChange={e => setAccounts({ ...accounts, [k]: { ...accounts[k], accountName: e.target.value } })} className={`${input} w-full`} />
+              <input aria-label={`Numéro du compte ${i + 1}`} required placeholder="Numéro de compte" value={accounts[k].accountNumber} onChange={e => setAccounts({ ...accounts, [k]: { ...accounts[k], accountNumber: e.target.value } })} className={`${input} w-full font-mono`} />
+            </fieldset>
+          ))}
+          <label className="font-bold text-slate-700 md:col-span-2">E-mail du service financier (demandes de reversement et demandes de modification)
+            <input aria-label="E-mail du service financier" type="email" value={accounts.financeEmail} onChange={e => setAccounts({ ...accounts, financeEmail: e.target.value })} className={`${input} w-full`} />
+          </label>
+          <div className="md:col-span-2"><button disabled={busy} className={`${btn} border-slate-800 bg-slate-800 text-white`}><Save className="h-3.5 w-3.5" /> Enregistrer les comptes</button></div>
+        </form>
       </section>
 
       {/* PERSONNALISATION (titres et textes du site) */}

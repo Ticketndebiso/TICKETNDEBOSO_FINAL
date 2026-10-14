@@ -31,6 +31,20 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.6.0 — reversements validés en trois étapes, deux comptes bancaires
+
+- **Équipe de validation créée à l'installation** : Chef d'entreprise, Responsable commercial (région), Admin
+  financier. Sans elle, aucun reversement ni nouvel organisateur.
+- **Chaque reversement** passe par trois validations, par trois personnes distinctes, dans l'ordre ; l'Admin
+  financier effectue le transfert et saisit la référence. L'administrateur de la plateforme ne valide plus rien.
+- **Demande non modifiable par l'organisateur** : e-mail automatique au service financier, modification par
+  l'Admin financier seulement (motif, avant/après conservés, circuit relancé).
+- **Organisateurs et partenaires** : plus d'inscription en ligne ; compte ouvert par l'administrateur après
+  vérification des documents (liste cochée et tracée).
+- **Deux comptes bancaires** (encaissement des achats en ligne, commissions), trace sur chaque commande payée,
+  virements des commissions scellés, onglet **Finance** avec la trésorerie.
+- Guide : **[docs/VALIDATION-REVERSEMENTS.md](docs/VALIDATION-REVERSEMENTS.md)**.
+
 ## Nouveautés 2.5.0 — chiffrement au repos, filtrage de l'argent, logos des partenaires
 
 - **Données chiffrées au repos** (clé `TNB_DATA_KEY`) : numéros Mobile Money, comptes de reversement, noms,

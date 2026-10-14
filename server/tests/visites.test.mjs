@@ -10,6 +10,7 @@ import { createApp } from '../app.mjs';
 import { createFileStore, createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
 import { addVisits, createVisitCounter, isBot, MAX_PER_IP_PER_DAY, newPeriods, periodKeys } from '../visits.mjs';
+import { TEAM } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -73,7 +74,7 @@ async function suite(label, store, reopen) {
   ok(r.status === 200, `[${label}] valeurs envoyées tronquées, pas d'erreur`);
 
   // Administrateur : masquer le compteur de l'accueil.
-  const ar = await fetch(`${B}/api/setup`, { method: 'POST', headers: { 'X-Requested-With': 'kolapass', 'Content-Type': 'application/json' }, body: JSON.stringify({ setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' }) });
+  const ar = await fetch(`${B}/api/setup`, { method: 'POST', headers: { 'X-Requested-With': 'kolapass', 'Content-Type': 'application/json' }, body: JSON.stringify({ setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026', team: TEAM }) });
   const cookie = ar.headers.get('set-cookie').split(';')[0];
   const adm = (m, u, b) => fetch(B + u, { method: m, headers: { 'X-Requested-With': 'kolapass', Cookie: cookie, 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then(async x => ({ status: x.status, json: await x.json() }));
   r = await adm('GET', '/api/visits');

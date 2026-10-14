@@ -1,5 +1,6 @@
 // Tests de l'API KolaPass sur un serveur démarré (base vierge).
 // Usage : BASE_URL=http://localhost:3000 SETUP_CODE=... node server/tests/api.test.mjs
+import { TEAM, approveAll, teamClients } from './equipe.mjs';
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
 const SETUP = process.env.SETUP_CODE || 'code-test';
 let passed = 0;
@@ -39,9 +40,10 @@ r = await admin('POST', '/api/setup', { setupCode: 'mauvais', name: 'Admin', log
 ok(r.status === 403, 'installation : mauvais code refusé');
 r = await admin('POST', '/api/setup', { setupCode: SETUP, name: 'Admin', login: 'chef', password: 'court' });
 ok(r.status === 400, 'installation : mot de passe faible refusé');
-r = await admin('POST', '/api/setup', { setupCode: SETUP, name: 'Administrateur Test', login: 'chef', password: 'Gombe-Kin-2026', organizationName: 'KolaPass Test' });
-ok(r.status === 201 && r.json.user.role === 'admin', 'installation : compte administrateur créé');
-r = await client()('POST', '/api/setup', { setupCode: SETUP, name: 'X', login: 'pirate', password: 'Gombe-Kin-2026' });
+r = await admin('POST', '/api/setup', { setupCode: SETUP, name: 'Administrateur Test', login: 'chef', password: 'Gombe-Kin-2026', organizationName: 'KolaPass Test' , team: TEAM });
+ok(r.status === 201 && r.json.user.role === 'admin' && r.json.team.length === 3, 'installation : compte administrateur et équipe de validation des reversements créés');
+const team = await teamClients(() => client(), r.json);
+r = await client()('POST', '/api/setup', { setupCode: SETUP, name: 'X', login: 'pirate', password: 'Gombe-Kin-2026' , team: TEAM });
 ok(r.status === 409, 'installation : impossible une deuxième fois');
 
 r = await admin('GET', '/api/state');
@@ -52,10 +54,10 @@ r = await admin('PUT', '/api/settings', { maxDiscountPercent: 10 }, { csrf: fals
 ok(r.status === 403, 'écriture refusée sans en-tête anti-CSRF');
 
 // Comptes
-r = await admin('POST', '/api/users', { name: 'Organisateur Un', login: 'orga1', role: 'organizer', phone: '+243 810000001' });
+r = await admin('POST', '/api/users', { name: 'Organisateur Un', login: 'orga1', role: 'organizer', phone: '+243 810000001' , documents: ['RCCM'] });
 ok(r.status === 201 && r.json.temporaryPassword && r.json.user.mustChangePassword, 'admin : crée un organisateur avec mot de passe provisoire');
 const orgaTemp = r.json.temporaryPassword; const orgaId = r.json.user.id;
-r = await admin('POST', '/api/users', { name: 'Organisateur Deux', login: 'orga2', role: 'organizer' });
+r = await admin('POST', '/api/users', { name: 'Organisateur Deux', login: 'orga2', role: 'organizer' , documents: ['RCCM'] });
 const orga2Temp = r.json.temporaryPassword;
 r = await admin('POST', '/api/users', { name: 'Agent Porte A', login: 'agent1', role: 'agent' });
 const agentTemp = r.json.temporaryPassword;
@@ -181,7 +183,9 @@ const payoutId = r.json.result.id;
 r = await orga('PATCH', `/api/payouts/${payoutId}`, { status: 'completed', reference: 'X' });
 ok(r.status === 403, 'organisateur : ne valide pas son propre reversement');
 r = await admin('PATCH', `/api/payouts/${payoutId}`, { status: 'completed', reference: 'MPESA-778899' });
-ok(r.status === 200 && r.json.result.status === 'completed', 'admin : valide le reversement avec référence');
+ok(r.status === 403, 'administrateur : ne valide pas les reversements');
+r = await approveAll(team, payoutId, 'MPESA-778899');
+ok(r.status === 200 && r.json.result.status === 'completed' && r.json.result.approvals.length === 3, 'reversement validé en trois étapes (Chef d\'entreprise, Responsable commercial, Admin financier) avec référence');
 
 // Connexion : blocage après 5 erreurs
 const pirate = client();

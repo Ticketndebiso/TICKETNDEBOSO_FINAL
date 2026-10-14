@@ -74,7 +74,7 @@ import {
   playSuccessChime,
 } from '../utils/audioAlerts';
 import { offlineKeyOf } from '../utils/sha256';
-import type { Plan } from '../lib/api';
+import { PAYOUT_STATUS_LABEL, type Plan } from '../lib/api';
 import { SvgQrCode } from './SvgQrCode';
 import { TicketPassDetailModal } from './TicketPassDetailModal';
 import { TicketBatchModal } from './TicketBatchModal';
@@ -183,6 +183,8 @@ interface TicketingProjectViewProps {
   organizerAccount?: { plan?: string; status?: 'pending' | 'approved' | 'suspended' };
   /** Organisateur : coordonnées de transfert enregistrées (les reversements y partent obligatoirement). */
   organizerPayoutLabel?: string;
+  /** Service financier : seule voie pour demander la modification d'une demande de reversement. */
+  financeEmail?: string;
   /** Ouvre le menu du compte connecté (remplace l'ancienne fenêtre de changement de rôle). */
   onOpenAccount?: () => void;
   /** Codes promo actifs définis par l'administrateur (vérifiés aussi par le serveur). */
@@ -273,6 +275,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   onReactivatePass,
   onSyncOfflineScans,
   onOpenAccount,
+  financeEmail,
   onSetEventStatus,
   onSetOnlineSale,
   balances,
@@ -2235,7 +2238,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 Reversements Financiers Promoteurs & Organisateurs
               </h2>
               <p className="text-xs text-slate-500">
-                L&apos;organisateur demande un reversement (dans la limite de son solde net, commission déduite) ; l&apos;administrateur effectue le transfert puis le marque « payé » avec sa référence.
+                L&apos;organisateur demande un reversement (dans la limite de son solde net, commission déduite). La demande est validée en trois étapes : Chef d&apos;entreprise, Responsable commercial, puis Admin financier, qui effectue le transfert et le marque « payé » avec sa référence. Une demande envoyée n&apos;est plus modifiable : toute correction se demande par e-mail au service financier{financeEmail ? ` (${financeEmail})` : ''}.
               </p>
             </div>
           </div>
@@ -2255,7 +2258,12 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
               <tbody className="divide-y divide-sky-100 font-medium">
                 {organizerPayouts.map((p) => (
                   <tr key={p.id} className="hover:bg-sky-50/50">
-                    <td className="p-3 font-mono font-bold text-slate-900">{p.id}</td>
+                    <td className="p-3 font-mono font-bold text-slate-900">
+                      {p.reference || p.id}
+                      {financeEmail && ['pending', 'ceo_approved', 'commercial_approved'].includes(p.status) && (
+                        <a className="mt-1 block font-sans text-[10px] font-bold text-sky-800 underline" href={`mailto:${financeEmail}?subject=${encodeURIComponent(`Modification de la demande de reversement ${p.reference || p.id}`)}&body=${encodeURIComponent(`Bonjour,\n\nJe souhaite modifier ma demande ${p.reference || p.id} (${p.amountUSD} $, ${p.eventTitle}) :\n- \n\nMerci.`)}`}>Demander une modification</a>
+                      )}
+                    </td>
                     <td className="p-3">
                       <div className="font-bold text-slate-900">{p.eventTitle}</div>
                       <div className="text-[10px] text-slate-500">{p.organizerName}</div>
@@ -2272,9 +2280,9 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                           Payé{p.transferReference ? ` (${p.transferReference})` : ''}
                         </span>
                       ) : p.status === 'rejected' ? (
-                        <span className="inline-flex rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-800" title={p.rejectReason}>Refusé</span>
+                        <span className="inline-flex rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-800" title={p.rejectReason}>Refusé{p.rejectReason ? ` : ${p.rejectReason}` : ''}</span>
                       ) : (
-                        <span className="inline-flex rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900">En attente de l&apos;administrateur</span>
+                        <span className="inline-flex rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900">{PAYOUT_STATUS_LABEL[p.status] || 'En validation'}</span>
                       )}
                     </td>
                   </tr>
@@ -3124,6 +3132,9 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
               </div>
               </>)}
 
+              <p className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 font-semibold text-amber-900">
+                Une fois envoyée, la demande n&apos;est plus modifiable par vous. Elle est validée par le Chef d&apos;entreprise, le Responsable commercial puis l&apos;Admin financier (qui effectue le transfert). Pour toute correction, écrivez au service financier{financeEmail ? ` (${financeEmail})` : ''}.
+              </p>
               <div className="flex justify-end gap-2 pt-2 border-t border-sky-100">
                 <button
                   type="button"

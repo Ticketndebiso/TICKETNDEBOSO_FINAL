@@ -259,6 +259,8 @@ Sur un téléphone **en 4G** (Wi-Fi coupé, car beaucoup de box ne savent pas re
 
 ![Écran d'installation : code d'installation et compte administrateur](images/guide/installation.jpg)
 
+> Version 2.6.0 : l'écran d'installation demande en plus l'**équipe de validation des reversements** (Chef d'entreprise, Responsable commercial, Admin financier). La capture ci-dessus date d'une version antérieure. Détails : [VALIDATION-REVERSEMENTS.md](VALIDATION-REVERSEMENTS.md).
+
 ![Paramètres à régler au premier démarrage](images/guide/admin-parametres.jpg)
 
 Les téléphones des agents utilisent la même adresse dans l'application Android : `https://billets.mondomaine.cd`.

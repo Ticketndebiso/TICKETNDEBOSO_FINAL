@@ -10,6 +10,7 @@ import { createApp } from '../app.mjs';
 import { createBackupManager } from '../backups.mjs';
 import { createFileStore, createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
+import { TEAM } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 400) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -39,10 +40,10 @@ async function suite(label, store, dataDirForStore) {
   const srv = await listen(createApp({ store, setupCode: 'code', payment: createPaymentProvider({}), backups }));
   const B = `http://127.0.0.1:${srv.address().port}`;
   const admin = client(B);
-  let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' });
+  let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
   ok(r.status === 201, `[${label}] administrateur créé`);
 
-  r = await admin('POST', '/api/users', { name: 'Orga', login: 'orga', role: 'organizer' });
+  r = await admin('POST', '/api/users', { name: 'Orga', login: 'orga', role: 'organizer' , documents: ['RCCM'] });
   const orga = client(B);
   await orga.login('orga', r.json.temporaryPassword);
   await orga('POST', '/api/auth/password', { currentPassword: r.json.temporaryPassword, newPassword: 'Lingwala-77-ok' });
@@ -56,7 +57,7 @@ async function suite(label, store, dataDirForStore) {
   r = await admin('POST', '/api/backups', { note: 'avant la saison' });
   ok(r.status === 201 && /^tnb-20261008-100000-manuel\.json\.gz$/.test(r.json.backup.name), `[${label}] sauvegarde manuelle créée`, r.json);
   const first = r.json.backup;
-  ok(first.counts.events === 1 && first.counts.users === 2 && /^[0-9a-f]{64}$/.test(first.sha256), `[${label}] description : nombre d'éléments et empreinte SHA-256`);
+  ok(first.counts.events === 1 && first.counts.users === 5 && /^[0-9a-f]{64}$/.test(first.sha256), `[${label}] description : nombre d'éléments (admin, équipe de 3, organisateur) et empreinte SHA-256`);
   ok(fs.existsSync(path.join(mirror, first.name)), `[${label}] copie dans le second dossier (BACKUP_MIRROR_DIR)`);
   r = await admin('GET', '/api/backups');
   ok(r.json.backups.length === 1 && r.json.backups[0].note === 'avant la saison' && r.json.backups[0].by === 'chef', `[${label}] liste avec auteur et commentaire`);

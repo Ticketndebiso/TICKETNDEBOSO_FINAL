@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createFileStore, createMemoryStore, DataFileError } from '../store.mjs';
 import { createStoreCore, StoreUnavailableError } from '../store-core.mjs';
+import { TEAM } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -50,7 +51,7 @@ const login = async base => { const a = api(base); await a('POST', '/api/auth/lo
 const dir = tmp('tnb-panne-');
 let s = await start(dir);
 let a = api(s.base);
-await a('POST', '/api/setup', { setupCode: 'code-panne', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' });
+await a('POST', '/api/setup', { setupCode: 'code-panne', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
 const ev = (await a('POST', '/api/events', { title: 'Coupure', venue: 'Salle', eventDate: new Date(Date.now() + 9e8).toISOString(), standardPriceUSD: 10, standardCap: 500 })).json.result;
 const codes = [];
 for (let i = 0; i < 25; i++) {

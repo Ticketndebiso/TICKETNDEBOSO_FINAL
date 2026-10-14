@@ -12,6 +12,7 @@ import { createApp } from '../app.mjs';
 import { createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
 import { DEFAULT_DOCUMENTS_VERSION } from '../kolapass.mjs';
+import { TEAM, createOrganizer } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -51,7 +52,7 @@ function raw(request) {
 }
 
 const admin = client();
-await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' });
+await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
 
 // --- En-têtes ------------------------------------------------------------------------------------------
 let r = await admin('GET', '/');
@@ -99,13 +100,18 @@ const anon = client();
 const a1 = await anon('POST', '/api/auth/login', { login: 'chef', password: 'Mauvais-Mot-2026' });
 const a2 = await anon('POST', '/api/auth/login', { login: 'personne-inconnue', password: 'Mauvais-Mot-2026' });
 ok(a1.status === a2.status && a1.json?.error === a2.json?.error, 'connexion : même réponse pour un compte existant ou non (pas d\'énumération)', [a1.json, a2.json]);
-const orga = client();
-r = await orga('POST', '/api/public/register', { accountType: 'organizer', name: 'Orga Sec', organizationName: 'Sec SARL', phone: '0813330303', email: 'sec@ex.cd', password: 'Lubumbashi-2026x', acceptPrivacy: true, eventType: 'online', role: 'admin', organizerStatus: 'approved', commissionRatePercent: 0 });
+const pirate = client();
+r = await pirate('POST', '/api/public/register', { accountType: 'organizer', name: 'Orga Sec', organizationName: 'Sec SARL', phone: '0813330303', email: 'sec@ex.cd', password: 'Lubumbashi-2026x', acceptPrivacy: true, eventType: 'online', role: 'admin', organizerStatus: 'approved', commissionRatePercent: 0 });
+ok(r.status === 403 && !store.read().users.some(u => u.email === 'sec@ex.cd'), 'inscription en ligne d\'un organisateur (avec rôle « admin » imposé) : refusée, aucun compte');
+r = await pirate('POST', '/api/public/register', { name: 'Client Escalade', phone: '0813330399', password: 'Lubumbashi-2026x', acceptPrivacy: true, role: 'finance', organizerStatus: 'approved' });
+ok(r.status === 201 && store.read().users.find(u => u.phone === '+243813330399').role === 'client', 'inscription client : rôle « finance » imposé ignoré');
+const created = await createOrganizer(admin, () => client(), { name: 'Orga Sec', organizationName: 'Sec SARL', phone: '0813330303', email: 'sec@ex.cd' });
+const orga = created.c;
+await admin('PATCH', `/api/organizers/${created.id}`, { status: 'pending' });
 const orgaUser = store.read().users.find(u => u.email === 'sec@ex.cd');
-ok(orgaUser && orgaUser.role === 'organizer' && orgaUser.organizerStatus !== 'approved', 'inscription : rôle « admin » et statut « validé » imposés ignorés');
 await orga('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: true });
 await orga('PUT', '/api/organizer/payout', { method: 'mobile', operator: 'M-Pesa', accountNumber: '0813330303', accountName: 'Orga Sec' });
-for (const [m, u, b] of [['GET', '/api/users'], ['PUT', '/api/settings', { defaultCommissionPercent: 0 }], ['GET', '/api/backups'], ['GET', '/api/partners/check'], ['GET', '/api/visits'], ['PATCH', `/api/organizers/${orgaUser.id}`, { status: 'approved' }], ['POST', `/api/organizers/${orgaUser.id}/verify-payout`, {}]]) {
+for (const [m, u, b] of [['GET', '/api/users'], ['PUT', '/api/settings', { defaultCommissionPercent: 0 }], ['GET', '/api/backups'], ['GET', '/api/partners/check'], ['GET', '/api/visits'], ['PATCH', `/api/organizers/${orgaUser.id}`, { status: 'approved' }], ['POST', `/api/organizers/${orgaUser.id}/verify-payout`, {}], ['PATCH', '/api/payouts/x', { status: 'approved' }], ['POST', '/api/payouts/x/amend', { amountUSD: 1, reason: 'escalade' }], ['POST', '/api/transfers', { amountUSD: 1, reference: 'X' }], ['POST', '/api/users', { role: 'finance', name: 'Pirate', login: 'pirate.fin', email: 'p@x.cd' }]]) {
   r = await orga(m, u, b);
   ok([401, 403, 404].includes(r.status), `organisateur non validé → ${m} ${u} refusé [${r.status}]`);
 }

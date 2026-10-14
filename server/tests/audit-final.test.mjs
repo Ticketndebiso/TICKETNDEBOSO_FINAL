@@ -11,6 +11,7 @@ import { createFileStore, createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
 import { setDataKey } from '../auth.mjs';
 import { applyRetention, DEFAULT_DOCUMENTS_VERSION, MAX_EVENTS_BEFORE_APPROVAL, stripJpegMetadata } from '../kolapass.mjs';
+import { TEAM, createOrganizer } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -34,12 +35,12 @@ const store = createMemoryStore();
 const srv = await listen(createApp({ store, setupCode: 'code', secureCookies: true, trustProxy: true, payment: createPaymentProvider({}) }));
 const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B);
-await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' });
+await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
 
-// Organisateur inscrit en ligne, prêt à vendre
-const orga = client(B);
-let r = await orga('POST', '/api/public/register', { accountType: 'organizer', name: 'Grace Ilunga', organizationName: 'Ndako Prod', phone: '0821000001', email: 'grace@ndako.cd', password: 'Ndako-Prod-2026', acceptPrivacy: true, eventType: 'online' });
-const orgaId = r.json.user.id;
+// Organisateur ouvert par l'administrateur (documents vérifiés), remis « en attente » pour tester les limites
+const { c: orga, id: orgaId } = await createOrganizer(admin, () => client(B), { name: 'Grace Ilunga', organizationName: 'Ndako Prod', phone: '0821000001', email: 'grace@ndako.cd' });
+await admin('PATCH', `/api/organizers/${orgaId}`, { status: 'pending' });
+let r;
 await orga('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: true });
 await orga('PUT', '/api/organizer/payout', { method: 'mobile', operator: 'Orange Money', accountNumber: '0891000001', accountName: 'Grace Ilunga' });
 

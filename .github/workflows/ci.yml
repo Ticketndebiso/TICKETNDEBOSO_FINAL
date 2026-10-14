@@ -64,6 +64,8 @@ jobs:
         run: node server/tests/partenaires.test.mjs
       - name: Sécurité avancée 2.5.0 (en-têtes, cookies, CSRF, corps piégés, chemins, fuites, escalade)
         run: node server/tests/securite-avancee.test.mjs
+      - name: Reversements en trois étapes 2.6.0 (équipe, circuit, modification, comptes bancaires, inscription fermée)
+        run: TNB_VERIFY_TRACKING=1 node server/tests/validation-reversements.test.mjs
       - name: Contrat de l'application Android (base vierge)
         run: |
           TNB_VERIFY_TRACKING=1 NODE_ENV=production SETUP_CODE=code-and PORT=3101 DATA_DIR=/tmp/kp-and node server/index.mjs &
@@ -240,7 +242,7 @@ jobs:
           ps -o user= -C node | grep -q tnb
           node --input-type=module -e '
             const B = "http://127.0.0.1:3000", H = { "Content-Type": "application/json", "X-Requested-With": "kolapass", "X-Forwarded-Proto": "https" };
-            let r = await fetch(B + "/api/setup", { method: "POST", headers: H, body: JSON.stringify({ setupCode: "code-production-ci-2026", name: "Admin", login: "chef", password: "Gombe-Kin-2026", organizationName: "CI" }) });
+            let r = await fetch(B + "/api/setup", { method: "POST", headers: H, body: JSON.stringify({ setupCode: "code-production-ci-2026", name: "Admin", login: "chef", password: "Gombe-Kin-2026", organizationName: "CI", team: { ceo: { name: "Chef Entreprise", login: "dg.ci" }, commercial: { name: "Responsable Commercial", login: "commercial.ci", region: "Kinshasa" }, finance: { name: "Admin Financier", login: "finance.ci", email: "finance@ci.example" } } }) });
             if (r.status !== 201) throw new Error("setup " + r.status + " " + await r.text());
             const c = r.headers.get("set-cookie").split(";")[0];
             // Double authentification obligatoire en exploitation : activation avant toute autre action.

@@ -14,6 +14,7 @@ import { createPaymentProvider } from '../payments.mjs';
 import { setDataKey } from '../auth.mjs';
 import { DEFAULT_DOCUMENTS_VERSION, decidePayout, issueOrder } from '../kolapass.mjs';
 import { checkSeal, decodeRecord, encodeRecord, sealMissing } from '../fieldcrypto.mjs';
+import { TEAM, createOrganizer } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -49,11 +50,10 @@ let store = createFileStore(dir, { verify: true });
 let srv = await new Promise(r => { const s = http.createServer(createApp({ store, setupCode: 'code', trustProxy: true, payment: createPaymentProvider({}) })); s.listen(0, '127.0.0.1', () => r(s)); });
 const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B);
-await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' });
-const orga = client(B);
-let r = await orga('POST', '/api/public/register', { accountType: 'organizer', name: 'Orga Secret', organizationName: 'Secret SARL', phone: '0815550101', email: 'secret@ex.cd', password: 'Mbandaka-Kin-2026x', acceptPrivacy: true, eventType: 'online' });
-if (!r.json?.user) { console.error(r); process.exit(1); }
-const orgaId = r.json.user.id;
+await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
+// Organisateur ouvert par l'administrateur (2.6.0 : plus d'inscription en ligne des organisateurs).
+const { c: orga, id: orgaId } = await createOrganizer(admin, () => client(B), { name: 'Orga Secret', organizationName: 'Secret SARL', phone: '0815550101', email: 'secret@ex.cd' });
+let r;
 await orga('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: true });
 await orga('PUT', '/api/organizer/payout', { method: 'mobile', operator: 'M-Pesa', accountNumber: '0815550199', accountName: 'Titulaire Confidentiel' });
 await admin('PATCH', `/api/organizers/${orgaId}`, { status: 'approved', plan: 'online' });
@@ -108,9 +108,9 @@ raw.payouts.find(p => p.id === payoutId).amountUSD = 5000;
 raw.orders.find(o => o.id === orderId).quantity = 8;
 fs.writeFileSync(file, JSON.stringify(raw));
 store = createFileStore(dir, { verify: true });
-let adminUser = store.read().users.find(u => u.role === 'admin');
+let adminUser = store.read().users.find(u => u.role === 'ceo'); // 1re étape du circuit : Chef d'entreprise
 err = null;
-try { await store.write(d => decidePayout(d, adminUser, payoutId, { status: 'completed', reference: 'MP-123' })); } catch (e) { err = e; }
+try { await store.write(d => decidePayout(d, adminUser, payoutId, { status: 'approved' })); } catch (e) { err = e; }
 ok(err && err.status === 409 && /intégrité/.test(err.message), 'reversement falsifié (5 000 $) : paiement bloqué', err?.message);
 ok(store.read().payouts.find(p => p.id === payoutId).status === 'pending', 'reversement falsifié : reste en attente');
 err = null;
@@ -124,13 +124,13 @@ const pz = raw2.payouts.find(p => p.id === payoutId); pz.amountUSD = 10; delete 
 fs.writeFileSync(file, JSON.stringify(raw2));
 store = createFileStore(dir, { verify: true });
 ok(sealMissing(store.read()) === 0, 'sceau retiré : la base contient d\'autres sceaux, aucune remise en place automatique');
-adminUser = store.read().users.find(u => u.role === 'admin');
+adminUser = store.read().users.find(u => u.role === 'ceo');
 err = null;
-try { await store.write(d => decidePayout(d, adminUser, payoutId, { status: 'completed', reference: 'MP-123' })); } catch (e) { err = e; }
+try { await store.write(d => decidePayout(d, adminUser, payoutId, { status: 'approved' })); } catch (e) { err = e; }
 ok(err && err.status === 409, 'sceau retiré : paiement bloqué');
 r = null;
 try { await store.write(d => decidePayout(d, adminUser, payoutId, { status: 'rejected', reason: 'Falsifié' })); r = 'ok'; } catch (e) { r = e.message; }
-ok(r === 'ok', 'reversement suspect : l\'administrateur peut toujours le rejeter');
+ok(r === 'ok', 'reversement suspect : le Chef d\'entreprise peut toujours le rejeter');
 await store.close();
 
 // Migration : base existante écrite SANS clé, puis démarrage avec la clé

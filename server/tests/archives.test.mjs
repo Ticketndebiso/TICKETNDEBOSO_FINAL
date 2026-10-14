@@ -11,6 +11,7 @@ import { createBackupManager } from '../backups.mjs';
 import { createFileStore, createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
 import { decryptBuffer, isEncryptedBuffer, setDataKey } from '../auth.mjs';
+import { TEAM, approveAll, teamClients } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -31,8 +32,9 @@ async function suite(label, store, dataDir) {
   const srv = await listen(createApp({ store, backups, setupCode: 'code', payment: createPaymentProvider({}) }));
   const B = `http://127.0.0.1:${srv.address().port}`;
   const admin = client(B);
-  await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' });
-  const orgaPw = (await admin('POST', '/api/users', { name: 'Orga', login: 'orga', role: 'organizer' })).json.temporaryPassword;
+  const setup = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
+  const team = await teamClients(() => client(B), setup.json);
+  const orgaPw = (await admin('POST', '/api/users', { name: 'Orga', login: 'orga', role: 'organizer' , documents: ['RCCM'] })).json.temporaryPassword;
   const orga = client(B);
   await orga('POST', '/api/auth/login', { login: 'orga', password: orgaPw });
   await orga('POST', '/api/auth/password', { currentPassword: orgaPw, newPassword: 'Lingwala-77-ok' });
@@ -59,7 +61,8 @@ async function suite(label, store, dataDir) {
 
   // Solde reversé : archivage possible.
   const pay = (await admin('POST', '/api/payouts', { eventId: old.id, amountUSD: 27, destinationAccount: '0810000002' })).json.result;
-  await admin('PATCH', `/api/payouts/${pay.id}`, { status: 'completed', reference: 'MPESA-1' });
+  r = await approveAll(team, pay.id, 'MPESA-1');
+  ok(r.status === 200, `[${label}] reversement validé en trois étapes (Chef d'entreprise, Responsable commercial, Admin financier)`, r.json);
   r = await admin('GET', '/api/archives');
   ok(r.json.archivable.some(e => e.id === old.id && e.passes === 3), `[${label}] solde reversé : événement archivable (3 billets)`);
   const filesBefore = fs.existsSync(path.join(dir, 'archives')) ? fs.readdirSync(path.join(dir, 'archives')).length : 0;

@@ -52,7 +52,10 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
   const [category, setCategory] = useState('all');
   const [detail, setDetail] = useState<PublicEvent | null>(null);
   const [auth, setAuth] = useState<null | { mode: 'login' | 'register'; reason?: string; accountType?: AccountType }>(null);
-  const registerOrganizer = () => setAuth({ mode: 'register', accountType: 'organizer' });
+  // 2.6.0 : plus d'inscription en ligne des organisateurs et partenaires → page de contact (rendez-vous).
+  const [organizerIntro, setOrganizerIntro] = useState(false);
+  const registerOrganizer = () => { setOrganizerIntro(true); setView('contact'); window.scrollTo({ top: 0 }); };
+  useEffect(() => { if (view !== 'contact') setOrganizerIntro(false); }, [view]);
   const [wanted, setWanted] = useState<{ event: PublicEvent; tier: PublicTier } | null>(null);
   const [checkout, setCheckout] = useState<null | { event?: PublicEvent; tier?: PublicTier; resumeOrderId?: string }>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -161,7 +164,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
 
         {view === 'home' && <HomeSection brand={brand} catalog={catalog} onGo={setView} onOpenEvent={setDetail} onRegisterOrganizer={registerOrganizer} />}
         {view === 'tarifs' && <PricingSection brand={brand} onRegisterOrganizer={registerOrganizer} />}
-        {view === 'contact' && <ContactSection brand={brand} />}
+        {view === 'contact' && <ContactSection key={organizerIntro ? 'orga' : 'tous'} brand={brand} organizerIntro={organizerIntro} />}
 
         {view === 'events' && (
           <section aria-label="Événements à venir" className="space-y-5">
@@ -406,10 +409,10 @@ const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; account
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-700"><Ticket className="h-5 w-5" /></span>
             <span><span className="block font-black text-slate-950">Client</span><span className="block text-xs text-slate-600">J'achète des billets et je réserve mes places pour les événements.</span></span>
           </button>
-          <button type="button" onClick={() => setAccountType('organizer')} className="flex w-full items-start gap-3 rounded-2xl border-2 border-slate-200 p-4 text-left hover:border-slate-800">
+          <div className="flex w-full items-start gap-3 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-left">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white"><Briefcase className="h-5 w-5" /></span>
-            <span><span className="block font-black text-slate-950">Organisateur</span><span className="block text-xs text-slate-600">Je vends les billets de mes événements, je contrôle les entrées et je suis mes ventes. Compte validé par notre équipe.</span></span>
-          </button>
+            <span><span className="block font-black text-slate-950">Organisateur ou partenaire</span><span className="block text-xs text-slate-600">Pas d'inscription en ligne : notre équipe ouvre votre compte après vérification de vos documents, en rendez-vous. Contactez-nous depuis l'onglet « Nous contacter ».</span></span>
+          </div>
         </div>
       ) : (
         <form className="space-y-3" onSubmit={e => {

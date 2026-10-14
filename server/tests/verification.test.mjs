@@ -15,6 +15,7 @@ import { createPaymentProvider } from '../payments.mjs';
 import { createNotifier, smtpSend } from '../notify.mjs';
 import { DEFAULT_DOCUMENTS_VERSION } from '../kolapass.mjs';
 import { CODE_TTL_MS, UNVERIFIED_TAKEOVER_MS } from '../verification.mjs';
+import { TEAM } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -43,7 +44,7 @@ const store = createMemoryStore();
 const srv = await listen(createApp({ store, setupCode: 'code', trustProxy: true, payment: createPaymentProvider({}), notifier }));
 const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B);
-await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' });
+await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
 const ev = (await admin('POST', '/api/events', { title: 'Concert', venue: 'Stade', eventDate: new Date(Date.now() + 9e8).toISOString(), standardPriceUSD: 10, standardCap: 100 })).json.result;
 ok((await admin('GET', '/api/auth/me')).json.user.mustVerify.length === 0, 'administrateur (créé à l\'installation) : aucune vérification demandée');
 
@@ -118,32 +119,38 @@ ok(r.status === 401, 'la session de l\'ancien compte non vérifié est fermée')
 r = await client(B)('POST', '/api/public/register', { name: 'Autre', phone: '0812345678', password: 'Encore-2026-ok', acceptPrivacy: true });
 ok(r.status === 409 && /connectez-vous/.test(r.json.error), 'numéro déjà vérifié : jamais remplacé');
 
-// ----- Organisateur : SMS + e-mail -----
+// ----- Organisateur : ouvert par l'administrateur, e-mail confirmé par code -----
+r = await client(B)('POST', '/api/public/register', { accountType: 'organizer', name: 'Patrick Mbala', organizationName: 'Kin Events', phone: '0812000001', email: 'patrick@kinevents.cd', password: 'Kin-Events-2026', acceptPrivacy: true, eventType: 'online' });
+ok(r.status === 403, 'inscription organisateur en ligne : fermée (2.6.0)');
+r = await admin('POST', '/api/users', { role: 'organizer', name: 'Patrick Mbala', login: 'patrick@kinevents.cd', email: 'patrick@kinevents.cd', phone: '0812000001', organizationName: 'Kin Events', onboarding: true, documents: ['Pièce d\'identité', 'RCCM'] });
+const tmp1 = r.json.temporaryPassword;
 const orga = client(B);
-r = await orga('POST', '/api/public/register', { accountType: 'organizer', name: 'Patrick Mbala', organizationName: 'Kin Events', phone: '0812000001', email: 'patrick@kinevents.cd', password: 'Kin-Events-2026', acceptPrivacy: true, eventType: 'online' });
-ok(r.status === 201 && r.json.user.mustVerify.join() === 'phone,email' && r.json.user.verifyTo.email === 'p•••@kinevents.cd', 'inscription organisateur : téléphone ET e-mail à vérifier');
-const mail = [...sent].reverse().find(x => x.kind === 'mail');
-ok(mail && mail.to === 'patrick@kinevents.cd' && /code de vérification/.test(mail.subject) && /\d{6}/.test(mail.text), 'e-mail de vérification envoyé à l\'adresse de l\'organisateur');
+await orga('POST', '/api/auth/login', { login: 'patrick@kinevents.cd', password: tmp1 });
+r = await orga('POST', '/api/auth/password', { currentPassword: tmp1, newPassword: 'Kin-Events-2026' });
+ok(r.status === 200 && r.json.user.mustVerify.join() === 'email' && r.json.user.verifyTo.email === 'p•••@kinevents.cd', 'organisateur ouvert par l\'administrateur : e-mail à confirmer (téléphone et pièces vérifiés en personne)', r.json);
 r = await orga('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: true });
-ok(r.status === 403 && r.json.needVerification && r.json.channels.join() === 'phone,email', 'organisateur non vérifié : contrat et espace bloqués');
-r = await orga('POST', '/api/verify/confirm', { channel: 'phone', code: lastCode('sms', '+243812000001') });
-ok(r.status === 200 && r.json.user.mustVerify.join() === 'email', 'téléphone vérifié : reste l\'e-mail', r);
+ok(r.status === 403 && r.json.needVerification && r.json.channels.join() === 'email', 'organisateur non vérifié : contrat et espace bloqués');
+r = await orga('POST', '/api/verify/send', { channel: 'email' });
+const mail = [...sent].reverse().find(x => x.kind === 'mail');
+ok(r.status === 200 && mail && mail.to === 'patrick@kinevents.cd' && /code de vérification/.test(mail.subject) && /\d{6}/.test(mail.text), 'e-mail de vérification envoyé à l\'adresse de l\'organisateur');
 r = await orga('POST', '/api/verify/confirm', { channel: 'email', code: lastCode('mail', 'patrick@kinevents.cd') });
 ok(r.status === 200 && r.json.user.mustVerify.length === 0 && r.json.user.emailVerifiedAt, 'e-mail vérifié : compte vérifié');
 r = await orga('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: true });
 ok(r.status === 200, 'organisateur vérifié : il passe à l\'écran d\'accueil (contrat, coordonnées)');
 r = await admin('GET', '/api/state');
 const seen = r.json.users.find(u => u.login === 'patrick@kinevents.cd');
-ok(seen.phoneVerifiedAt && seen.emailVerifiedAt && !('verifyCodes' in seen), 'administration : état de vérification visible, jamais les codes');
+ok(seen.emailVerifiedAt && !('verifyCodes' in seen), 'administration : état de vérification visible, jamais les codes');
 
 // Vérification manuelle par l'administrateur
+r = await admin('POST', '/api/users', { role: 'organizer', name: 'Grâce Ndaya', login: 'grace@ndako.cd', email: 'grace@ndako.cd', phone: '0812000002', organizationName: 'Ndako Prod', onboarding: true, documents: ['RCCM'] });
+const tmp2 = r.json.temporaryPassword;
 const orga2 = client(B);
-await orga2('POST', '/api/public/register', { accountType: 'organizer', name: 'Grâce Ndaya', organizationName: 'Ndako Prod', phone: '0812000002', email: 'grace@ndako.cd', password: 'Ndako-Prod-2026', acceptPrivacy: true, eventType: 'concert' });
+await orga2('POST', '/api/auth/login', { login: 'grace@ndako.cd', password: tmp2 });
+await orga2('POST', '/api/auth/password', { currentPassword: tmp2, newPassword: 'Ndako-Prod-2026' });
 const g = store.read().users.find(u => u.login === 'grace@ndako.cd');
 r = await orga2('POST', `/api/users/${g.id}/verify`, { channel: 'email' });
 ok(r.status === 403, 'un organisateur ne peut pas se vérifier lui-même');
 r = await admin('POST', `/api/users/${g.id}/verify`, { channel: 'email' });
-r = await admin('POST', `/api/users/${g.id}/verify`, { channel: 'phone' });
 ok(r.status === 200 && (await orga2('GET', '/api/auth/me')).json.user.mustVerify.length === 0 && store.read().audit.some(a => a.action === 'Vérification manuelle'), 'administrateur : vérification manuelle (après contrôle), tracée');
 
 // Comptes existants avant cette version (sans exigence) : rien ne change

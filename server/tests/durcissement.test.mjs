@@ -8,6 +8,7 @@ import { createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
 import { totpCode } from '../auth.mjs';
 import { MAX_MANUAL_SCANS_PER_HOUR, offlineKeyOf } from '../kolapass.mjs';
+import { TEAM } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 500) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -34,7 +35,7 @@ const store = createMemoryStore();
 const srv = await listen(createApp({ store, setupCode: 'code', secureCookies: true, trustProxy: true, payment: createPaymentProvider({}) }));
 const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B, newIp());
-let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' });
+let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
 ok(r.status === 201, 'administrateur créé');
 r = await admin('POST', '/api/events', {
   title: 'Concert Fleuve', venue: 'Stade des Martyrs', city: 'Kinshasa', eventDate: new Date(Date.now() + 10 * 86400_000).toISOString(),
@@ -122,7 +123,7 @@ ok(r.status === 200, 'point 3 : les autres adresses ne sont pas touchées');
 // =====================================================================
 // 4. Attaque répartie : le titulaire peut toujours se connecter
 // =====================================================================
-r = await admin('POST', '/api/users', { name: 'Orga', login: 'orga.kin', role: 'organizer' });
+r = await admin('POST', '/api/users', { name: 'Orga', login: 'orga.kin', role: 'organizer' , documents: ['RCCM'] });
 const orgaTemp = r.json.temporaryPassword;
 const attackers = Array.from({ length: 5 }, () => client(B, newIp()));
 for (const a of attackers) for (let i = 0; i < 5; i++) await a('POST', '/api/auth/login', { login: 'orga.kin', password: `Mauvais-${i}-2026` });
