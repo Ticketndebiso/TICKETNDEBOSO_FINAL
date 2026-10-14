@@ -138,6 +138,26 @@ try {
   ok(lr.status === 200 && (await lr.json()).user.mustChangePassword === true, 'connexion avec le mot de passe provisoire (à changer)');
   ok(fs.readdirSync(path.join(dRes, 'secours')).length === 0, 'demande supprimée une fois appliquée');
   await stop(s);
+  // 2.5.0 — Chiffrement au repos dans MySQL : base existante en clair migrée au premier démarrage avec la clé.
+  const KEY = 'cle-ci-mysql-chiffrement-au-repos-2026';
+  const dKey = tmp('tnb-cle');
+  s = await start(3305, { MYSQL_URL: URL1, DATA_DIR: dKey, TNB_DATA_KEY: KEY });
+  ok(/Chiffrement au repos : \d+ donnée/.test(s.log()), 'MySQL : données personnelles existantes chiffrées au démarrage avec la clé', s.log().slice(-600));
+  await stop(s);
+  const mysql = (await import('mysql2/promise')).default;
+  const conn = await mysql.createConnection(URL1);
+  const [rows] = await conn.query("SELECT `data` FROM `tnb_users`");
+  await conn.end();
+  const rawUsers = rows.map(r => (typeof r.data === 'string' ? r.data : JSON.stringify(r.data))).join('\n');
+  ok(rows.length > 0 && !rawUsers.includes('"chef"') && rawUsers.includes('enc1:'), 'MySQL : identifiants et téléphones illisibles dans la table des comptes');
+  s = await start(3305, { MYSQL_URL: URL1, DATA_DIR: dKey, TNB_DATA_KEY: KEY });
+  const lk = await fetch('http://127.0.0.1:3305/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'kolapass' }, body: JSON.stringify({ login: 'chef', password: temp }) });
+  ok(lk.status === 200, 'MySQL chiffrée : redémarrage et connexion normaux (déchiffrement en mémoire)');
+  ok(!/Chiffrement au repos : \d+/.test(s.log()), 'MySQL chiffrée : pas de seconde migration');
+  await stop(s);
+  let refused = false;
+  try { const bad = await start(3306, { MYSQL_URL: URL1, DATA_DIR: dKey, TNB_DATA_KEY: 'mauvaise-cle-ci-2026-xxxxxxxx' }); await stop(bad); } catch (e) { refused = /TNB_DATA_KEY/.test(e.message); }
+  ok(refused, 'MySQL chiffrée : démarrage refusé avec une mauvaise clé (message clair)');
 } catch (e) {
   console.error(`✗ Erreur : ${e.stack || e.message}`);
   process.exit(1);

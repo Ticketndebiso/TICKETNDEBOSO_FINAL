@@ -72,6 +72,16 @@ export function setDataKey(raw) {
   openCache.clear();
 }
 export const hasDataKey = () => DATA_KEY !== null;
+/**
+ * Sceau d'intégrité (HMAC-SHA256, clé dérivée de TNB_DATA_KEY, distincte de la clé de chiffrement) : prouve
+ * qu'un enregistrement d'argent n'a pas été modifié directement dans la base. Sans clé : null (pas de sceau).
+ */
+let integrityKey = { base: null, key: null };
+export function integrityTag(text) {
+  if (!DATA_KEY) return null;
+  if (integrityKey.base !== DATA_KEY) integrityKey = { base: DATA_KEY, key: Buffer.from(crypto.hkdfSync('sha256', DATA_KEY, Buffer.alloc(0), 'tnb-integrite-v1', 32)) };
+  return crypto.createHmac('sha256', integrityKey.key).update(text).digest('base64url');
+}
 const openCache = new Map();
 
 /** Chiffre une valeur courte (AES-256-GCM) : « enc1:… ». Sans clé, la valeur est laissée telle quelle. */

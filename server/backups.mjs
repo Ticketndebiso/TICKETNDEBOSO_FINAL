@@ -12,6 +12,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { decryptBuffer, encryptBuffer, hasDataKey, isEncryptedBuffer, openSecret, sealDatabaseSecrets } from './auth.mjs';
+import { decodeDb, sealMissing } from './fieldcrypto.mjs';
 
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
@@ -160,12 +161,12 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
   async function restoreData(data, by, note) {
     if (!validBackupData(data)) throw new BackupError(400, 'Fichier de sauvegarde invalide.');
     // Les secrets chiffrés doivent l'être avec la clé de CE serveur, sinon les billets deviendraient invalides.
-    try { openSecret(data.secret); } catch (e) { throw new BackupError(422, `Restauration refusée : ${e.message}`); }
+    try { openSecret(data.secret); decodeDb(data); } catch (e) { throw new BackupError(422, `Restauration refusée : ${e.message}`); }
     const safety = await create('avant-restauration', by, note);
     // La version repart au-dessus de l'actuelle : les postes connectés rechargent tout.
     const version = Math.max(store.read().version || 0, data.version || 0) + 1;
     await store.replace({ ...data, version, sessions: [] });
-    await store.write(d => { sealDatabaseSecrets(d); });
+    await store.write(d => { sealDatabaseSecrets(d); sealMissing(d); });
     await store.flush?.();
     log(`Sauvegarde restaurée (${note}) — état précédent conservé dans ${safety.name}`);
     return { safety: safety.name };

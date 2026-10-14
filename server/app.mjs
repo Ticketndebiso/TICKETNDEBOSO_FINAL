@@ -20,6 +20,7 @@ import { BackupError, validBackupData } from './backups.mjs';
 import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed } from './verification.mjs';
 import { createVisitCounter } from './visits.mjs';
+import { FilterError } from './filters.mjs';
 import { archiveOverview, buildArchive, commitArchive, readArchiveFile, restoreArchive, writeArchiveFile } from './archives.mjs';
 
 const COOKIE = 'kp_session';
@@ -50,7 +51,7 @@ const MIME = {
   '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
 
-export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider(), backups = null, require2fa = false, notifier = null }) {
+export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider(), backups = null, require2fa = false, notifier = null, partners = null }) {
   // Vérification des comptes inscrits en ligne (téléphone des clients ; téléphone et e-mail des organisateurs).
   const verificationOn = !!notifier && notifier.mode !== 'off';
   const mustVerify = u => (verificationOn ? pendingChannels(u) : []);
@@ -579,6 +580,27 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const s = shown ? null : await sessionUser(req);
       const isAdmin = s?.user?.role === 'admin';
       return send(res, 200, { keys: r.keys, ...(shown || isAdmin ? { stats: visits.stats(), shown } : { shown }) });
+    }
+
+    // Logos des partenaires de confiance (dossier « partenaires » modifié à la main, voir partners.mjs).
+    if (p === '/api/public/partners' && m === 'GET') {
+      return send(res, 200, partners ? partners.list() : { title: '', partners: [] }, { 'Cache-Control': 'public, max-age=60' });
+    }
+    const logoMatch = /^\/api\/public\/partners\/logo\/([^/]{1,100})$/.exec(p);
+    if (logoMatch && m === 'GET') {
+      let file = '';
+      try { file = decodeURIComponent(logoMatch[1]); } catch { throw new HttpError(400, 'Nom de fichier invalide.'); }
+      const logo = partners?.logo(file);
+      if (!logo) throw new HttpError(404, 'Logo introuvable.');
+      res.writeHead(200, { 'Content-Type': logo.type, 'Content-Length': logo.body.length, 'Cache-Control': 'public, max-age=86400', ...SECURITY_HEADERS, 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
+      return res.end(logo.body);
+    }
+    // Administrateur : problèmes relevés dans le dossier des partenaires (fichier mal écrit, logo trop lourd…).
+    if (p === '/api/partners/check' && m === 'GET') {
+      const s = await sessionUser(req);
+      if (s?.user?.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
+      partners?.refresh();
+      return send(res, 200, { dir: partners?.dir || null, ...(partners ? partners.list() : { title: '', partners: [] }), problems: partners ? partners.problems() : [] });
     }
 
     if (p === '/api/public/status' && m === 'GET') {
@@ -1163,6 +1185,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       } catch (err) {
         if (res.headersSent) return;
         if (err instanceof HttpError) return send(res, err.status, { error: err.message, ...(err.extra || {}) });
+        if (err instanceof FilterError) return send(res, 400, { error: err.message, field: err.field });
         if (err instanceof StoreUnavailableError) return send(res, 503, { error: err.message, storage: 'indisponible' });
         if (err instanceof ServerBusyError) return send(res, 503, { error: err.message }, { 'Retry-After': '5' });
         console.error(err);

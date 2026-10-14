@@ -37,6 +37,8 @@ import { createNotifier } from './notify.mjs';
 import { createFileStore, loadFileDb, DataFileError } from './store.mjs';
 import { createBackupManager } from './backups.mjs';
 import { hasDataKey, hashPassword, openSecret, sealDatabaseSecrets, temporaryPassword } from './auth.mjs';
+import { sealMissing } from './fieldcrypto.mjs';
+import { createPartners } from './partners.mjs';
 
 const env = process.env;
 const PROD = env.NODE_ENV === 'production' || process.argv.includes('--production');
@@ -182,6 +184,8 @@ try {
 if (hasDataKey()) {
   const sealed = await store.write(d => sealDatabaseSecrets(d));
   if (sealed) { await store.flush?.(); console.log(`Chiffrement : ${sealed} secret(s) protégé(s) par TNB_DATA_KEY.`); }
+  const sealedRecords = await store.write(d => sealMissing(d));
+  if (sealedRecords) { await store.flush?.(); console.log(`Intégrité : ${sealedRecords} commande(s) et reversement(s) scellé(s).`); }
 } else {
   console.warn('⚠ TNB_DATA_KEY absente : clé de signature des billets et sauvegardes NON chiffrées (acceptable seulement en essai).');
 }
@@ -207,8 +211,36 @@ try {
 } catch (e) {
   console.error(`Module de sauvegarde désactivé : ${e.message}`);
 }
+// Logos des partenaires (page d'accueil) : dossier modifiable à la main (docs/PARTENAIRES-LOGOS.md).
+const PARTNERS_DIR = path.resolve(env.PARTNERS_DIR || path.join(DATA_DIR, 'partenaires'));
+try {
+  if (!fs.existsSync(PARTNERS_DIR)) {
+    fs.mkdirSync(PARTNERS_DIR, { recursive: true });
+    fs.writeFileSync(path.join(PARTNERS_DIR, 'LISEZMOI.txt'), [
+      'Logos des partenaires affichés sur la page d\'accueil (section « Ils nous font confiance »).',
+      '',
+      '1. Copiez ici les logos : PNG, JPEG, WebP ou SVG, 1 Mo au plus, nom simple sans espace (ex. salle-lumiere.png).',
+      '2. Copiez partenaires.exemple.json en partenaires.json et remplacez les exemples (nom, logo, lien https://).',
+      '   Sans partenaires.json, toutes les images de ce dossier sont affichées.',
+      '3. Enregistrez : le site se met à jour en 30 secondes au plus, sans redémarrage.',
+      'Problèmes : Administration → (en tant qu\'administrateur) adresse /api/partners/check.',
+      'Guide complet : docs/PARTENAIRES-LOGOS.md',
+    ].join('\r\n'));
+    fs.writeFileSync(path.join(PARTNERS_DIR, 'partenaires.exemple.json'), JSON.stringify({
+      titre: 'Ils nous font confiance',
+      partenaires: [
+        { nom: 'Nom du partenaire 1', logo: 'partenaire-1.png', lien: 'https://www.exemple.cd' },
+        { nom: 'Nom du partenaire 2', logo: 'partenaire-2.svg' },
+      ],
+    }, null, 2));
+  }
+} catch (e) { console.warn(`Dossier des partenaires ${PARTNERS_DIR} : ${e.message}`); }
+const partners = createPartners(PARTNERS_DIR);
+for (const pb of partners.problems()) console.warn(`⚠ Partenaires : ${pb}`);
+
 const handler = createApp({
   store,
+  partners,
   payment,
   backups,
   require2fa: env.REQUIRE_2FA === 'true',

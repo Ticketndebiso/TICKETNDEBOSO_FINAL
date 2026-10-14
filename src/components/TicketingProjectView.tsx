@@ -2527,16 +2527,26 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 </span>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Standard ($ / Jauge)</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Standard (prix $ / places)</label>
                     <div className="flex gap-1">
                       <input
                         type="number"
+                        min={0}
+                        step="0.01"
+                        inputMode="decimal"
+                        placeholder="Prix $"
+                        aria-label="Standard : prix en dollars"
                         value={stdPrice}
                         onChange={(e) => setStdPrice(e.target.value)}
                         className="w-1/2 rounded-lg border border-sky-300 bg-white p-1 text-center font-mono font-bold"
                       />
                       <input
                         type="number"
+                        min={0}
+                        step="1"
+                        inputMode="numeric"
+                        placeholder="Places"
+                        aria-label="Standard : nombre de places"
                         value={stdCap}
                         onChange={(e) => setStdCap(e.target.value)}
                         className="w-1/2 rounded-lg border border-sky-300 bg-white p-1 text-center font-mono"
@@ -2545,16 +2555,26 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">VIP ($ / Jauge)</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">VIP (prix $ / places)</label>
                     <div className="flex gap-1">
                       <input
                         type="number"
+                        min={0}
+                        step="0.01"
+                        inputMode="decimal"
+                        placeholder="Prix $"
+                        aria-label="VIP : prix en dollars"
                         value={vipPrice}
                         onChange={(e) => setVipPrice(e.target.value)}
                         className="w-1/2 rounded-lg border border-sky-300 bg-white p-1 text-center font-mono font-bold text-rose-800"
                       />
                       <input
                         type="number"
+                        min={0}
+                        step="1"
+                        inputMode="numeric"
+                        placeholder="Places"
+                        aria-label="VIP : nombre de places"
                         value={vipCap}
                         onChange={(e) => setVipCap(e.target.value)}
                         className="w-1/2 rounded-lg border border-sky-300 bg-white p-1 text-center font-mono"
@@ -2563,16 +2583,26 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">VVIP ($ / Jauge)</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">VVIP (prix $ / places)</label>
                     <div className="flex gap-1">
                       <input
                         type="number"
+                        min={0}
+                        step="0.01"
+                        inputMode="decimal"
+                        placeholder="Prix $"
+                        aria-label="VVIP : prix en dollars"
                         value={vvipPrice}
                         onChange={(e) => setVvipPrice(e.target.value)}
                         className="w-1/2 rounded-lg border border-sky-300 bg-white p-1 text-center font-mono font-bold text-amber-800"
                       />
                       <input
                         type="number"
+                        min={0}
+                        step="1"
+                        inputMode="numeric"
+                        placeholder="Places"
+                        aria-label="VVIP : nombre de places"
                         value={vvipCap}
                         onChange={(e) => setVvipCap(e.target.value)}
                         className="w-1/2 rounded-lg border border-sky-300 bg-white p-1 text-center font-mono"
