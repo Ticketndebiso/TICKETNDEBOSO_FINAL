@@ -22,6 +22,8 @@ L'écran affiche ensuite **une seule fois** l'identifiant et le mot de passe pro
 main propre. Chaque personne choisit son mot de passe à la première connexion, puis active la double
 authentification.
 
+![Écran d'installation de la 2.6.0 : administrateur et équipe de validation](images/validation/installation-equipe.png)
+
 **Mise à jour d'une installation existante (2.5.x → 2.6.0)** : le serveur démarre, mais affiche
 « Équipe de validation des reversements incomplète ». Tant qu'elle n'est pas créée, **aucun reversement et aucun
 nouvel organisateur** ne sont possibles. Créez les trois comptes dans **Administration › Comptes du personnel**
@@ -32,6 +34,8 @@ nouvel organisateur** ne sont possibles. Créez les trois comptes dans **Adminis
 Il n'y a plus d'inscription en ligne pour les organisateurs et les partenaires. Sur le site public, les boutons
 « Organiser un événement » et « Devenir organisateur » mènent à **Nous contacter**, qui explique la démarche et
 les documents à apporter. Les acheteurs (clients) s'inscrivent toujours en ligne.
+
+![Page « Nous contacter » : démarche pour les organisateurs et partenaires](images/validation/contact-organisateur.png)
 
 En rendez-vous, l'administrateur :
 
@@ -60,6 +64,8 @@ l'administration), les commissions à virer et déjà virées, ce qui est dû au
 le **solde attendu** sur le compte d'encaissement, à rapprocher chaque semaine du relevé bancaire. Les paiements
 simulés (mode test) sont affichés à part et jamais comptés.
 
+![Onglet Finance vu par le Responsable commercial : demande à l'étape 2, trésorerie, virement des commissions](images/validation/finance-etape-2.png)
+
 > La plateforme ne déplace pas l'argent elle-même : FlexPay verse les paiements sur le compte d'encaissement, et
 > les transferts (reversements, commissions) sont faits par l'Admin financier depuis la banque ou le Mobile Money.
 > La plateforme garde la trace, contrôle les montants et bloque ce qui n'a pas été validé.
@@ -74,6 +80,10 @@ simulés (mode test) sont affichés à part et jamais comptés.
   (lien « Demander une modification » dans son onglet Reversements).
 - Seul l'**Admin financier** peut la modifier (montant, compte de destination), avec un **motif obligatoire**.
   L'avant/après est conservé et **le circuit repart de l'étape 1**.
+
+![Onglet Reversements de l'organisateur : étapes, lien « Demander une modification »](images/validation/organisateur-reversements.png)
+
+Captures réelles de la version 2.6.0 publiée, avec des données d'essai (noms et comptes fictifs).
 
 ## 5. Contrôles automatiques
 
