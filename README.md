@@ -31,6 +31,22 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.5.0 — chiffrement au repos, filtrage de l'argent, logos des partenaires
+
+- **Données chiffrées au repos** (clé `TNB_DATA_KEY`) : numéros Mobile Money, comptes de reversement, noms,
+  téléphones et e-mails des acheteurs et organisateurs, messages, journal d'audit sont chiffrés (AES-256-GCM)
+  dans le journal, la photographie `kolapass.json` et les tables MySQL. Une base existante est chiffrée
+  automatiquement au premier démarrage de la 2.5.0. Mauvaise clé : démarrage refusé, jamais une base vide.
+- **Sceaux d'intégrité** sur chaque commande (argent qui entre) et chaque reversement (argent qui sort) : un
+  montant, une quantité ou un compte de destination modifié directement dans la base bloque l'émission des
+  billets ou le paiement.
+- **Filtrage strict des entrées** à chaque achat (en ligne, guichet) et à chaque reversement : liste blanche
+  des champs, montants à 2 décimales plafonnés, refus des balises, formules de tableur et caractères de contrôle.
+- **Logos des partenaires** sur l'accueil (« Ils nous font confiance »), gérés à la main dans un dossier avec
+  Visual Studio Code : **[docs/PARTENAIRES-LOGOS.md](docs/PARTENAIRES-LOGOS.md)**.
+- Nouveaux tests : `filtres`, `chiffrement`, `partenaires`, `securite-avancee` (+ chiffrement MySQL en CI).
+- Formulaire d'événement : champs « Prix $ » et « Places » indiqués dans chaque catégorie.
+
 ## Nouveautés 2.4.8 et 2.4.9 — tableau de bord embelli
 
 - En-tête d'accueil (bonjour, date, en direct) avec filtres, et bandeau de chiffres : événements à venir, billets émis, organisateurs validés, visiteurs du jour.

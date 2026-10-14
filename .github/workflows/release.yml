@@ -44,6 +44,10 @@ jobs:
           node server/tests/archives.test.mjs
           node server/tests/verification.test.mjs
           node server/tests/visites.test.mjs
+          node server/tests/filtres.test.mjs
+          TNB_VERIFY_TRACKING=1 node server/tests/chiffrement.test.mjs
+          node server/tests/partenaires.test.mjs
+          node server/tests/securite-avancee.test.mjs
       - name: Paquet « serveur prêt à lancer »
         run: |
           NAME="TicketNdeBiso-serveur-${TAG}"

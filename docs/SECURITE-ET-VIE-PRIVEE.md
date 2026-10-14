@@ -1,4 +1,4 @@
-# Sécurité des données et vie privée — Ticket Nde Biso v2.4.4
+# Sécurité des données et vie privée — Ticket Nde Biso v2.5.0
 
 Ce document présente les audits de la plateforme (octobre 2026) : comment les données des utilisateurs sont protégées, ce qui a été corrigé dans les versions 2.2.0, 2.2.2, 2.3.1, 2.3.4 (volatilité des données et tests d'attaque) et 2.4.4 (audit final avant XAMPP), qui voit quoi, et ce qui reste à faire de votre côté avant la mise en service.
 
@@ -224,6 +224,49 @@ Points relevés et corrigés dans la 2.4.4 :
 Compteur de visiteurs (2.4.2) relu : corps limité à 1 Ko, valeurs tronquées, aucune donnée personnelle enregistrée, adresses tenues en mémoire un jour au plus, chiffres détaillés réservés à l'administrateur.
 
 Risque résiduel : XAMPP n'est pas un serveur durci pour Internet. Il convient au test et à un pilote ; pour un public large, préférez le NAS Synology ou un VPS (guides fournis).
+
+### Version 2.5.0 (14 octobre 2026) : chiffrement au repos, sceaux, filtrage, tests avancés
+
+**Chiffrement au repos.** Le serveur travaille en clair en mémoire, mais tout ce qu'il écrit est chiffré champ
+par champ (AES-256-GCM, clé dérivée de `TNB_DATA_KEY`, vecteur aléatoire à chaque écriture) :
+
+| Données | Champs chiffrés |
+|---|---|
+| Comptes | nom, identifiant, téléphone, e-mail, adresse IP d'acceptation du contrat, coordonnées de reversement (numéro, titulaire, banque) |
+| Commandes en ligne | nom et téléphone du client, numéro Mobile Money payeur, noms sur les billets |
+| Billets, scans | nom et téléphone du porteur |
+| Reversements, événements | compte de destination, téléphone de l'organisateur |
+| Plages de billets (revendeurs) | nom et téléphone du revendeur |
+| Audit, messages | auteur et détail des opérations ; nom, e-mail, téléphone et texte des messages |
+
+Fichiers concernés : journal `kolapass.journal`, photographie `kolapass.json`, tables MySQL/MariaDB. Les copies
+du jour, sauvegardes et archives étaient déjà chiffrées en entier. Au premier démarrage de la 2.5.0 avec la clé,
+les données existantes sont chiffrées automatiquement (message « Chiffrement au repos : … »). Avec une clé
+absente ou différente, le serveur **refuse de démarrer** au lieu de repartir d'une base vide.
+
+**Sceaux d'intégrité (HMAC-SHA256, clé distincte dérivée de `TNB_DATA_KEY`).** Chaque commande est scellée
+sur : client, événement, catégorie, quantité, prix, total, devise, moyen de paiement, date. Chaque reversement
+sur : événement, montant, canal, compte de destination, date. Une modification faite directement dans la base
+(phpMyAdmin, fichier) est détectée : les billets ne sont pas émis, le reversement ne peut pas être marqué payé
+(il peut toujours être rejeté). Un sceau retiré n'est jamais reposé en silence.
+
+**Filtrage des entrées** (`server/filters.mjs`) à l'achat en ligne, à la vente au guichet, à la demande et à la
+décision de reversement, et à l'enregistrement des coordonnées de transfert : champs inconnus ignorés (prix,
+statut, propriétaire imposés par le client sans effet), montants `125.50` au format strict (pas de `1e3`, de
+négatif, de 3 décimales, plafond 1 000 000 $), refus des balises `< >`, des formules de tableur (`= + @` en
+tête) et des caractères de contrôle, téléphones de 8 à 15 chiffres. Réponse 400 avec le champ en cause.
+
+**Tests de sécurité avancés** (défensifs, sur l'application elle-même) : en-têtes (CSP, anti-cadre, nosniff,
+pas de Referrer), cookie de session HttpOnly/SameSite/Secure, CSRF (requête d'un autre site, `text/plain`),
+JSON tronqué, imbriqué 5 000 fois ou de 3 Mo, injection d'objets dans la connexion, sortie du dossier des
+fichiers statiques (`..`, encodages `%2e`, `%5c`, `%00`, UTF-8 trop long), absence de trace d'erreur interne,
+méthode TRACE, énumération de comptes, escalade de rôle à l'inscription, routes d'administration refusées
+à un organisateur, aucune donnée personnelle ni secret dans les réponses publiques. Logos des partenaires :
+noms piégés, liens symboliques, fausses images, SVG avec script, fichiers trop lourds.
+
+**Ce qui reste à faire de votre côté.** Garder une copie de `TNB_DATA_KEY` hors du serveur (gestionnaire de
+mots de passe, coffre) : sans elle, ni la base ni les sauvegardes ne se relisent. Ne jamais la changer une fois
+le site en service. Limiter l'accès à phpMyAdmin / DSM / SSH aux seuls administrateurs.
 
 ## 4. Vie privée : nouveaux droits des utilisateurs
 

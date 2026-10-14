@@ -1,0 +1,19 @@
+# Ticket Nde Biso sur Railway — variables à saisir dans le service « app » (onglet Variables › Raw Editor).
+# Une seule instance (numReplicas = 1) : deux serveurs sur la même base se gêneraient (verrou MySQL).
+PORT=3000
+APP_ENV=production
+NODE_ENV=production
+DATA_DIR=/data
+BACKUP_DIR=/data/sauvegardes
+PARTNERS_DIR=/data/partenaires
+MYSQL_URL=${{MySQL.MYSQL_URL}}
+SETUP_CODE=
+TNB_DATA_KEY=
+REQUIRE_2FA=true
+COOKIE_SECURE=true
+TRUST_PROXY=true
+PUBLIC_URL=https://billets.exemple.cd
+PAYMENT_PROVIDER=off
+FLEXPAY_MERCHANT=
+FLEXPAY_TOKEN=
+VERIFICATION=on

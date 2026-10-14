@@ -8,6 +8,7 @@
 //   écritures sont REFUSÉES (503) tant que le stockage ne répond pas, au lieu d'accumuler en mémoire des
 //   opérations qu'une coupure ferait perdre. Les lectures continuent ; les portiques passent hors ligne.
 import { createTracker, deltaSize } from './tracking.mjs';
+import { decodeDb, decodeDelta, encodeDelta } from './fieldcrypto.mjs';
 
 /** Collections : clé et sens d'ajout (front = les plus récents en tête de liste). */
 export const COLLECTION_KEYS = {
@@ -105,8 +106,10 @@ export function createStoreCore(db, { persist, collections = COLLECTION_KEYS, ve
         const delta = tracker.take();
         // Sérialisé tout de suite : les modifications suivantes iront dans le lot suivant.
         const frozen = JSON.parse(JSON.stringify(delta));
+        // Données personnelles et coordonnées de paiement chiffrées avant d'être écrites (fieldcrypto.mjs).
+        const stored = encodeDelta(frozen);
         try {
-          await persist(frozen);
+          await persist(stored);
         } catch (e) {
           tracker.restore(delta);
           waiters = batch.concat(waiters);
@@ -123,7 +126,8 @@ export function createStoreCore(db, { persist, collections = COLLECTION_KEYS, ve
         lastError = null;
         stats.batches++; stats.rows += deltaSize(frozen);
         if (process.env.TNB_DEBUG) console.error("LOT", JSON.stringify({ m: Object.keys(frozen.meta), r: Object.keys(frozen.rebuild), a: Object.fromEntries(Object.entries(frozen.added).map(([k, v]) => [k, v.length])), c: Object.fromEntries(Object.entries(frozen.changed).map(([k, v]) => [k, v.length])), d: frozen.removed }));
-        if (shadow) check(frozen);
+        // Contrôle sur ce qui a VRAIMENT été écrit (relu et déchiffré).
+        if (shadow) check(stored === frozen ? frozen : decodeDelta(JSON.parse(JSON.stringify(stored))));
         for (const w of batch) w.resolve();
       }
       const rest = waiters; waiters = [];
@@ -198,6 +202,7 @@ export function createStoreCore(db, { persist, collections = COLLECTION_KEYS, ve
     },
     /** Remplacement complet (restauration d'une sauvegarde). */
     replace(next) {
+      decodeDb(next); // une photographie brute (champs chiffrés) est acceptée
       return this.write(d => { Object.keys(d).forEach(k => delete d[k]); Object.assign(d, empty(), next); });
     },
     /** Attend que tout ce qui est en mémoire soit enregistré. */

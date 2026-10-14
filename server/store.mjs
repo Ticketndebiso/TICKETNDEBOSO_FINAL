@@ -19,6 +19,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { encryptBuffer, hasDataKey } from './auth.mjs';
 import { applyDelta, createStoreCore, StoreUnavailableError } from './store-core.mjs';
+import { decodeDb, encodeDb } from './fieldcrypto.mjs';
 
 export { StoreUnavailableError };
 
@@ -130,7 +131,12 @@ export function loadFileDb(dataDir, { collections } = {}) {
       start = nl + 1;
     }
   }
-  return { db, replayed, truncatedTail, lastSeq };
+  // Champs chiffrés au repos : déchiffrés en mémoire. Ceux trouvés en clair seront chiffrés (migration).
+  let plainFields = 0;
+  try { plainFields = decodeDb(db); } catch (e) {
+    throw new DataFileError(`Données chiffrées illisibles (${e.message}) : TNB_DATA_KEY absente ou différente de celle utilisée jusqu'ici. Remettez la bonne clé ; ne repartez pas d'une base vide.`);
+  }
+  return { db, replayed, truncatedTail, lastSeq, plainFields };
 }
 
 /**
@@ -167,7 +173,7 @@ export function createFileStore(dataDir, opts = {}) {
 
   /** Photographie complète + journal vidé (+ copie du jour). Synchrone : rien ne peut s'intercaler. */
   function compact() {
-    writeFileDurable(file, JSON.stringify({ ...db, journalSeq: seq }));
+    writeFileDurable(file, JSON.stringify({ ...encodeDb(db), journalSeq: seq }));
     if (journalFd !== null) { fs.ftruncateSync(journalFd, 0); fs.fsyncSync(journalFd); }
     journalBytes = 0;
     dailyCopy();
@@ -186,11 +192,13 @@ export function createFileStore(dataDir, opts = {}) {
   }
 
   // Démarrage : le journal rejoué est replié dans la photographie (état propre).
-  if (!loaded.db || loaded.replayed || loaded.truncatedTail) compact();
+  const migrate = hasDataKey() && loaded.plainFields > 0;
+  if (!loaded.db || loaded.replayed || loaded.truncatedTail || migrate) compact();
   else dailyCopy();
   try { fs.chmodSync(file, 0o600); fs.chmodSync(backupDir, 0o700); } catch { /* Windows : sans effet */ }
   openJournal();
   if (loaded.truncatedTail) { fs.ftruncateSync(journalFd, 0); journalBytes = 0; }
+  if (migrate) console.log(`Chiffrement au repos : ${loaded.plainFields} donnée(s) personnelle(s) ou de paiement chiffrée(s) dans ${file}.`);
 
   const core = createStoreCore(db, {
     collections: COLLECTIONS,

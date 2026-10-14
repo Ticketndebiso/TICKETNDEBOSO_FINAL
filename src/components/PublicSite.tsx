@@ -103,6 +103,51 @@ export const VisitorCounter: React.FC = () => {
 };
 
 // ---------------------------------------------------------------------------
+// Partenaires de confiance : logos lus dans le dossier « partenaires » du serveur (modifié à la main,
+// voir docs/PARTENAIRES-LOGOS.md). Section masquée tant qu'aucun logo n'est publié.
+// ---------------------------------------------------------------------------
+type Partner = { name: string; url?: string; logo: string };
+export const PartnersStrip: React.FC = () => {
+  const [data, setData] = useState<{ title: string; partners: Partner[] } | null>(null);
+  useEffect(() => {
+    let on = true;
+    api<{ title: string; partners: Partner[] }>('GET', '/api/public/partners').then(r => { if (on) setData(r); }).catch(() => {});
+    return () => { on = false; };
+  }, []);
+  if (!data?.partners.length) return null;
+  return (
+    <section aria-labelledby="partenaires" className={`${card} space-y-4 p-5 sm:p-6`}>
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <h2 id="partenaires" className="flex items-center gap-2 text-xl font-black text-slate-950">
+          <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><Handshake className="h-5 w-5" /></span>
+          {data.title || 'Ils nous font confiance'}
+        </h2>
+        <p className="text-xs text-slate-500">{data.partners.length} partenaire{data.partners.length > 1 ? 's' : ''}</p>
+      </div>
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {data.partners.map(pt => {
+          const inner = (
+            <>
+              <span className="flex h-16 w-full items-center justify-center sm:h-20">
+                <img src={pt.logo} alt={pt.name} loading="lazy" className="max-h-full max-w-full object-contain grayscale transition duration-200 group-hover:grayscale-0" />
+              </span>
+              <span className="mt-2 block truncate text-center text-[11px] font-bold text-slate-600">{pt.name}</span>
+            </>
+          );
+          return (
+            <li key={pt.logo}>
+              {pt.url
+                ? <a href={pt.url} target="_blank" rel="noopener noreferrer nofollow" title={pt.name} className="group block rounded-2xl border-2 border-slate-100 bg-white p-3 transition hover:border-sky-300 hover:shadow-sm">{inner}</a>
+                : <div className="group rounded-2xl border-2 border-slate-100 bg-white p-3" title={pt.name}>{inner}</div>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+};
+
+// ---------------------------------------------------------------------------
 // Accueil
 // ---------------------------------------------------------------------------
 export const HomeSection: React.FC<{
@@ -193,6 +238,8 @@ export const HomeSection: React.FC<{
           {next.map(ev => <EventCard key={ev.id} ev={ev} onOpen={() => onOpenEvent(ev)} />)}
         </div>
       </section>
+
+      <PartnersStrip />
     </div>
   );
 };

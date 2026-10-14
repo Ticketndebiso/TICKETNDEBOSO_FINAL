@@ -62,6 +62,11 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
   });
   const [visits, setVisits] = useState<{ stats: { today: number; week: number; month: number }; last30: Array<{ day: string; visitors: number }> } | null>(null);
   useEffect(() => { api<{ stats: { today: number; week: number; month: number }; last30: Array<{ day: string; visitors: number }> }>('GET', '/api/visits').then(setVisits).catch(() => setVisits(null)); }, []);
+  // Logos des partenaires : dossier modifié à la main sur le serveur (docs/PARTENAIRES-LOGOS.md).
+  type PartnersCheck = { dir: string | null; title: string; partners: Array<{ name: string; url?: string; logo: string }>; problems: string[] };
+  const [partners, setPartners] = useState<PartnersCheck | null>(null);
+  const loadPartners = () => api<PartnersCheck>('GET', '/api/partners/check').then(setPartners).catch(() => setPartners(null));
+  useEffect(() => { loadPartners(); }, []);
   const saveBrand = (e: React.FormEvent) => {
     e.preventDefault();
     run(() => op('PUT', '/api/settings', brand), 'Personnalisation enregistrée : visible tout de suite sur le site.');
@@ -280,6 +285,23 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
           </div>
           <div className="sm:col-span-2"><button disabled={busy} className={`${btn} border-slate-800 bg-slate-800 text-white`}>Enregistrer la personnalisation</button></div>
         </form>
+        {partners && (
+          <div className="space-y-2 rounded-xl border-2 border-emerald-100 bg-emerald-50/40 p-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-bold text-slate-800">Logos des partenaires (accueil) : {partners.partners.length ? `${partners.partners.length} affiché(s)` : 'section masquée (aucun logo)'}</p>
+              <button type="button" onClick={loadPartners} className={`${btn} border-slate-300 bg-white text-slate-800`}>Revérifier le dossier</button>
+            </div>
+            <p className="text-slate-600">Ajout et retrait à la main, sans redémarrage : dossier <code className="rounded bg-white px-1 font-mono text-[11px]">{partners.dir || 'non configuré'}</code>, fichier <code className="rounded bg-white px-1 font-mono text-[11px]">partenaires.json</code> (guide : docs/PARTENAIRES-LOGOS.md).</p>
+            {partners.partners.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {partners.partners.map(pt => <img key={pt.logo} src={pt.logo} alt={pt.name} title={pt.name} className="h-10 w-20 rounded-lg border border-slate-200 bg-white object-contain p-1" />)}
+              </div>
+            )}
+            {partners.problems.length > 0 && (
+              <ul className="list-disc space-y-0.5 pl-4 text-amber-800">{partners.problems.map(pb => <li key={pb}>{pb}</li>)}</ul>
+            )}
+          </div>
+        )}
       </section>
 
       {/* PARAMÈTRES */}

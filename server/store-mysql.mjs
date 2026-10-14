@@ -14,6 +14,8 @@
 import fs from 'node:fs';
 import { EMPTY_DB } from './store.mjs';
 import { createStoreCore } from './store-core.mjs';
+import { decodeDb } from './fieldcrypto.mjs';
+import { hasDataKey } from './auth.mjs';
 
 /** Collections : sens d'insertion (front = les plus récents en tête du tableau) et colonnes indexées. */
 export const COLLECTIONS = {
@@ -164,7 +166,17 @@ export async function createMysqlStoreFromPool(pool, { seed = null, log = consol
     }
   }
 
+  // Champs chiffrés au repos (fieldcrypto.mjs) : déchiffrés en mémoire ; ceux encore en clair seront chiffrés.
+  let plainFields = 0;
+  try { plainFields = decodeDb(db); } catch (e) {
+    throw new Error(`Données chiffrées illisibles dans MySQL (${e.message}) : TNB_DATA_KEY absente ou différente de celle utilisée jusqu'ici. Remettez la bonne clé.`);
+  }
   const core = createStoreCore(db, { persist, collections: COLLECTIONS, label: 'MySQL', log, empty: EMPTY_DB, verify: verifyTracking });
+  if (!empty && plainFields > 0 && hasDataKey()) {
+    core.markAll();
+    await core.drain();
+    log.log?.(`Chiffrement au repos : ${plainFields} donnée(s) personnelle(s) ou de paiement chiffrée(s) dans MySQL.`);
+  }
   if (empty) {
     // Première mise en service (ou import des données de la phase de test) : tout est écrit.
     core.markAll();

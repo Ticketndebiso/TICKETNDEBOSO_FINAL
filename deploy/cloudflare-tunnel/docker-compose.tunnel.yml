@@ -1,0 +1,110 @@
+# Ticket Nde Biso — serveur au bureau (ou à la maison) publié par Cloudflare Tunnel.
+# Aucun port ouvert sur la box, pas d'adresse IP fixe, HTTPS fourni par Cloudflare.
+#
+#   cd deploy/cloudflare-tunnel
+#   cp tunnel.env.exemple tunnel.env        # puis remplissez-le (jeton du tunnel, mots de passe, TNB_DATA_KEY)
+#   chmod 600 tunnel.env
+#   docker compose --env-file tunnel.env -f docker-compose.tunnel.yml up -d --build
+#
+# Guide : docs Ticket Nde Biso, « 3 procédures de déploiement », option 3.
+name: ticketndebiso
+services:
+  app:
+    build: ../..
+    image: ticketndebiso:latest
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      SETUP_CODE: ${SETUP_CODE:?SETUP_CODE manquant}
+      TNB_DATA_KEY: ${TNB_DATA_KEY:?TNB_DATA_KEY manquant (openssl rand -hex 32)}
+      REQUIRE_2FA: ${REQUIRE_2FA:-true}
+      MYSQL_URL: mysql://${MYSQL_USER:-tnb}:${MYSQL_PASSWORD:?MYSQL_PASSWORD manquant}@mysql:3306/${MYSQL_DATABASE:-ticketndebiso}
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "true"          # adresse réelle du visiteur transmise par Cloudflare
+      PUBLIC_URL: https://${DOMAINE:?DOMAINE manquant}
+      BACKUP_DIR: /data/sauvegardes
+      BACKUP_MIRROR_DIR: ${BACKUP_MIRROR_DIR:-}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-flexpay}
+      FLEXPAY_ENV: ${FLEXPAY_ENV:-live}
+      FLEXPAY_MERCHANT: ${FLEXPAY_MERCHANT:-}
+      FLEXPAY_TOKEN: ${FLEXPAY_TOKEN:-}
+      VERIFICATION: ${VERIFICATION:-on}
+      SMS_PROVIDER: ${SMS_PROVIDER:-}
+      AT_USERNAME: ${AT_USERNAME:-}
+      AT_API_KEY: ${AT_API_KEY:-}
+      AT_SENDER_ID: ${AT_SENDER_ID:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-starttls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+    volumes:
+      - ./data:/data               # sauvegardes, copie du jour, dossier « partenaires » (logos de l'accueil)
+    expose:
+      - "3000"
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-ticketndebiso}
+      MYSQL_USER: ${MYSQL_USER:-tnb}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD manquant}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD manquant}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--skip-name-resolve"]
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    security_opt:
+      - no-new-privileges:true
+
+  # Sauvegarde MySQL chaque nuit (30 jours) dans ./sauvegardes — copiez-la aussi hors du bureau.
+  backup:
+    image: mysql:8.4
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      MYSQL_PWD: ${MYSQL_ROOT_PASSWORD}
+      DB: ${MYSQL_DATABASE:-ticketndebiso}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          f=/sauvegardes/ticketndebiso-$$(date +%Y%m%d-%H%M).sql.gz
+          mysqldump -h mysql -uroot --single-transaction --routines "$$DB" | gzip > "$$f" && echo "Sauvegarde : $$f"
+          find /sauvegardes -name 'ticketndebiso-*.sql.gz' -mtime +30 -delete
+          sleep 86400
+        done
+    volumes:
+      - ./sauvegardes:/sauvegardes
+
+  # Connecteur Cloudflare : connexion SORTANTE vers Cloudflare, qui renvoie les visiteurs de
+  # https://DOMAINE vers http://app:3000 (règle « Public Hostname » réglée dans le tableau de bord Cloudflare).
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    depends_on:
+      - app
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?TUNNEL_TOKEN manquant (Cloudflare Zero Trust › Networks › Tunnels)}
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  mysql_data:

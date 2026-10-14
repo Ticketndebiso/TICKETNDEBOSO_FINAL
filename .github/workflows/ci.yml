@@ -56,6 +56,14 @@ jobs:
         run: node server/tests/verification.test.mjs
       - name: Compteur de visiteurs 2.4.2 (jour, semaine, mois, robots, plafond, sans donnée personnelle)
         run: node server/tests/visites.test.mjs
+      - name: Filtrage des entrées 2.5.0 (achats, guichet, reversements, coordonnées de transfert)
+        run: node server/tests/filtres.test.mjs
+      - name: Chiffrement au repos et sceaux d'intégrité 2.5.0 (journal, photographie, migration, falsification)
+        run: TNB_VERIFY_TRACKING=1 node server/tests/chiffrement.test.mjs
+      - name: Logos des partenaires 2.5.0 (dossier manuel, fichiers piégés, SVG, sortie du dossier)
+        run: node server/tests/partenaires.test.mjs
+      - name: Sécurité avancée 2.5.0 (en-têtes, cookies, CSRF, corps piégés, chemins, fuites, escalade)
+        run: node server/tests/securite-avancee.test.mjs
       - name: Contrat de l'application Android (base vierge)
         run: |
           TNB_VERIFY_TRACKING=1 NODE_ENV=production SETUP_CODE=code-and PORT=3101 DATA_DIR=/tmp/kp-and node server/index.mjs &

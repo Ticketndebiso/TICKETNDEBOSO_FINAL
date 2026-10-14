@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { randomPassCode, signPass, verifyPassSignature } from './auth.mjs';
 import { findBy, unwrap } from './tracking.mjs';
 import { amountIn, normalizePhone } from './payments.mjs';
+import { filterOrder, filterPayoutDecision, filterPayoutInfo, filterPayoutRequest, filterSale } from './filters.mjs';
+import { checkSeal, sealRecord } from './fieldcrypto.mjs';
 
 export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -491,8 +493,9 @@ function checkDailyIssue(db, u, qty) {
   if (n + qty > MAX_ISSUED_PER_DAY) throw new HttpError(429, `Au plus ${MAX_ISSUED_PER_DAY.toLocaleString('fr-FR')} billets émis (guichet et plages) par 24 h : ${Math.max(0, MAX_ISSUED_PER_DAY - n).toLocaleString('fr-FR')} encore possibles. Pour plus, contactez l'administrateur.`);
 }
 
-export function sellPasses(db, u, body) {
+export function sellPasses(db, u, input) {
   requireRole(u, 'admin', 'organizer');
+  const body = filterSale(input, RAILS);
   const ev = findEvent(db, body.eventId);
   notArchived(ev);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez vendre que les billets de vos événements.');
@@ -784,8 +787,9 @@ export function expireOrders(db, now = Date.now()) {
   return n;
 }
 
-export function createOrder(db, u, body, { provider }) {
+export function createOrder(db, u, input, { provider }) {
   requireRole(u, CLIENT);
+  const body = filterOrder(input);
   db.orders ||= [];
   expireOrders(db);
   const ev = findEvent(db, str(body.eventId, 80));
@@ -843,6 +847,7 @@ export function createOrder(db, u, body, { provider }) {
     createdAt: new Date(now).toISOString(),
     expiresAt: new Date(now + ORDER_TTL_MS[method]).toISOString(),
   };
+  sealRecord('orders', order); // sceau d'intégrité : montant, quantité, événement, client
   db.orders.unshift(order);
   if (db.orders.length > 200000) db.orders = db.orders.filter((o, i) => i < 150000 || o.status === 'paid' || o.status === 'pending' || o.status === 'refund_required');
   audit(db, u, 'Commande en ligne', `${order.reference} — ${qty} × ${tier.name} — ${ev.code} — ${totalUSD} $`);
@@ -853,6 +858,11 @@ export function createOrder(db, u, body, { provider }) {
 /** Paiement confirmé : émission des billets (idempotent). */
 export function issueOrder(db, order, note) {
   if (order.status === 'paid') return order;
+  // Commande modifiée directement dans la base (montant, quantité, catégorie…) : aucun billet émis.
+  if (!checkSeal('orders', order)) {
+    console.error(`INTÉGRITÉ : la commande ${order.reference || order.id} a été modifiée hors de l'application — billets NON émis.`);
+    throw new HttpError(409, `Commande ${order.reference || order.id} : contrôle d'intégrité échoué (modifiée hors de l'application). Aucun billet émis ; vérifiez le paiement auprès de l'opérateur.`);
+  }
   const ev = db.events.find(e => e.id === order.eventId);
   const tier = ev?.tiers.find(t => t.name === order.tierName);
   const stillReserved = order.status === 'pending' && Date.parse(order.expiresAt) > Date.now();
@@ -919,8 +929,9 @@ export function payoutBalance(db, eventId) {
   return payoutBalances(db, [eventId])[eventId];
 }
 
-export function requestPayout(db, u, body) {
+export function requestPayout(db, u, input) {
   requireRole(u, 'admin', 'organizer');
+  const body = filterPayoutRequest(input, RAILS);
   const ev = findEvent(db, body.eventId);
   notArchived(ev);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Reversement réservé à l\'organisateur de l\'événement.');
@@ -953,16 +964,23 @@ export function requestPayout(db, u, body) {
     amountUSD: amount, availableAtRequestUSD: available, paymentRail: rail, destinationAccount: dest,
     status: 'pending', requestedAt: nowIso(), requestedBy: u.name,
   };
+  sealRecord('payouts', p); // sceau d'intégrité : montant, canal et compte de destination
   db.payouts.unshift(p);
   audit(db, u, 'Demande de reversement', `${amount} $ — ${ev.code} — ${dest}`);
   return p;
 }
 
-export function decidePayout(db, u, id, body) {
+export function decidePayout(db, u, id, input) {
   requireRole(u, 'admin');
+  const body = filterPayoutDecision(input);
   const p = db.payouts.find(x => x.id === id);
   if (!p) throw new HttpError(404, 'Reversement introuvable.');
   if (p.status !== 'pending') throw new HttpError(409, 'Reversement déjà traité.');
+  // Montant ou compte de destination modifié directement dans la base : paiement bloqué.
+  if (body.status === 'completed' && !checkSeal('payouts', p)) {
+    console.error(`INTÉGRITÉ : le reversement ${p.id} a été modifié hors de l'application — paiement bloqué.`);
+    throw new HttpError(409, 'Contrôle d\'intégrité échoué : ce reversement a été modifié hors de l\'application (montant ou compte de destination). Ne payez pas ; rejetez-le et vérifiez la base.');
+  }
   if (body.status === 'completed') {
     const ref = str(body.reference, 80);
     if (!ref) throw new HttpError(400, 'Référence du transfert obligatoire.');
@@ -1242,8 +1260,9 @@ export function acceptDocuments(db, u, body, ip = '') {
 }
 
 /** Coordonnées de transfert de l'organisateur. Toute modification doit être revérifiée par l'administrateur. */
-export function setPayoutInfo(db, u, body) {
+export function setPayoutInfo(db, u, input) {
   requireRole(u, 'organizer');
+  const body = filterPayoutInfo(input, PAYOUT_OPERATORS);
   const accountName = str(body.accountName, 120);
   if (accountName.length < 3) throw new HttpError(400, 'Nom du titulaire du compte obligatoire.');
   let info;
