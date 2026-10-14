@@ -144,12 +144,12 @@ try {
   s = await start(3305, { MYSQL_URL: URL1, DATA_DIR: dKey, TNB_DATA_KEY: KEY });
   ok(/Chiffrement au repos : \d+ donnée/.test(s.log()), 'MySQL : données personnelles existantes chiffrées au démarrage avec la clé', s.log().slice(-600));
   await stop(s);
-  const mysql = (await import('mysql2/promise')).default;
-  const conn = await mysql.createConnection(URL1);
-  const [rows] = await conn.query("SELECT `data` FROM `tnb_users`");
-  await conn.end();
-  const rawUsers = rows.map(r => (typeof r.data === 'string' ? r.data : JSON.stringify(r.data))).join('\n');
-  ok(rows.length > 0 && !rawUsers.includes('"chef"') && rawUsers.includes('enc1:'), 'MySQL : identifiants et téléphones illisibles dans la table des comptes');
+  const mysqlKey = (await import('mysql2/promise')).default;
+  const connKey = await mysqlKey.createConnection(URL1);
+  const [usersRows] = await connKey.query("SELECT `data` FROM `tnb_users`");
+  await connKey.end();
+  const rawUsers = usersRows.map(r => (typeof r.data === 'string' ? r.data : JSON.stringify(r.data))).join('\n');
+  ok(usersRows.length > 0 && !rawUsers.includes('"chef"') && rawUsers.includes('enc1:'), 'MySQL : identifiants et téléphones illisibles dans la table des comptes');
   s = await start(3305, { MYSQL_URL: URL1, DATA_DIR: dKey, TNB_DATA_KEY: KEY });
   const lk = await fetch('http://127.0.0.1:3305/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'kolapass' }, body: JSON.stringify({ login: 'chef', password: temp }) });
   ok(lk.status === 200, 'MySQL chiffrée : redémarrage et connexion normaux (déchiffrement en mémoire)');
