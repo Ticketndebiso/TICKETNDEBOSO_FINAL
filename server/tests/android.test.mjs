@@ -2,6 +2,7 @@
 // la séquence d'appels de l'appli (connexion, mot de passe provisoire, état, scan du QR brut,
 // file hors ligne, déconnexion) sur un serveur démarré avec une base vierge.
 // Usage : BASE_URL=http://localhost:3000 SETUP_CODE=... node server/tests/android.test.mjs
+import { TEAM } from './equipe.mjs';
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
 const SETUP = process.env.SETUP_CODE || 'code-test';
 let passed = 0;
@@ -35,7 +36,7 @@ function androidClient() {
 
 // --- Préparation par l'administrateur (comme dans le site web) ---
 const admin = androidClient();
-let r = await admin.call('POST', '/api/setup', { setupCode: SETUP, name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026', organizationName: 'Port de Matadi' });
+let r = await admin.call('POST', '/api/setup', { setupCode: SETUP, name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026', organizationName: 'Port de Matadi' , team: TEAM });
 ok(r.code === 201, 'administrateur créé');
 await admin.call('PUT', '/api/settings', { gates: ['Quai 1', 'Quai 2'] });
 r = await admin.call('POST', '/api/users', { name: 'Agent Quai 1', login: 'agentq1', role: 'agent' });

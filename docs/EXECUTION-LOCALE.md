@@ -80,6 +80,7 @@ Sans clé, le serveur affiche un avertissement : c'est normal en test, **interdi
 | <http://localhost:3000/pro> | **personnel** : administrateur, organisateurs, agents |
 
 1. Ouvrez <http://localhost:3000/pro>, saisissez le code d'installation, puis créez le compte **administrateur** (identifiant, mot de passe d'au moins 10 caractères avec lettres et chiffres).
+   Depuis la 2.6.0, le même écran crée aussi l'**équipe de validation des reversements** (Chef d'entreprise, Responsable commercial, Admin financier) : voir [VALIDATION-REVERSEMENTS.md](VALIDATION-REVERSEMENTS.md).
 2. Recommandé : menu du compte → **Activer la double authentification** (Google Authenticator ou Microsoft Authenticator).
 3. **Administration → Personnalisation du site** : nom, textes de l'accueil, téléphone d'assistance.
 4. **Administration → Contrôle des organisateurs et du site public → Tarifs et contact** : e-mail, WhatsApp, adresse, horaires ; vérifiez les formules (Concerts 15 %, Concerts Pro 22 %, Billetterie en ligne 10 %).

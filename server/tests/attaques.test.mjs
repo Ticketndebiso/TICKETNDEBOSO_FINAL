@@ -7,6 +7,7 @@ import { createApp } from '../app.mjs';
 import { createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
 import { DEFAULT_DOCUMENTS_VERSION } from '../kolapass.mjs';
+import { TEAM, createOrganizer } from './equipe.mjs';
 let passed = 0;
 const check = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
 let ipN = 20;
@@ -22,14 +23,14 @@ const store = createMemoryStore();
 const srv = await new Promise(r => { const s = http.createServer(createApp({ store, setupCode: 'code', trustProxy: true, payment: createPaymentProvider({}) })); s.listen(0, '127.0.0.1', () => r(s)); });
 const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B);
-await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' });
+await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
 async function organizer(n, approve = true) {
-  const c = client(B);
-  let r = await c('POST', '/api/public/register', { accountType: 'organizer', name: `Orga ${n}`, organizationName: `Structure ${n}`, phone: `08120000${10 + n}`, email: `orga${n}@ex.cd`, password: `Structure-${n}-2026x`, acceptPrivacy: true, eventType: 'online' });
-  const id = r.json.user.id;
+  // 2.6.0 : compte ouvert par l'administrateur (documents vérifiés) ; C reste « en attente ».
+  const { c, id } = await createOrganizer(admin, () => client(B), { name: `Orga ${n}`, organizationName: `Structure ${n}`, phone: `08120000${10 + n}`, email: `orga${n}@ex.cd` });
   await c('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: true });
   await c('PUT', '/api/organizer/payout', { method: 'mobile', operator: 'M-Pesa', accountNumber: `08120000${10 + n}`, accountName: `Orga ${n}` });
-  if (approve) { await admin('PATCH', `/api/organizers/${id}`, { status: 'approved', plan: 'online' }); await admin('POST', `/api/organizers/${id}/verify-payout`, {}); }
+  if (approve) await admin('POST', `/api/organizers/${id}/verify-payout`, {});
+  else await admin('PATCH', `/api/organizers/${id}`, { status: 'pending' });
   return { c, id };
 }
 const A = await organizer(1), Bo = await organizer(2), C = await organizer(3, false);

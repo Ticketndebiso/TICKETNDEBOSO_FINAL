@@ -160,5 +160,8 @@ export function createNotifier(env = process.env, { strict = false, log = consol
     });
   };
   const describe = mode === 'off' ? 'désactivée' : mode === 'console' ? 'MODE TEST (codes affichés dans ce journal)' : `SMS ${env.SMS_PROVIDER}, e-mail ${env.SMTP_HOST}`;
-  return { mode, problems, sms, mail, describe };
+  // E-mails de service (demandes de reversement au service financier) : possibles dès que SMTP est configuré,
+  // même si la vérification des comptes est désactivée.
+  const mailReady = mode === 'console' || mailConfigured;
+  return { mode, problems, sms, mail, describe, mailReady };
 }

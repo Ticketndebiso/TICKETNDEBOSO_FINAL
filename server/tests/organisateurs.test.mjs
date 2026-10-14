@@ -6,6 +6,7 @@ import { createApp } from '../app.mjs';
 import { createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
 import { applyRetention, DEFAULT_DOCUMENTS_VERSION } from '../kolapass.mjs';
+import { TEAM, createOrganizer } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -32,7 +33,7 @@ const store = createMemoryStore();
 const srv = await listen(createApp({ store, setupCode: 'code', secureCookies: true, trustProxy: true, payment: createPaymentProvider({}) }));
 const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B);
-let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' });
+let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
 ok(r.status === 201, 'administrateur créé');
 const visitor = client(B);
 
@@ -48,21 +49,23 @@ r = await visitor('GET', '/api/organizer/documents');
 ok(r.status === 401, 'documents : refusés à un visiteur non connecté');
 ok(!JSON.stringify((await visitor('GET', '/api/public/events')).json).includes('Contrat de prestation'), 'documents : absents du catalogue public');
 
-// ----- Inscription organisateur -----
-const orga = client(B);
-r = await orga('POST', '/api/public/register', { accountType: 'organizer', name: 'Patrick Mbala', organizationName: 'Kin Events', phone: '0812000001', password: 'Kin-Events-2026', acceptPrivacy: true });
-ok(r.status === 400 && /e-mail/i.test(r.json.error), 'organisateur : e-mail obligatoire (identifiant)');
-r = await orga('POST', '/api/public/register', { accountType: 'organizer', name: 'Patrick Mbala', phone: '0812000001', email: 'patrick@kinevents.cd', password: 'Kin-Events-2026', acceptPrivacy: true });
-ok(r.status === 400 && /structure/.test(r.json.error), 'organisateur : nom de la structure obligatoire');
-r = await orga('POST', '/api/public/register', { accountType: 'organizer', name: 'Patrick Mbala', organizationName: 'Kin Events', phone: '0812000001', email: 'patrick@kinevents.cd', password: 'Kin-Events-2026', acceptPrivacy: true });
-ok(r.status === 400 && /type d'événements/.test(r.json.error), 'organisateur : type d\'événements obligatoire (Concerts, Concerts Pro ou Billetterie en ligne)');
-r = await orga('POST', '/api/public/register', { accountType: 'organizer', name: 'Patrick Mbala', organizationName: 'Kin Events', phone: '0812000001', email: 'Patrick@KinEvents.cd', password: 'Kin-Events-2026', acceptPrivacy: true, eventType: 'concert-pro' });
-const me = r.json?.user;
-ok(r.status === 201 && me.role === 'organizer' && me.login === 'patrick@kinevents.cd' && me.organizerStatus === 'pending' && me.mustOnboard === true && me.requestedPlan === 'concert-pro' && !me.plan, 'organisateur inscrit : compte en attente, écran d\'accueil obligatoire', r.json);
+// ----- Organisateur : plus d'inscription en ligne (2.6.0) ; compte ouvert par l'administrateur -----
+r = await client(B)('POST', '/api/public/register', { accountType: 'organizer', name: 'Patrick Mbala', organizationName: 'Kin Events', phone: '0812000001', email: 'patrick@kinevents.cd', password: 'Kin-Events-2026', acceptPrivacy: true, eventType: 'concert-pro' });
+ok(r.status === 403 && /Contactez-nous/.test(r.json.error), 'inscription en ligne d\'un organisateur fermée : renvoi vers « Nous contacter »', r.json);
+r = await admin('POST', '/api/users', { role: 'organizer', name: 'Patrick Mbala', login: 'patrick@kinevents.cd', email: 'patrick@kinevents.cd', organizationName: 'Kin Events', onboarding: true });
+ok(r.status === 400 && /documents/.test(r.json.error), 'admin : ouverture du compte refusée tant que les documents ne sont pas vérifiés');
+r = await admin('POST', '/api/users', { role: 'organizer', name: 'Patrick Mbala', login: 'patrick@kinevents.cd', email: 'patrick@kinevents.cd', phone: '0812000001', organizationName: 'Kin Events', onboarding: true, documents: ['Pièce d\'identité', 'RCCM', 'Contrat de location de la salle'] });
+ok(r.status === 201 && r.json.temporaryPassword, 'admin : compte organisateur ouvert après vérification des documents');
+const tempPw = r.json.temporaryPassword;
+await admin('PATCH', `/api/organizers/${r.json.user.id}`, { status: 'pending' }); // validé plus loin, avec sa formule
 r = await client(B)('POST', '/api/public/register', { accountType: 'organizer', name: 'Autre', organizationName: 'XY Events', phone: '0812000002', email: 'patrick@kinevents.cd', password: 'Kin-Events-2026', acceptPrivacy: true, eventType: 'online' });
-ok(r.status === 409, 'organisateur : e-mail déjà utilisé refusé', r);
-r = await client(B)('POST', '/api/auth/login', { login: 'PATRICK@kinevents.cd', password: 'Kin-Events-2026' });
-ok(r.status === 200 && r.json.user.mustOnboard, 'connexion de l\'organisateur avec son e-mail');
+ok(r.status === 403, 'aucune autre voie d\'inscription organisateur');
+const orga = client(B);
+r = await orga('POST', '/api/auth/login', { login: 'PATRICK@kinevents.cd', password: tempPw });
+ok(r.status === 200 && r.json.user.mustChangePassword, 'connexion de l\'organisateur avec son e-mail et le mot de passe provisoire remis par l\'administrateur');
+r = await orga('POST', '/api/auth/password', { currentPassword: tempPw, newPassword: 'Kin-Events-2026' });
+const me = r.json?.user;
+ok(r.status === 200 && me.role === 'organizer' && me.login === 'patrick@kinevents.cd' && me.organizerStatus === 'pending' && me.mustOnboard === true && !me.plan, 'organisateur : compte en attente, écran d\'accueil obligatoire (contrat, coordonnées)', r.json);
 
 // ----- Écran d'accueil obligatoire -----
 r = await orga('POST', '/api/events', { title: 'X', venue: 'Y', eventDate: '2027-01-01', standardPriceUSD: 10, standardCap: 10 });
@@ -131,9 +134,9 @@ ok(pub.imageUrl === `/api/public/media/${imgId}`, 'billetterie : l\'événement 
 r = await visitor('GET', pub.imageUrl);
 ok(r.status === 200 && r.type === 'image/jpeg' && r.bytes.equals(Buffer.from(JPEG, 'base64')), 'photo servie telle quelle (image/jpeg)');
 ok(!JSON.stringify((await admin('GET', '/api/state')).json).includes(JPEG.slice(0, 40)), 'la photo n\'alourdit pas l\'état envoyé aux postes');
-const other = client(B);
-r = await other('POST', '/api/public/register', { accountType: 'organizer', name: 'Autre Orga', organizationName: 'Autre', phone: '0812000003', email: 'autre@orga.cd', password: 'Second-Promo-2026', acceptPrivacy: true, eventType: 'online' });
-ok(r.status === 201, 'second organisateur inscrit', r);
+const { c: other, id: otherId } = await createOrganizer(admin, () => client(B), { name: 'Autre Orga', organizationName: 'Autre', phone: '0812000003', email: 'autre@orga.cd' });
+await admin('PATCH', `/api/organizers/${otherId}`, { status: 'pending' });
+ok(true, 'second organisateur ouvert par l\'administrateur');
 await other('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: true });
 await other('PUT', '/api/organizer/payout', { method: 'bank', bankName: 'Rawbank', accountNumber: '0001234567890', accountName: 'Autre SARL' });
 r = await other('PUT', `/api/events/${ev.id}/image`, { dataUrl: `data:image/jpeg;base64,${JPEG}` });
@@ -241,7 +244,7 @@ r = await client(B)('POST', '/api/public/register', { name: 'Client Simple', pho
 ok(r.status === 201 && r.json.user.role === 'client' && r.json.user.login === '243817777777', 'inscription client inchangée (téléphone = identifiant)');
 
 // ----- Organisateur créé par l'administrateur : fonctionnement habituel -----
-r = await admin('POST', '/api/users', { name: 'Orga Maison', login: 'orga.maison', role: 'organizer' });
+r = await admin('POST', '/api/users', { name: 'Orga Maison', login: 'orga.maison', role: 'organizer' , documents: ['RCCM'] });
 const maison = client(B);
 await maison('POST', '/api/auth/login', { login: 'orga.maison', password: r.json.temporaryPassword });
 r = await maison('POST', '/api/auth/password', { currentPassword: r.json.temporaryPassword, newPassword: 'Matonge-2026-ok' });

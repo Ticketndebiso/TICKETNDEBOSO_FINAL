@@ -5,6 +5,7 @@ import http from 'node:http';
 import { createApp } from '../app.mjs';
 import { createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
+import { TEAM } from './equipe.mjs';
 
 let passed = 0;
 function ok(cond, msg, extra) {
@@ -32,7 +33,7 @@ function client(base) {
 
 async function bootstrap(base) {
   const admin = client(base);
-  let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026', organizationName: 'KolaPass Test' });
+  let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026', organizationName: 'KolaPass Test' , team: TEAM });
   ok(r.status === 201, 'serveur initialisé');
   await admin('PUT', '/api/settings', { promoCodes: [{ code: 'WEB20', percent: 20, online: true }, { code: 'GUICHET50', percent: 50 }], rates: { CDF: 2800, XOF: 600, EUR: 0.9 } });
   r = await admin('POST', '/api/events', {

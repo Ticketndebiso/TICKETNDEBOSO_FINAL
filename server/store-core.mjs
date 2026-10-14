@@ -23,6 +23,7 @@ export const COLLECTION_KEYS = {
   audit: { key: 'id', dir: 'front' },
   media: { key: 'id', dir: 'front' },
   messages: { key: 'id', dir: 'front' },
+  transfers: { key: 'id', dir: 'front' }, // virements internes (commissions vers le compte des commissions)
 };
 
 export class StoreUnavailableError extends Error {

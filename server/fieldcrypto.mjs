@@ -118,6 +118,7 @@ export function decodeDb(db) {
 const SEALED_FIELDS = {
   orders: ['id', 'userId', 'eventId', 'tierName', 'quantity', 'unitPriceUSD', 'totalUSD', 'currency', 'amount', 'method', 'createdAt'],
   payouts: ['id', 'eventId', 'amountUSD', 'paymentRail', 'destinationAccount', 'requestedAt'],
+  transfers: ['id', 'kind', 'amountUSD', 'reference', 'fromAccount', 'toAccount', 'at'],
 };
 const canonical = (name, rec) => `${name}|${JSON.stringify(SEALED_FIELDS[name].map(k => rec[k] ?? null))}`;
 

@@ -14,6 +14,7 @@ import {
   scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
   setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
+  TEAM_ROLES, TEAM_LABEL, amendPayout, isTeam, maskAccount, recordCommissionTransfer, requireTeam, teamMemberInput,
 } from './kolapass.mjs';
 import { PaymentError, createPaymentProvider, normalizePhone } from './payments.mjs';
 import { BackupError, validBackupData } from './backups.mjs';
@@ -57,7 +58,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   const mustVerify = u => (verificationOn ? pendingChannels(u) : []);
   // Double authentification obligatoire (réglage d'administration, ou REQUIRE_2FA=true au démarrage)
   // pour les comptes qui voient des données personnelles et de l'argent : administrateurs et organisateurs.
-  const needs2fa = u => !!u && ['admin', 'organizer'].includes(u.role) && !u.totpEnabled
+  const needs2fa = u => !!u && ['admin', 'organizer', ...TEAM_ROLES].includes(u.role) && !u.totpEnabled
     && (require2fa || store.read().settings.require2fa === true);
   // Organisateur : contrat + partenariat acceptés et coordonnées de transfert renseignées avant toute opération.
   const needsOnboarding = u => !!onboardingOf(store.read(), u) && !onboardingOf(store.read(), u).done;
@@ -253,6 +254,39 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
    * décider d'un reversement…) : l'identité doit avoir été confirmée (mot de passe + code 2FA) il y a moins
    * de 5 minutes. Une session volée ou un poste resté ouvert ne suffit donc plus.
    */
+  /**
+   * Nouvelle demande de reversement : e-mail au service financier (adresse des paramètres, sinon celle des
+   * Admins financiers). La demande n'est pas modifiable par l'organisateur : toute modification se demande par
+   * écrit à cette adresse. Un échec d'envoi n'annule pas la demande ; il est noté sur la demande.
+   */
+  async function notifyFinance(p) {
+    const db = store.read();
+    const to = [db.settings.financeEmail, ...db.users.filter(u => u.role === 'finance' && u.active !== false).map(u => u.email)].filter(Boolean);
+    const dest = [...new Set(to.map(x => x.toLowerCase()))];
+    let status;
+    if (!dest.length) status = 'aucune adresse du service financier';
+    else if (!notifier?.mail || !(notifier.mailReady ?? notifier.mode !== 'off')) status = 'messagerie non configurée';
+    else {
+      const ev = db.events.find(e => e.id === p.eventId);
+      const text = [
+        `Nouvelle demande de reversement ${p.reference}`,
+        `Événement : ${ev?.code || ''} ${p.eventTitle}`,
+        `Demandeur : ${p.requestedBy} (${p.organizerName || ''})`,
+        `Montant : ${p.amountUSD} $ — canal : ${p.paymentRail}`,
+        `Compte de destination : ${maskAccount(p.destinationAccount)}`,
+        '',
+        'Circuit : 1. Chef d\'entreprise  2. Responsable commercial  3. Admin financier (transfert).',
+        'La demande n\'est pas modifiable par le demandeur : toute modification demandée par écrit est faite par l\'Admin financier.',
+      ].join('\n');
+      try {
+        for (const to1 of dest) await notifier.mail(to1, `[Ticket Nde Biso] Demande de reversement ${p.reference} — ${p.amountUSD} $`, text);
+        status = 'envoyé';
+      } catch (e) { status = `échec d'envoi (${String(e.message || e).slice(0, 80)})`; }
+    }
+    await store.quiet(d => { const x = d.payouts.find(y => y.id === p.id); if (x) { x.financeNotified = { at: new Date().toISOString(), status }; } });
+    p.financeNotified = { status };
+  }
+
   function requireConfirmed(s) {
     if (Date.now() - (s.confirmedAt || 0) > CONFIRM_TTL_MS) {
       throw Object.assign(new HttpError(403, 'Action sensible : confirmez votre identité (mot de passe et code de double authentification).'), { extra: { needConfirm: true } });
@@ -260,7 +294,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   }
   const confirmFails = new Map();
 
-  const VERIFY_PATHS = new Set(['/api/auth/me', '/api/auth/logout', '/api/verify/send', '/api/verify/confirm', '/api/me/donnees', '/api/me/supprimer']);
+  const VERIFY_PATHS = new Set(['/api/auth/me', '/api/auth/logout', '/api/auth/password', '/api/verify/send', '/api/verify/confirm', '/api/me/donnees', '/api/me/supprimer']);
   const TWO_FA_SETUP_PATHS = new Set(['/api/auth/me', '/api/auth/logout', '/api/auth/password', '/api/auth/confirm', '/api/auth/2fa/setup', '/api/auth/2fa/enable']);
   async function requireUser(req, { allowPasswordChange = false } = {}) {
     const s = await sessionUser(req);
@@ -382,42 +416,10 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (!phone) throw new HttpError(400, 'Numéro de téléphone invalide (ex. 0812345678).');
       const email = String(body.email ?? '').trim().slice(0, 120);
       if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Adresse e-mail invalide.');
-      const asOrganizer = body.accountType === 'organizer';
+      // Organisateurs et partenaires : plus d'inscription en ligne. L'administrateur ouvre le compte après
+      // vérification des documents, en rendez-vous (contact public).
+      if (body.accountType === 'organizer' || body.accountType === 'partner') throw new HttpError(403, 'Les comptes organisateur et partenaire sont ouverts par notre équipe, après vérification de vos documents dans nos bureaux. Contactez-nous (onglet « Nous contacter ») pour prendre rendez-vous.');
       if (body.acceptPrivacy !== true) throw new HttpError(400, 'Lisez et acceptez la politique de confidentialité pour créer votre compte.');
-      if (asOrganizer) {
-        // Organisateur : connexion par e-mail (le téléphone est réservé aux comptes clients). Compte en attente
-        // de validation par l'administrateur ; contrat et coordonnées de transfert demandés à la 1re connexion.
-        if (!email) throw new HttpError(400, 'Adresse e-mail obligatoire pour un compte organisateur (elle sert d\'identifiant).');
-        if (email.length > 60) throw new HttpError(400, 'Adresse e-mail trop longue (60 caractères au plus).');
-        const login = validateLogin(email.toLowerCase());
-        const organizationName = String(body.organizationName ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
-        if (organizationName.length < 2) throw new HttpError(400, 'Indiquez le nom de votre structure (ou votre nom d\'artiste).');
-        // Type d'événements (Concerts, Concerts Pro, Billetterie en ligne) : l'administrateur en déduit la formule
-        // (la commission) lorsqu'il valide le compte.
-        const requestedPlan = plansOf(store.read().settings).find(x => x.id === body.eventType)?.id;
-        if (!requestedPlan) throw new HttpError(400, 'Choisissez votre type d\'événements : Concerts, Concerts Pro ou Billetterie en ligne.');
-        const problem = passwordProblem(body.password, login);
-        if (problem) throw new HttpError(400, problem);
-        a.n++; ipSignups.set(ip, a);
-        const passwordHash = await hashPassword(body.password);
-        const created = await store.write(d => {
-          const same = d.users.find(x => x.login === login || (x.email && x.email.toLowerCase() === login));
-          if (same) {
-            if (!(verificationOn && canTakeOver(d, same))) throw new HttpError(409, pendingChannels(same).length ? 'Un compte en attente de vérification existe avec cette adresse : connectez-vous pour saisir le code reçu, ou réessayez dans 30 minutes.' : 'Un compte existe déjà avec cette adresse e-mail : connectez-vous.');
-            // Compte jamais vérifié (adresse saisie par quelqu'un d'autre ?) : remplacé par la nouvelle inscription.
-            d.users = d.users.filter(x => x.id !== same.id);
-            d.sessions = d.sessions.filter(x => x.userId !== same.id);
-          }
-          const now = new Date().toISOString();
-          const u = { id: newId('usr'), name, login, phone: `+${phone}`, email: login, organizationName, role: 'organizer', organizerStatus: 'pending', selfRegistered: true, requestedPlan, passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: now, consentAt: now, privacyVersion: PRIVACY_VERSION, ...(verificationOn ? { verifyRequired: ['phone', 'email'] } : {}) };
-          d.users.push(u);
-          audit(d, u, 'Inscription organisateur', `${login} — ${organizationName} — type d'événements : ${requestedPlan} (à valider)`);
-          return u;
-        });
-        const cookie = await createSession(res, created.id);
-        if (verificationOn) { await sendCodeQuietly(created.id, 'phone'); await sendCodeQuietly(created.id, 'email'); }
-        return send(res, 201, { user: selfView(store.read().users.find(x => x.id === created.id)) }, { 'Set-Cookie': cookie });
-      }
       const problem = passwordProblem(body.password, phone);
       if (problem) throw new HttpError(400, problem);
       a.n++; ipSignups.set(ip, a);
@@ -618,17 +620,31 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (!name) throw new HttpError(400, 'Nom obligatoire.');
       const problem = passwordProblem(body.password, login);
       if (problem) throw new HttpError(400, problem);
+      // Équipe de validation des reversements : créée EN PREMIER, avec l'administrateur (trois personnes distinctes).
+      const teamIn = body.team && typeof body.team === 'object' ? body.team : {};
+      const team = TEAM_ROLES.map(role => {
+        const spec = teamMemberInput(role, teamIn[role]);
+        let tl;
+        try { tl = validateLogin(String(teamIn[role]?.login ?? '')); } catch (e) { throw new HttpError(400, `${TEAM_LABEL[role]} : ${e.message}`); }
+        return { role, login: tl, ...spec };
+      });
+      const logins = [login, ...team.map(t => t.login)];
+      if (new Set(logins).size !== logins.length) throw new HttpError(400, 'L\'administrateur et les trois membres de l\'équipe doivent avoir quatre identifiants différents (quatre personnes).');
       const passwordHash = await hashPassword(body.password);
+      const temps = await Promise.all(team.map(async () => { const t = temporaryPassword(); return { t, h: await hashPassword(t) }; }));
       const admin = await store.write(d => {
         if (d.users.length > 0) throw new HttpError(409, 'Le serveur est déjà initialisé.');
-        const u = { id: newId('usr'), name, login, phone: String(body.phone ?? '').slice(0, 40), role: 'admin', passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: new Date().toISOString() };
+        const now = new Date().toISOString();
+        const u = { id: newId('usr'), name, login, phone: String(body.phone ?? '').slice(0, 40), role: 'admin', passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: now };
         d.users.push(u);
+        team.forEach((t, i) => d.users.push({ id: newId('usr'), name: t.name, login: t.login, email: t.email, phone: t.phone || '', region: t.region, role: t.role, passwordHash: temps[i].h, mustChangePassword: true, active: true, failedAttempts: 0, createdAt: now, createdBy: name }));
         d.settings.organizationName = String(body.organizationName ?? '').trim().slice(0, 120);
-        audit(d, u, 'Installation', `Compte administrateur créé : ${login}`);
+        if (!d.settings.financeEmail) d.settings.financeEmail = team.find(t => t.role === 'finance').email;
+        audit(d, u, 'Installation', `Compte administrateur créé : ${login} ; équipe de validation : ${team.map(t => `${TEAM_LABEL[t.role]} ${t.login}`).join(', ')}`);
         return u;
       });
       const cookie = await createSession(res, admin.id);
-      return send(res, 201, { user: selfView(admin) }, { 'Set-Cookie': cookie });
+      return send(res, 201, { user: selfView(admin), team: team.map((t, i) => ({ role: t.role, label: TEAM_LABEL[t.role], name: t.name, login: t.login, temporaryPassword: temps[i].t })) }, { 'Set-Cookie': cookie });
     }
 
     if (p === '/api/auth/login' && m === 'POST') {
@@ -859,7 +875,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (since && since === db.version) return send(res, 200, { unchanged: true, version: db.version });
       // Même vue pour tous les agents, tous les administrateurs, ou un même organisateur : calculée
       // une seule fois par version de la base, puis servie telle quelle (déjà compressée).
-      const scope = user.role === 'agent' ? 'agent' : user.role === 'admin' ? 'admin' : user.role === 'organizer' ? `org:${user.id}` : null;
+      const scope = user.role === 'agent' ? 'agent' : user.role === 'admin' ? 'admin' : user.role === 'organizer' ? `org:${user.id}` : isTeam(user) ? `team:${user.role}` : null;
       if (!scope) return send(res, 200, stateFor(db, user));
       let c = stateCache.get(scope);
       if (!c || c.version !== db.version) {
@@ -880,18 +896,43 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const { user } = s;
       if (user.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
       const body = await readBody(req);
-      if (body.role === 'admin') requireConfirmed(s); // nouvel administrateur : confirmation d'identité
+      // Nouvel administrateur ou membre de l'équipe de validation (argent) : confirmation d'identité.
+      if (body.role === 'admin' || TEAM_ROLES.includes(body.role)) requireConfirmed(s);
       const login = validateLogin(body.login);
-      const name = String(body.name ?? '').trim().slice(0, 120);
+      const name = String(body.name ?? '').trim().replace(/[<>]/g, '').slice(0, 120);
       if (!name) throw new HttpError(400, 'Nom obligatoire.');
       if (!ROLES.includes(body.role)) throw new HttpError(400, 'Rôle invalide.');
+      const teamSpec = TEAM_ROLES.includes(body.role) ? teamMemberInput(body.role, body) : null;
+      // Organisateur ou partenaire : compte ouvert seulement après vérification des documents, l'équipe de
+      // validation des reversements en place.
+      let organizerSpec = null;
+      if (body.role === 'organizer') {
+        const docs = Array.isArray(body.documents) ? body.documents.map(x => String(x).slice(0, 60).replace(/[<>]/g, '')).filter(Boolean).slice(0, 10) : [];
+        if (!docs.length) throw new HttpError(400, 'Cochez les documents vérifiés (pièce d\'identité, RCCM…) avant d\'ouvrir un compte organisateur ou partenaire.');
+        const email = String(body.email ?? '').trim().slice(0, 120);
+        if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Adresse e-mail invalide.');
+        const plan = body.plan === undefined ? undefined : plansOf(store.read().settings).find(x => x.id === body.plan)?.id;
+        if (body.plan !== undefined && !plan) throw new HttpError(400, 'Formule inconnue.');
+        organizerSpec = {
+          organizationName: String(body.organizationName ?? '').trim().replace(/[<>]/g, '').slice(0, 120) || undefined,
+          email: email || undefined, accountKind: body.accountKind === 'partner' ? 'partner' : 'organizer', plan,
+          documentsVerified: { list: docs, at: new Date().toISOString(), by: user.name, note: String(body.documentsNote ?? '').replace(/[<>]/g, '').slice(0, 200) || undefined },
+          // En ligne : contrat et accord de partenariat acceptés, coordonnées de transfert saisies à la 1re connexion.
+          ...(body.onboarding === true ? { controlled: true, organizerStatus: 'approved' } : {}),
+        };
+      }
       const temp = temporaryPassword();
       const passwordHash = await hashPassword(temp);
       const created = await store.write(d => {
+        if (organizerSpec) requireTeam(d);
         if (d.users.some(x => x.login === login)) throw new HttpError(409, 'Cet identifiant existe déjà.');
-        const u = { id: newId('usr'), name, login, phone: String(body.phone ?? '').slice(0, 40), role: body.role, passwordHash, mustChangePassword: true, active: true, failedAttempts: 0, createdAt: new Date().toISOString(), createdBy: user.name };
+        const u = { id: newId('usr'), name, login, phone: String(body.phone ?? '').slice(0, 40), role: body.role, passwordHash, mustChangePassword: true, active: true, failedAttempts: 0, createdAt: new Date().toISOString(), createdBy: user.name, ...(teamSpec || {}), ...(organizerSpec || {}) };
+        // Organisateur : pièces vérifiées en personne ; l'adresse e-mail (échanges avec le service financier) est
+        // confirmée par un code à la première connexion.
+        if (organizerSpec?.email && verificationOn) u.verifyRequired = ['email'];
+        if (teamSpec && !teamSpec.phone) u.phone = String(body.phone ?? '').slice(0, 40);
         d.users.push(u);
-        audit(d, user, 'Compte créé', `${login} (${body.role})`);
+        audit(d, user, 'Compte créé', `${login} (${TEAM_LABEL[body.role] || body.role})${organizerSpec ? ` — documents vérifiés : ${organizerSpec.documentsVerified.list.join(', ')}` : ''}`);
         return u;
       });
       return send(res, 201, { user: publicUser(created), temporaryPassword: temp });
@@ -1008,19 +1049,24 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       ['POST', /^\/api\/scan\/sync$/, (d, u, b) => ({ results: syncOfflineScans(d, u, b.scans, { rejectTestPasses: !payment.testMode }) })],
       ['POST', /^\/api\/passes\/([\w-]+)\/blacklist$/, (d, u, b, id) => setPassBlacklist(d, u, id, true, b.reason)],
       ['POST', /^\/api\/passes\/([\w-]+)\/reactivate$/, (d, u, b, id) => setPassBlacklist(d, u, id, false)],
-      ['POST', /^\/api\/payouts$/, (d, u, b) => requestPayout(d, u, b)],
+      ['POST', /^\/api\/payouts$/, (d, u, b) => requestPayout(d, u, b), r => notifyFinance(r)],
+      // Circuit de validation : Chef d'entreprise → Responsable commercial → Admin financier.
       ['PATCH', /^\/api\/payouts\/([\w-]+)$/, (d, u, b, id) => decidePayout(d, u, id, b)],
+      // Modification d'une demande : Admin financier seulement (sur demande écrite de l'organisateur).
+      ['POST', /^\/api\/payouts\/([\w-]+)\/amend$/, (d, u, b, id) => amendPayout(d, u, id, b)],
+      ['POST', /^\/api\/transfers$/, (d, u, b) => recordCommissionTransfer(d, u, b)],
       ['PUT', /^\/api\/settings$/, (d, u, b) => updateSettings(d, u, b)],
     ];
-    for (const [method, re, fn] of routes) {
+    for (const [method, re, fn, after] of routes) {
       const match = re.exec(p);
       if (match && m === method) {
         const s = await requireUser(req);
         const { user } = s;
         const body = await readBody(req);
         // Décision d'un reversement (argent), ou levée de la double authentification obligatoire.
-        if (/^\/api\/payouts\//.test(p) || (p === '/api/settings' && body.require2fa === false)) requireConfirmed(s);
+        if (/^\/api\/(payouts\/|transfers)/.test(p) || (p === '/api/settings' && (body.require2fa === false || body.bankAccounts))) requireConfirmed(s);
         let result = await store.write(d => fn(d, d.users.find(x => x.id === user.id), body, match[1]));
+        if (after) await after(result);
         if (user.role === 'agent') result = redactForAgent(result);
         return send(res, 200, { result, version: store.read().version });
       }

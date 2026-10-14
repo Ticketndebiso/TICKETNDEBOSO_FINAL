@@ -54,6 +54,7 @@ export const EMPTY_DB = () => ({
   audit: [],
   media: [],    // photos des événements (servies par /api/public/media/:id)
   messages: [], // messages du formulaire « Nous contacter »
+  transfers: [], // virements des commissions (compte d'encaissement → compte des commissions)
 });
 
 /** Taille du journal au-delà de laquelle il est replié dans la photographie. */

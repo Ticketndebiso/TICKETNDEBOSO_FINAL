@@ -48,6 +48,7 @@ jobs:
           TNB_VERIFY_TRACKING=1 node server/tests/chiffrement.test.mjs
           node server/tests/partenaires.test.mjs
           node server/tests/securite-avancee.test.mjs
+          TNB_VERIFY_TRACKING=1 node server/tests/validation-reversements.test.mjs
       - name: Paquet « serveur prêt à lancer »
         run: |
           NAME="TicketNdeBiso-serveur-${TAG}"

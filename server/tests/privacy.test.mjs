@@ -13,6 +13,7 @@ import { createPaymentProvider } from '../payments.mjs';
 import { decryptBuffer, isEncryptedBuffer, openSecret, sealDatabaseSecrets, sealSecret, setDataKey, totpCode, verifyPassSignature } from '../auth.mjs';
 import zlib from 'node:zlib';
 import { applyRetention, retentionDue } from '../kolapass.mjs';
+import { TEAM } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 500) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -60,10 +61,10 @@ const backups = createBackupManager({ store, dir, log: () => {} });
 const srv = await listen(createApp({ store, setupCode: 'code', trustProxy: true, payment: createPaymentProvider({}), backups }));
 const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B, '198.51.100.1');
-let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' });
+let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
 ok(r.status === 201, 'administrateur créé');
 
-r = await admin('POST', '/api/users', { name: 'Orga', login: 'orga', role: 'organizer' });
+r = await admin('POST', '/api/users', { name: 'Orga', login: 'orga', role: 'organizer' , documents: ['RCCM'] });
 const orgaTemp = r.json.temporaryPassword;
 const orga = client(B, '198.51.100.2');
 await orga.login('orga', orgaTemp);

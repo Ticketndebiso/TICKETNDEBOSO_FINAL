@@ -35,7 +35,7 @@ interface Props {
   testMode?: boolean;
   displayCurrency: CurrencyCode;
   settings: StoreSettings;
-  onOpen: (tab: 'events' | 'orders' | 'logs' | 'organizers' | 'admin' | 'scanner') => void;
+  onOpen: (tab: 'events' | 'orders' | 'logs' | 'organizers' | 'admin' | 'scanner' | 'finance') => void;
   /** Prénom affiché dans l'en-tête. */
   userName?: string;
   /** Administrateur : ce qui attend une décision (organisateurs, coordonnées, messages). */
@@ -131,10 +131,10 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
     };
   }, [events, passes, logs, orders, period, eventId]);
 
-  const pendingPayouts = payouts.filter(p => p.status === 'pending');
+  const pendingPayouts = payouts.filter(p => p.status === 'pending' || p.status === 'ceo_approved' || p.status === 'commercial_approved');
   const alerts: Array<{ level: 'critical' | 'serious' | 'warning'; text: string; action?: () => void; actionLabel?: string }> = [];
   if (d.refund.length) alerts.push({ level: 'critical', text: `${d.refund.length} paiement(s) en ligne reçu(s) sans place disponible : à rembourser.`, action: () => onOpen('orders'), actionLabel: 'Voir' });
-  if (isAdmin && pendingPayouts.length) alerts.push({ level: 'serious', text: `${pendingPayouts.length} demande(s) de reversement en attente de validation.`, action: () => onOpen('admin'), actionLabel: 'Traiter' });
+  if (isAdmin && pendingPayouts.length) alerts.push({ level: 'serious', text: `${pendingPayouts.length} demande(s) de reversement en cours de validation (Chef d'entreprise → Responsable commercial → Admin financier).`, action: () => onOpen('finance'), actionLabel: 'Suivre' });
   for (const r of d.evRows.filter(x => x.upcoming && Date.parse(x.e.eventDate) - Date.now() < 3 * DAY && x.cap > 0 && x.sold / x.cap < 0.25).slice(0, 2)) {
     alerts.push({ level: 'warning', text: `« ${r.e.title} » a lieu dans moins de 3 jours et n'est rempli qu'à ${pct(r.sold, r.cap)} %.`, action: () => onOpen('events'), actionLabel: 'Promouvoir' });
   }
@@ -159,7 +159,7 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
   const todoItems = isAdmin && todo ? [
     { n: todo.organizers, label: 'organisateur(s) à valider', icon: <UserCheck className="h-5 w-5" />, go: () => onOpen('admin') },
     { n: todo.payouts, label: 'coordonnée(s) de transfert à vérifier', icon: <Landmark className="h-5 w-5" />, go: () => onOpen('admin') },
-    { n: pendingPayouts.length, label: 'reversement(s) à traiter', icon: <Banknote className="h-5 w-5" />, go: () => onOpen('admin') },
+    { n: pendingPayouts.length, label: 'reversement(s) en validation', icon: <Banknote className="h-5 w-5" />, go: () => onOpen('finance') },
     { n: todo.messages, label: 'message(s) de contact', icon: <MessageSquare className="h-5 w-5" />, go: () => onOpen('admin') },
     { n: d.refund.length, label: 'paiement(s) à rembourser', icon: <ShieldAlert className="h-5 w-5" />, go: () => onOpen('orders') },
   ].filter(x => x.n > 0) : [];
@@ -261,7 +261,7 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard small icon={<ScanLine className="h-4 w-4" />} tone="slate" label="Entrées au portique" value={`${pct(d.used, d.soldCount)} %`} sub={`${compact(d.used)} entrée(s) · ${d.denied} refus sur la période`} aside={<Ring small value={d.soldCount ? d.used / d.soldCount : 0} />} />
         <KpiCard small icon={<Globe className="h-4 w-4" />} tone="slate" label="Ventes en ligne" value={money(d.onlineRevenue)} sub={`${d.onlineCount} payée(s) · ${d.pendingOrders} en attente · ${orderStats?.failed ?? 0} échouée(s)`} onClick={() => onOpen('orders')} />
-        <KpiCard small icon={<Wallet className="h-4 w-4" />} tone="slate" label="Reversable aux organisateurs" value={money(reversable)} sub={`${pendingPayouts.length} demande(s) en attente`} onClick={() => onOpen(isAdmin ? 'admin' : 'organizers')} />
+        <KpiCard small icon={<Wallet className="h-4 w-4" />} tone="slate" label="Reversable aux organisateurs" value={money(reversable)} sub={`${pendingPayouts.length} demande(s) en attente`} onClick={() => onOpen(isAdmin ? 'finance' : 'organizers')} />
         {isAdmin && visits
           ? <KpiCard small icon={<Users className="h-4 w-4" />} tone="slate" label="Visiteurs du site" value={compact(visits.today)} sub={`aujourd'hui · ${compact(visits.week)} cette semaine · ${compact(visits.month)} ce mois-ci`} />
           : <KpiCard small icon={<BadgeCheck className="h-4 w-4" />} tone="slate" label="Commandes en ligne (total)" value={compact(orderStats?.paid ?? 0)} sub={`${orderStats?.tickets ?? 0} billet(s) émis en ligne`} onClick={() => onOpen('orders')} />}

@@ -148,10 +148,10 @@ export function filterPayoutRequest(body, rails) {
   };
 }
 
-/** Décision de l'administrateur sur un reversement. */
+/** Décision d'un membre de l'équipe de validation sur un reversement (confirmer, transférer, refuser). */
 export function filterPayoutDecision(body) {
   const b = plain(body);
-  const status = oneOf(b.status, 'décision', ['completed', 'rejected']);
+  const status = oneOf(b.status, 'décision', ['approved', 'completed', 'rejected']);
   return {
     status,
     reference: status === 'completed' ? text(b.reference, 'référence du transfert', { max: 80, required: true }) : undefined,

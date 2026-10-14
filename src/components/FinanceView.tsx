@@ -1,0 +1,247 @@
+// src/components/FinanceView.tsx — espace « Finance » (2.6.0) : circuit de validation des reversements en trois
+// étapes (Chef d'entreprise → Responsable commercial → Admin financier), trésorerie des deux comptes bancaires,
+// virements des commissions. Visible de l'équipe de validation ; en lecture seule pour l'administrateur.
+import React, { useMemo, useState } from 'react';
+import { ArrowRight, Banknote, CheckCircle2, CircleDot, Landmark, Mail, PencilLine, ShieldCheck, Users, Wallet, XCircle } from 'lucide-react';
+import { ApiError, PAYOUT_STATUS_LABEL, PAYOUT_STEPS, TEAM_LABEL, isPayoutOpen, op, type ServerState, type ServerUser, type Treasury } from '../lib/api';
+import type { OrganizerPayout } from '../types';
+
+interface Props {
+  state: ServerState;
+  user: ServerUser;
+  onChanged: () => void;
+  onNotify: (type: 'success' | 'error', message: string) => void;
+}
+
+const box = 'rounded-2xl border-2 border-sky-200 bg-white p-5 shadow-xs space-y-4';
+const btn = 'inline-flex items-center gap-1.5 rounded-lg border-2 px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-50';
+const input = 'rounded-lg border-2 border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-800 focus:outline-none';
+const usd = (n: number) => `${(Math.round(n * 100) / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
+const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+
+/** Les trois étapes d'une demande, avec qui a validé quoi. */
+const Steps: React.FC<{ p: OrganizerPayout }> = ({ p }) => {
+  const done = new Map((p.approvals || []).map(a => [a.role, a]));
+  const currentIdx = PAYOUT_STEPS.findIndex(s => s.status === p.status);
+  return (
+    <ol className="flex flex-wrap items-center gap-1.5 text-[11px]" aria-label="Circuit de validation">
+      {PAYOUT_STEPS.map((s, i) => {
+        const a = done.get(s.role);
+        const rejectedHere = a?.decision === 'rejected';
+        const ok = a && !rejectedHere;
+        const current = i === currentIdx;
+        const cls = rejectedHere ? 'border-rose-300 bg-rose-50 text-rose-800' : ok ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : current ? 'border-amber-400 bg-amber-50 text-amber-900' : 'border-slate-200 bg-slate-50 text-slate-500';
+        return (
+          <li key={s.status} className="flex items-center gap-1.5">
+            <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-bold ${cls}`} title={a ? `${a.by} — ${when(a.at)}${a.reason ? ` — ${a.reason}` : ''}` : undefined}>
+              {rejectedHere ? <XCircle className="h-3 w-3" /> : ok ? <CheckCircle2 className="h-3 w-3" /> : <CircleDot className="h-3 w-3" />}
+              {i + 1}. {s.label}{a ? ` · ${a.by}` : ''}
+            </span>
+            {i < PAYOUT_STEPS.length - 1 && <ArrowRight className="h-3 w-3 text-slate-400" />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+};
+
+const Kpi: React.FC<{ icon: React.ReactNode; label: string; value: string; sub?: string; tone?: string }> = ({ icon, label, value, sub, tone = 'text-slate-950' }) => (
+  <div className="rounded-2xl border-2 border-slate-100 bg-slate-50/60 p-4">
+    <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">{icon} {label}</p>
+    <p className={`mt-1 font-mono text-xl font-black ${tone}`}>{value}</p>
+    {sub && <p className="text-[11px] text-slate-500">{sub}</p>}
+  </div>
+);
+
+export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify }) => {
+  const [busy, setBusy] = useState(false);
+  const [refs, setRefs] = useState<Record<string, string>>({});
+  const [amend, setAmend] = useState<{ id: string; amountUSD: string; destinationAccount: string; reason: string } | null>(null);
+  const [transfer, setTransfer] = useState({ amountUSD: '', reference: '', note: '' });
+  const [filter, setFilter] = useState<'open' | 'all' | 'completed' | 'rejected'>('open');
+  const t: Treasury | undefined = state.treasury;
+  const role = user.role;
+  const isFinance = role === 'finance';
+  const readOnly = role === 'admin';
+
+  const run = async (fn: () => Promise<unknown>, success: string) => {
+    setBusy(true);
+    try { await fn(); onNotify('success', success); onChanged(); }
+    catch (e) { onNotify('error', e instanceof ApiError ? e.message : 'Erreur inattendue.'); }
+    finally { setBusy(false); }
+  };
+
+  const payouts = state.payouts as OrganizerPayout[];
+  const mine = useMemo(() => payouts.filter(p => PAYOUT_STEPS.find(s => s.status === p.status)?.role === role), [payouts, role]);
+  const shown = payouts.filter(p => filter === 'all' || (filter === 'open' ? isPayoutOpen(p.status) : p.status === filter));
+  const eventCode = (id: string) => state.events.find(e => e.id === id)?.code || '';
+
+  const approve = (p: OrganizerPayout) => run(() => op('PATCH', `/api/payouts/${p.id}`, { status: 'approved' }), `${p.reference} confirmé : transmis à l'étape suivante.`);
+  const reject = (p: OrganizerPayout) => {
+    const reason = window.prompt(`Motif du refus de ${p.reference} (communiqué au demandeur) :`);
+    if (!reason) return;
+    run(() => op('PATCH', `/api/payouts/${p.id}`, { status: 'rejected', reason }), `${p.reference} refusé.`);
+  };
+  const complete = (p: OrganizerPayout) => {
+    const reference = (refs[p.id] || '').trim();
+    if (!reference) return onNotify('error', 'Saisissez la référence du transfert (Mobile Money ou banque).');
+    run(() => op('PATCH', `/api/payouts/${p.id}`, { status: 'completed', reference }), `${p.reference} payé (référence ${reference}).`);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* En-tête : le circuit */}
+      <section className={box}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="flex items-center gap-2 text-lg font-black text-slate-950"><ShieldCheck className="h-5 w-5 text-emerald-700" /> Finance — reversements et trésorerie</h1>
+            <p className="text-xs text-slate-600">Chaque reversement à un organisateur ou partenaire passe par trois validations, par trois personnes différentes. {readOnly ? 'Administrateur : lecture seule.' : `Vous êtes : ${TEAM_LABEL[role as 'ceo']}${user.region ? ` (${user.region})` : ''}.`}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+            {PAYOUT_STEPS.map((s, i) => (
+              <React.Fragment key={s.status}>
+                <span className={`rounded-full border px-2.5 py-1 ${s.role === role ? 'border-slate-800 bg-slate-800 text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{i + 1}. {s.label}</span>
+                {i < 2 && <ArrowRight className="h-3.5 w-3.5 text-slate-400" />}
+              </React.Fragment>
+            ))}
+          </div>
+        </div>
+        {state.team && (['ceo', 'commercial', 'finance'] as const).some(r => !state.team![r].length) && (
+          <p role="alert" className="rounded-xl border-2 border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-900">Équipe incomplète : aucun reversement n'est possible tant qu'il manque {(['ceo', 'commercial', 'finance'] as const).filter(r => !state.team![r].length).map(r => TEAM_LABEL[r]).join(', ')}.</p>
+        )}
+      </section>
+
+      {/* À traiter */}
+      {!readOnly && (
+        <section className={box}>
+          <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Banknote className="h-4 w-4 text-rose-700" /> À traiter par vous ({mine.length})</h2>
+          {mine.length === 0 && <p className="rounded-xl border-2 border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">Aucune demande n'attend votre validation.</p>}
+          <div className="grid gap-3 lg:grid-cols-2">
+            {mine.map(p => (
+              <article key={p.id} className="space-y-3 rounded-2xl border-2 border-amber-200 bg-amber-50/40 p-4 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-mono text-[11px] font-bold text-slate-500">{p.reference}</p>
+                    <p className="text-sm font-black text-slate-950">{p.organizerName} — {eventCode(p.eventId)} {p.eventTitle}</p>
+                    <p className="text-slate-600">Demandé le {when(p.requestedAt)} par {p.requestedBy}</p>
+                  </div>
+                  <p className="font-mono text-xl font-black text-rose-800">{usd(p.amountUSD)}</p>
+                </div>
+                <p className="rounded-lg bg-white px-2 py-1.5"><span className="font-bold text-slate-700">Vers :</span> {p.paymentRail} — <span className="font-mono">{p.destinationAccount}</span></p>
+                <Steps p={p} />
+                {p.amendments?.length ? <p className="text-[11px] text-amber-900">Modifiée par l'Admin financier : {p.amendments.map(a => `${usd(a.before.amountUSD)} → ${usd(a.after.amountUSD)} (${a.reason})`).join(' ; ')}</p> : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  {isFinance ? (
+                    <>
+                      <input aria-label={`Référence du transfert ${p.reference}`} placeholder="Référence du transfert" value={refs[p.id] || ''} onChange={e => setRefs({ ...refs, [p.id]: e.target.value })} className={`${input} min-w-0 flex-1`} />
+                      <button type="button" disabled={busy} onClick={() => complete(p)} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}><CheckCircle2 className="h-3.5 w-3.5" /> Transfert effectué</button>
+                    </>
+                  ) : (
+                    <button type="button" disabled={busy} onClick={() => approve(p)} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}><CheckCircle2 className="h-3.5 w-3.5" /> Confirmer</button>
+                  )}
+                  <button type="button" disabled={busy} onClick={() => reject(p)} className={`${btn} border-rose-400 bg-white text-rose-800`}><XCircle className="h-3.5 w-3.5" /> Refuser</button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Trésorerie */}
+      {t && (
+        <section className={box}>
+          <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Landmark className="h-4 w-4 text-sky-700" /> Trésorerie et comptes bancaires</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border-2 border-sky-100 p-3 text-xs"><p className="font-bold text-slate-800">1. Compte d'encaissement (achats en ligne)</p><p className="text-slate-600">{t.accounts.collection || 'À renseigner : Administration → Paramètres'}</p></div>
+            <div className="rounded-xl border-2 border-sky-100 p-3 text-xs"><p className="font-bold text-slate-800">2. Compte des commissions</p><p className="text-slate-600">{t.accounts.commission || 'À renseigner : Administration → Paramètres'}</p></div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Kpi icon={<Wallet className="h-3.5 w-3.5" />} label="Encaissé" value={usd(t.collectedUSD)} sub={`en ligne ${usd(t.online.collectedUSD)} · guichet admin ${usd(t.cash.collectedUSD)}`} />
+            <Kpi icon={<Landmark className="h-3.5 w-3.5" />} label="Commissions à virer" value={usd(t.commissionToTransferUSD)} sub={`${usd(t.commissionTransferredUSD)} déjà virés sur le compte 2`} tone="text-sky-800" />
+            <Kpi icon={<Banknote className="h-3.5 w-3.5" />} label="Dû aux organisateurs" value={usd(t.owedToOrganizersUSD)} sub={`${usd(t.paidOutUSD)} reversés · ${usd(t.inProgressUSD)} en validation (${t.inProgress})`} tone="text-rose-800" />
+            <Kpi icon={<CheckCircle2 className="h-3.5 w-3.5" />} label="Solde attendu compte 1" value={usd(t.expectedCollectionBalanceUSD)} sub="encaissé − reversé − commissions virées" tone="text-emerald-800" />
+          </div>
+          {t.test.collectedUSD > 0 && <p className="text-[11px] text-amber-800">Paiements simulés (MODE TEST) : {usd(t.test.collectedUSD)} sur {t.test.tickets} billet(s), jamais comptés ci-dessus.</p>}
+          {isFinance && (
+            <form className="grid gap-2 rounded-xl border-2 border-emerald-100 bg-emerald-50/40 p-3 text-xs sm:grid-cols-[1fr_1fr_1.4fr_auto]" onSubmit={e => {
+              e.preventDefault();
+              run(() => op('POST', '/api/transfers', transfer), 'Virement des commissions enregistré.').then(() => setTransfer({ amountUSD: '', reference: '', note: '' }));
+            }}>
+              <p className="font-bold text-emerald-900 sm:col-span-4">Virement des commissions : compte d'encaissement → compte des commissions</p>
+              <input aria-label="Montant viré" required inputMode="decimal" placeholder={`Montant (max ${usd(t.commissionToTransferUSD)})`} value={transfer.amountUSD} onChange={e => setTransfer({ ...transfer, amountUSD: e.target.value })} className={input} />
+              <input aria-label="Référence bancaire du virement" required placeholder="Référence bancaire" value={transfer.reference} onChange={e => setTransfer({ ...transfer, reference: e.target.value })} className={input} />
+              <input aria-label="Note" placeholder="Note (facultatif)" value={transfer.note} onChange={e => setTransfer({ ...transfer, note: e.target.value })} className={input} />
+              <button disabled={busy} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}>Enregistrer</button>
+            </form>
+          )}
+          {(state.transfers || []).length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead><tr className="border-b-2 border-slate-200 text-left text-slate-500"><th className="py-1.5 pr-2">Date</th><th className="pr-2">Montant</th><th className="pr-2">Référence</th><th className="pr-2">De → vers</th><th>Par</th></tr></thead>
+                <tbody>{state.transfers!.map(v => (
+                  <tr key={v.id} className="border-b border-slate-100"><td className="py-1.5 pr-2">{when(v.at)}</td><td className="pr-2 font-mono font-bold">{usd(v.amountUSD)}</td><td className="pr-2 font-mono">{v.reference}</td><td className="pr-2 text-slate-600">{v.fromAccount} → {v.toAccount}</td><td>{v.by}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Toutes les demandes */}
+      <section className={box}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Banknote className="h-4 w-4 text-slate-700" /> Demandes de reversement</h2>
+          <div className="flex gap-1">
+            {([['open', 'En validation'], ['completed', 'Payées'], ['rejected', 'Refusées'], ['all', 'Toutes']] as const).map(([k, l]) => (
+              <button key={k} type="button" onClick={() => setFilter(k)} className={`${btn} ${filter === k ? 'border-slate-800 bg-slate-800 text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{l}</button>
+            ))}
+          </div>
+        </div>
+        <div className="space-y-2">
+          {shown.length === 0 && <p className="text-center text-xs text-slate-500">Aucune demande.</p>}
+          {shown.map(p => (
+            <div key={p.id} className="space-y-2 rounded-xl border-2 border-slate-100 p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p><span className="font-mono font-bold text-slate-500">{p.reference || p.id}</span> · <strong>{p.organizerName}</strong> · {eventCode(p.eventId)} {p.eventTitle}</p>
+                <p className="font-mono font-black">{usd(p.amountUSD)}</p>
+              </div>
+              <p className="text-slate-600">{PAYOUT_STATUS_LABEL[p.status] || p.status}{p.transferReference ? ` — réf. ${p.transferReference}` : ''}{p.rejectReason ? ` — ${p.rejectReason}` : ''}{p.financeNotified ? ` · e-mail au service financier : ${p.financeNotified.status}` : ''}</p>
+              <Steps p={p} />
+              {isFinance && isPayoutOpen(p.status) && (
+                amend?.id === p.id ? (
+                  <form className="grid gap-2 rounded-lg bg-slate-50 p-2 sm:grid-cols-2" onSubmit={e => {
+                    e.preventDefault();
+                    run(() => op('POST', `/api/payouts/${p.id}/amend`, { amountUSD: amend.amountUSD, destinationAccount: amend.destinationAccount, reason: amend.reason }), `${p.reference} modifié : le circuit repart de l'étape 1.`).then(() => setAmend(null));
+                  }}>
+                    <input aria-label="Nouveau montant" inputMode="decimal" value={amend.amountUSD} onChange={e => setAmend({ ...amend, amountUSD: e.target.value })} className={input} />
+                    <input aria-label="Compte de destination" value={amend.destinationAccount} onChange={e => setAmend({ ...amend, destinationAccount: e.target.value })} className={input} />
+                    <input aria-label="Motif de la modification" required placeholder="Motif (ex. e-mail de l'organisateur du 14/10)" value={amend.reason} onChange={e => setAmend({ ...amend, reason: e.target.value })} className={`${input} sm:col-span-2`} />
+                    <div className="flex gap-2 sm:col-span-2"><button disabled={busy} className={`${btn} border-slate-800 bg-slate-800 text-white`}>Enregistrer la modification</button><button type="button" onClick={() => setAmend(null)} className={`${btn} border-slate-300 text-slate-700`}>Annuler</button></div>
+                  </form>
+                ) : (
+                  <button type="button" onClick={() => setAmend({ id: p.id, amountUSD: String(p.amountUSD), destinationAccount: p.destinationAccount, reason: '' })} className={`${btn} border-slate-300 text-slate-700`}><PencilLine className="h-3.5 w-3.5" /> Modifier (demande écrite de l'organisateur)</button>
+                )
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Équipe */}
+      {state.team && (
+        <section className={box}>
+          <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Users className="h-4 w-4 text-sky-700" /> Équipe de validation</h2>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {(['ceo', 'commercial', 'finance'] as const).map(r => (
+              <div key={r} className="rounded-xl border-2 border-slate-100 p-3 text-xs">
+                <p className="font-bold text-slate-800">{TEAM_LABEL[r]}</p>
+                {state.team![r].length ? state.team![r].map(m => <p key={m.id} className="text-slate-600">{m.name} <span className="font-mono text-slate-400">({m.login}{m.region ? ` — ${m.region}` : ''})</span></p>) : <p className="font-bold text-rose-700">Manquant</p>}
+              </div>
+            ))}
+          </div>
+          {state.settings.financeEmail && <p className="flex items-center gap-1.5 text-xs text-slate-600"><Mail className="h-3.5 w-3.5" /> Service financier : {state.settings.financeEmail}</p>}
+        </section>
+      )}
+    </div>
+  );
+};

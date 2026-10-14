@@ -1,4 +1,4 @@
-# Sécurité des données et vie privée — Ticket Nde Biso v2.5.0
+# Sécurité des données et vie privée — Ticket Nde Biso v2.6.0
 
 Ce document présente les audits de la plateforme (octobre 2026) : comment les données des utilisateurs sont protégées, ce qui a été corrigé dans les versions 2.2.0, 2.2.2, 2.3.1, 2.3.4 (volatilité des données et tests d'attaque) et 2.4.4 (audit final avant XAMPP), qui voit quoi, et ce qui reste à faire de votre côté avant la mise en service.
 
@@ -224,6 +224,25 @@ Points relevés et corrigés dans la 2.4.4 :
 Compteur de visiteurs (2.4.2) relu : corps limité à 1 Ko, valeurs tronquées, aucune donnée personnelle enregistrée, adresses tenues en mémoire un jour au plus, chiffres détaillés réservés à l'administrateur.
 
 Risque résiduel : XAMPP n'est pas un serveur durci pour Internet. Il convient au test et à un pilote ; pour un public large, préférez le NAS Synology ou un VPS (guides fournis).
+
+### Version 2.6.0 (14 octobre 2026) : séparation des tâches sur l'argent qui sort
+
+- **Quatre personnes** dès l'installation : l'administrateur de la plateforme (technique) et l'équipe de
+  validation (Chef d'entreprise, Responsable commercial, Admin financier). L'administrateur ne valide aucun
+  reversement ; un compte administrateur piraté ne peut donc plus, seul, faire sortir de l'argent.
+- **Trois validations distinctes et ordonnées** par reversement ; la même personne ne peut pas valider deux
+  étapes ni sa propre demande, même après un changement de rôle. Chaque validation exige une session confirmée
+  (mot de passe et code de double authentification récents) ; la double authentification est exigible pour ces
+  trois rôles comme pour l'administrateur.
+- **Demande figée** : l'organisateur ne peut ni la modifier ni la supprimer ; seul l'Admin financier la modifie,
+  avec motif, avant/après conservés et circuit relancé ; nouveau sceau d'intégrité à chaque modification.
+- **Comptes ouverts après vérification des documents** : plus aucune inscription en ligne d'organisateur ou de
+  partenaire ; liste des pièces vérifiées, date et auteur conservés.
+- **Moindre accès** : l'équipe ne voit ni les billets ni les acheteurs ; seul l'Admin financier voit les
+  coordonnées complètes de destination ; les comptes bancaires de l'entreprise ne sont jamais envoyés aux
+  organisateurs.
+- **Traçabilité** : chaque commande payée porte le compte d'encaissement, la commission et la part de
+  l'organisateur ; chaque virement de commission est scellé ; la trésorerie se rapproche du relevé bancaire.
 
 ### Version 2.5.0 (14 octobre 2026) : chiffrement au repos, sceaux, filtrage, tests avancés
 

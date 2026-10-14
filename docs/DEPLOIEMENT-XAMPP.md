@@ -52,6 +52,7 @@ XAMPP fournit la base de données (MariaDB) et, pour la mise en ligne, le serveu
    - choisit un **code d'installation** et une **clé de chiffrement** (`TNB_DATA_KEY`) et les écrit dans ce fichier ;
    - vérifie Node.js, MariaDB, la base, l'utilisateur et `max_allowed_packet`, et dit quoi corriger si besoin.
 3. Notez le **code d'installation** affiché, puis ouvrez **http://localhost:3000/pro** : saisissez ce code et créez le compte administrateur.
+   Depuis la 2.6.0, créez aussi l'équipe de validation des reversements sur le même écran ([VALIDATION-REVERSEMENTS.md](VALIDATION-REVERSEMENTS.md)).
 4. Suivez le **Guide utilisateur** : paramètres, personnalisation, organisateurs, événements, ventes, portique.
 
 Adresses pendant le test :

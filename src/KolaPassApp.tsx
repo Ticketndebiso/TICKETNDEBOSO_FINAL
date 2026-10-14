@@ -13,11 +13,12 @@ import { ClientPortal } from './components/ClientPortal';
 import { SvgQrCode } from './components/SvgQrCode';
 import { OnlineOrdersView } from './components/OnlineOrdersView';
 import { DashboardView } from './components/DashboardView';
+import { FinanceView } from './components/FinanceView';
 
-type Tab = SubTab | 'admin' | 'orders' | 'dashboard';
+type Tab = SubTab | 'admin' | 'orders' | 'dashboard' | 'finance';
 type StaffRole = Exclude<ServerUser['role'], 'client'>;
 
-const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de contrôle' } as const;
+const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de contrôle', ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', finance: 'Admin financier' } as const;
 
 /** Onglets visibles selon le rôle. */
 function tabsFor(role: StaffRole, counts: { batches: number; passes: number; logs: number; orders?: number }) {
@@ -30,6 +31,7 @@ function tabsFor(role: StaffRole, counts: { batches: number; passes: number; log
     { id: 'passes', label: `Billets (${counts.passes})`, roles: ['admin', 'organizer', 'agent'] },
     { id: 'logs', label: `Journal des scans (${counts.logs})`, roles: ['admin', 'organizer', 'agent'] },
     { id: 'organizers', label: 'Reversements', roles: ['admin', 'organizer'] },
+    { id: 'finance', label: 'Finance (reversements)', roles: ['ceo', 'commercial', 'finance', 'admin'] },
     { id: 'monetization', label: 'Rentabilité', roles: ['admin'] },
     { id: 'admin', label: 'Administration', roles: ['admin'] },
   ];
@@ -173,7 +175,7 @@ export const KolaPassApp: React.FC = () => {
       <div className="min-h-screen flex items-center justify-center bg-sky-50 p-4">
         <div className="w-full max-w-sm space-y-3 rounded-2xl border-2 border-slate-300 bg-white p-5 text-xs shadow-xl">
           <h1 className="text-base font-black text-slate-950">Double authentification obligatoire</h1>
-          <p className="text-slate-600">Pour protéger les données des clients et l'argent des ventes, l'administrateur exige un code à 6 chiffres en plus du mot de passe pour les comptes administrateur et organisateur. Installez Google Authenticator ou Microsoft Authenticator sur votre téléphone, puis activez-la ci-dessous.</p>
+          <p className="text-slate-600">Pour protéger les données des clients et l'argent des ventes, l'administrateur exige un code à 6 chiffres en plus du mot de passe pour les comptes administrateur, organisateur et de l'équipe financière. Installez Google Authenticator ou Microsoft Authenticator sur votre téléphone, puis activez-la ci-dessous.</p>
           <TwoFactorBox user={user} onUserChange={u => setUser(u)} notify={notify} />
           <button type="button" onClick={logout} className="w-full rounded-lg border-2 border-rose-400 py-1.5 font-bold text-rose-800 hover:bg-rose-50">Se déconnecter</button>
         </div>
@@ -241,6 +243,8 @@ export const KolaPassApp: React.FC = () => {
             userName={user.name} todo={pending}
             organizersCount={user.role === 'admin' ? { approved: state.users.filter(u => u.role === 'organizer' && u.active && (u.organizerStatus || 'approved') === 'approved').length, total: state.users.filter(u => u.role === 'organizer').length } : undefined}
           />
+        ) : tab === 'finance' ? (
+          <FinanceView state={state} user={user} onChanged={() => refresh(true)} onNotify={notify} />
         ) : tab === 'admin' ? (
           <div className="space-y-6">
             <AdminControl state={state} onChanged={() => refresh(true)} onNotify={notify} />
@@ -275,6 +279,7 @@ export const KolaPassApp: React.FC = () => {
             plans={state.settings.plans || []}
             organizerAccount={user.role === 'organizer' ? { plan: user.plan, status: user.organizerStatus } : undefined}
             organizerPayoutLabel={user.role === 'organizer' ? payoutLabel(user.payoutInfo) || undefined : undefined}
+            financeEmail={state.settings.financeEmail}
             onCreateEvent={data => mutate(() => op<TicketingEvent>('POST', '/api/events', data), 'Événement créé.')}
             onPurchaseTicketPasses={payload => mutate(async () => (await op<{ passes: EventTicketPass[] }>('POST', '/api/passes/sell', payload)).passes, 'Billets émis.')}
             onGenerateBatch={payload => mutate(() => op<{ batch: TicketBatchRange; passes: EventTicketPass[] }>('POST', '/api/batches', payload), 'Plage générée.')}
@@ -286,7 +291,7 @@ export const KolaPassApp: React.FC = () => {
             onUpdateEvent={(id, data) => mutate(() => op('PATCH', `/api/events/${id}`, data), 'Événement modifié.')}
             onSetOnlineSale={(id, open) => { mutate(() => op('PATCH', `/api/events/${id}`, { onlineSale: open }), open ? 'Vente en ligne ouverte.' : 'Vente en ligne fermée.').catch(() => {}); }}
             onSetEventStatus={(id, status) => { mutate(() => op('PATCH', `/api/events/${id}`, { status }), status === 'completed' ? 'Événement clôturé.' : 'Événement rouvert.').catch(() => {}); }}
-            onRequestOrganizerPayout={payload => { mutate(() => op('POST', '/api/payouts', payload), 'Demande de reversement envoyée à l\'administrateur.').catch(() => {}); }}
+            onRequestOrganizerPayout={payload => { mutate(() => op('POST', '/api/payouts', payload), 'Demande de reversement envoyée au service financier (validation en trois étapes). Elle n\'est plus modifiable : écrivez au service financier pour toute correction.').catch(() => {}); }}
             onBlacklistPass={(id, reason) => { mutate(() => op('POST', `/api/passes/${id}/blacklist`, { reason }), 'Billet bloqué.').catch(() => {}); }}
             onReactivatePass={id => { mutate(() => op('POST', `/api/passes/${id}/reactivate`, {}), 'Billet réactivé.').catch(() => {}); }}
             onSyncOfflineScans={async (scans: OfflineScanItem[]) => {
@@ -330,7 +335,7 @@ const AccountMenu: React.FC<{ user: ServerUser; onUserChange: (u: ServerUser) =>
         <input type="password" aria-label="Nouveau mot de passe" placeholder="Nouveau (10 caractères min.)" required value={next} onChange={e => setNext(e.target.value)} className="w-full rounded-lg border-2 border-slate-300 px-2 py-1.5" />
         <button disabled={busy} className="w-full rounded-lg border-2 border-slate-800 bg-slate-800 py-1.5 font-bold text-white disabled:opacity-50">Enregistrer</button>
       </form>
-      {(user.role === 'admin' || user.role === 'organizer') && <TwoFactorBox user={user} onUserChange={onUserChange} notify={notify} />}
+      {['admin', 'organizer', 'ceo', 'commercial', 'finance'].includes(user.role) && <TwoFactorBox user={user} onUserChange={onUserChange} notify={notify} />}
       <a href="/api/me/donnees" download className="block w-full rounded-lg border-2 border-slate-300 py-1.5 text-center font-bold text-slate-700 hover:border-slate-800">Télécharger mes données</a>
       <button type="button" onClick={onLogout} className="w-full rounded-lg border-2 border-rose-400 py-1.5 font-bold text-rose-800 hover:bg-rose-50">Se déconnecter</button>
     </div>

@@ -378,6 +378,7 @@ sudo systemctl reload caddy
 
 1. Ouvrez `https://VOTRE_DOMAINE/pro`.
 2. Saisissez le **code d'installation** affiché par l'installateur (`SETUP_CODE`), puis créez le **compte administrateur** : identifiant et mot de passe d'au moins 10 caractères.
+   Depuis la 2.6.0, le même écran crée aussi l'**équipe de validation des reversements** (Chef d'entreprise, Responsable commercial, Admin financier) : voir [VALIDATION-REVERSEMENTS.md](VALIDATION-REVERSEMENTS.md).
 3. Menu de votre nom → **Double authentification** : activez-la, avec Google Authenticator, Microsoft Authenticator ou Aegis. C'est indispensable pour l'administrateur.
 4. **Administration** :
    - **Personnalisation** : nom du site, logo texte, titres de la page d'accueil, pied de page ;

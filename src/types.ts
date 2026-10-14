@@ -319,7 +319,9 @@ export interface EventArchiveSummary {
   tiers: Array<{ name: string; sold: number; capacity: number }>;
 }
 
-export type UserRole = 'admin' | 'organizer' | 'agent';
+/** admin : plateforme ; ceo, commercial, finance : équipe de validation des reversements (2.6.0). */
+export type UserRole = 'admin' | 'organizer' | 'agent' | 'ceo' | 'commercial' | 'finance';
+export type TeamRole = 'ceo' | 'commercial' | 'finance';
 
 export interface UserSession {
   id: string;
@@ -452,9 +454,19 @@ export interface OrganizerPayout {
   amountUSD: number;
   paymentRail: FintechRail;
   destinationAccount: string;
-  status: 'pending' | 'completed' | 'rejected';
+  /** Circuit : pending (Chef d'entreprise) → ceo_approved (Responsable commercial) → commercial_approved (Admin financier) → completed. */
+  status: 'pending' | 'ceo_approved' | 'commercial_approved' | 'completed' | 'rejected';
   requestedAt: string;
+  requestedBy?: string;
+  /** Référence de la demande (REV-AAAA-NNNNN). */
+  reference?: string;
   completedAt?: string;
   transferReference?: string;
   rejectReason?: string;
+  /** Validations successives (trois personnes distinctes). */
+  approvals?: Array<{ step: string; role: TeamRole; by: string; at: string; decision: 'approved' | 'completed' | 'rejected'; reason?: string }>;
+  /** Modifications faites par l'Admin financier (sur demande écrite), avant/après. */
+  amendments?: Array<{ at: string; by: string; reason: string; before: { amountUSD: number; destinationAccount: string }; after: { amountUSD: number; destinationAccount: string } }>;
+  financeNotified?: { at?: string; status: string };
+  paidFrom?: string;
 }
