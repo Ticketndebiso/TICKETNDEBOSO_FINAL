@@ -15,3 +15,4 @@ deploy/certs/
 # Réglages XAMPP réels (secrets)
 deploy/xampp/local.env
 deploy/xampp/en-ligne.env
+deploy/cloudflare-tunnel/tunnel.env
