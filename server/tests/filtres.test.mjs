@@ -14,8 +14,9 @@ const refused = (fn, field) => { try { fn(); return false; } catch (e) { return 
 
 // --- Règles de base -----------------------------------------------------------------------------------
 ok(text('  Mama Kabila  ', 'nom') === 'Mama Kabila', 'texte : espaces de bord retirés');
+ok(text('+243 810 000 001', 'compte') === '+243 810 000 001' && text('M-Pesa +243810000001', 'compte'), 'texte : numéro international +243 accepté');
 ok(refused(() => text('<script>alert(1)</script>', 'nom'), 'nom'), 'texte : balise refusée');
-ok(refused(() => text('=HYPERLINK("http://x")', 'nom')) && refused(() => text('+243 cmd', 'nom')) && refused(() => text('@SUM(A1)', 'nom')), 'texte : formule de tableur refusée (= + @)');
+ok(refused(() => text('=HYPERLINK("http://x")', 'nom')) && refused(() => text('+cmd|"/c calc"', 'nom')) && refused(() => text('+A1+A2', 'nom')) && refused(() => text('@SUM(A1)', 'nom')), 'texte : formule de tableur refusée (=, @, + suivi de lettres)');
 ok(refused(() => text('Jean\r\nBcc: x', 'nom')) && refused(() => text('a\u0000b', 'nom')) && refused(() => text('a b', 'nom')), 'texte : retour chariot, octet nul et séparateur de ligne refusés');
 ok(refused(() => text('x'.repeat(121), 'nom')), 'texte : longueur plafonnée');
 ok(refused(() => text({ a: 1 }, 'nom')) && refused(() => text(['a'], 'nom')), 'texte : objet ou liste refusés');

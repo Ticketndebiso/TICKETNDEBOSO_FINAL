@@ -6,13 +6,14 @@
 // douteuse est REFUSÉE avec un message clair, jamais « corrigée » en silence :
 //   - caractères de contrôle (retour chariot, tabulation, octet nul…) : refusés partout ;
 //   - balises < > : refusées dans les noms et textes (rien d'exécutable ne peut être enregistré) ;
-//   - texte commençant par = + @ : refusé (formules dans un export tableur) ;
+//   - texte commençant par = ou @, ou + non suivi d'un chiffre : refusé (formules dans un export tableur) ;
 //   - montants : nombres finis, positifs, 2 décimales au plus, plafonnés ;
 //   - identifiants, références, numéros : formats fixes.
 
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
 const MARKUP = /[<>]/;
-const FORMULA = /^[=+@]/;
+// « + » suivi d'un chiffre reste permis (numéro international +243…).
+const FORMULA = /^(=|@|\+(?![\d\s(]))/;
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 
 /** Refus d'une donnée d'entrée : réponse 400 avec le champ en cause (traitée par app.mjs). */
