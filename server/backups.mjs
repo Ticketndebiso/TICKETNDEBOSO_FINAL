@@ -166,7 +166,16 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
     // La version repart au-dessus de l'actuelle : les postes connectés rechargent tout.
     const version = Math.max(store.read().version || 0, data.version || 0) + 1;
     await store.replace({ ...data, version, sessions: [] });
-    await store.write(d => { sealDatabaseSecrets(d); sealMissing(d); });
+    await store.write(d => {
+      sealDatabaseSecrets(d); sealMissing(d);
+      // 2.9.0 : une ancienne sauvegarde ramènerait en « à payer » des reversements déjà payés depuis (double
+      // paiement). Toute demande encore ouverte dans la sauvegarde est donc refusée : elle se relance si besoin.
+      const at = new Date().toISOString();
+      for (const p of d.payouts || []) {
+        if (!['pending', 'ceo_approved', 'commercial_approved', 'admin_approved'].includes(p.status)) continue;
+        Object.assign(p, { status: 'rejected', completedAt: at, decidedBy: 'Restauration', rejectReason: `Restauration d'une sauvegarde (${note}) : demande à relancer, par précaution contre un double paiement.` });
+      }
+    });
     await store.flush?.();
     log(`Sauvegarde restaurée (${note}) — état précédent conservé dans ${safety.name}`);
     return { safety: safety.name };

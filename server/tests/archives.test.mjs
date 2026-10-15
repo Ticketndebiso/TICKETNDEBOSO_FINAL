@@ -72,6 +72,7 @@ async function suite(label, store, dataDir) {
   const payR = await team.finance('POST', '/api/payouts', { eventId: old.id, amountUSD: 27, destinationAccount: '0810000002' });
   ok(payR.status === 201 || payR.status === 200, `[${label}] demande lancée par l'Admin financier`, payR.json);
   const pay = payR.json.result;
+  await team.finance('POST', '/api/deposits', { eventId: old.id, amountUSD: 30, reference: 'BORD-ARCH-1' }); // espèces du guichet déposées (2.9.0)
   r = await approveAll(team, pay.id, 'MPESA-1', finance2);
   ok(r.status === 200, `[${label}] reversement validé (Chef d'entreprise, Responsable commercial, administrateur) puis payé par un autre Admin financier`, r.json);
   r = await admin('GET', '/api/archives');

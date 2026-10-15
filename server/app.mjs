@@ -135,6 +135,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
 
   // Tâche de fond : expiration des réservations + vérification des paiements dont le retour s'est perdu.
   let sweeping = false;
+  const lastChecked = new Map(); // commande → dernière vérification auprès du prestataire de paiement
   let lastRetention = 0;
   const sweeper = setInterval(async () => {
     if (sweeping) return;
@@ -161,8 +162,12 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const toCheck = (store.read().orders || [])
         .filter(o => o.provider === payment.name && payment.name !== 'simulation' && ['pending', 'expired'].includes(o.status)
           && now - Date.parse(o.createdAt) > 20_000 && now - Date.parse(o.expiresAt) < 24 * 3600_000)
+        // 2.9.0 : par roulement, les commandes vérifiées il y a le plus longtemps d'abord (avant, seules les 20 plus
+        // récentes l'étaient : au-delà de 20 paniers en attente, un client qui avait payé pouvait rester sans billet).
+        .sort((a, b) => (lastChecked.get(a.id) || 0) - (lastChecked.get(b.id) || 0))
         .slice(0, 20);
-      for (const o of toCheck) await refreshOrder(o.id);
+      for (const o of toCheck) { lastChecked.set(o.id, now); await refreshOrder(o.id); }
+      if (lastChecked.size > 50_000) lastChecked.clear();
     } catch (e) { console.error('Tâche des paiements :', e); } finally { sweeping = false; }
   }, 30_000);
   sweeper.unref?.();
@@ -570,7 +575,10 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       }
       if (!orderMatch[2] && m === 'GET') {
         const o = await refreshOrder(id);
-        return send(res, 200, { order: orderView(store.read(), o) });
+        const view = orderView(store.read(), o);
+        // Personnel qui n'est pas l'acheteur : ni le numéro Mobile Money du payeur, ni les détails de la passerelle.
+        if (o.userId !== user.id && user.role !== 'admin') { delete view.payPhone; delete view.paymentAction; delete view.providerOrderNumber; delete view.providerCandidates; }
+        return send(res, 200, { order: view });
       }
       if (orderMatch[2] === '/simulate' && m === 'POST') {
         // Paiement fictif (MODE TEST uniquement) : le client confirme ou refuse.
@@ -903,7 +911,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const { user } = s2;
       // Identité confirmée récemment (mot de passe) : une session volée ne peut pas lier SON téléphone au compte.
       requireConfirmed(s2);
-      if (!['admin', 'organizer'].includes(user.role)) throw new HttpError(403, 'Double authentification réservée aux administrateurs et organisateurs.');
+      // Équipe de validation comprise (2.9.0) : la double authentification lui est exigée en exploitation.
+      if (!['admin', 'organizer', ...TEAM_ROLES].includes(user.role)) throw new HttpError(403, 'Double authentification réservée aux administrateurs, aux organisateurs et à l\'équipe de validation.');
       if (user.totpEnabled) throw new HttpError(409, 'Double authentification déjà activée : désactivez-la d\'abord (mot de passe + code) pour changer de téléphone.');
       const secret = newTotpSecret();
       await store.write(d => { d.users.find(x => x.id === user.id).totpPending = sealSecret(secret); });
@@ -1097,18 +1106,33 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
           t.teamApproved = { by: me.name, byId: me.id, at: new Date().toISOString(), createdBy: t.teamPending.by };
           t.teamPending = undefined;
           audit(d, me, 'Équipe : membre confirmé', `${t.login} (${TEAM_LABEL[t.role]}) — ajouté par ${t.teamApproved.createdBy}`);
-        } else if (body.action === 'resetPassword') {
-          Object.assign(t, { passwordHash: tempHash, mustChangePassword: true, lockedUntil: undefined, failedAttempts: 0 });
+        } else if (body.action === 'resetPassword' || body.action === 'resetTotp') {
+          if (body.action === 'resetPassword') Object.assign(t, { passwordHash: tempHash, mustChangePassword: true, lockedUntil: undefined, failedAttempts: 0 });
+          else Object.assign(t, { totpSecret: undefined, totpPending: undefined, totpEnabled: false });
           d.sessions = d.sessions.filter(z => z.userId !== t.id);
-          audit(d, me, 'Équipe : mot de passe réinitialisé', t.login);
-        } else if (body.action === 'resetTotp') {
-          Object.assign(t, { totpSecret: undefined, totpPending: undefined, totpEnabled: false });
-          d.sessions = d.sessions.filter(z => z.userId !== t.id);
-          audit(d, me, 'Équipe : double authentification réinitialisée', t.login);
+          // 2.9.0 : le compte réinitialisé repasse « à confirmer » par un AUTRE membre que l'auteur de la
+          // réinitialisation. Un membre ne peut donc pas prendre le compte d'un collègue pour valider deux étapes.
+          t.teamPending = { by: me.name, byId: me.id, at: new Date().toISOString(), reason: body.action };
+          audit(d, me, body.action === 'resetPassword' ? 'Équipe : mot de passe réinitialisé' : 'Équipe : double authentification réinitialisée', `${t.login} — compte à reconfirmer par un autre membre`);
         } else throw new HttpError(400, 'Action inconnue.');
         return t;
       });
-      return send(res, 200, { user: publicUser(x), temporaryPassword: temp });
+      let delivered = null;
+      if (body.action === 'resetPassword' || body.action === 'resetTotp') {
+        const db = store.read();
+        const brand = brandOf(db.settings).brandName;
+        const what = body.action === 'resetPassword' ? 'votre mot de passe a été réinitialisé' : 'votre double authentification a été réinitialisée';
+        // Le mot de passe provisoire part chez le titulaire quand la messagerie fonctionne : l'auteur ne le voit pas.
+        if (x.email) {
+          const st = await mailTo(x.email, `[${brand}] Compte d'équipe : ${what}`, `Bonjour ${x.name},\n\n${s.user.name} a demandé une réinitialisation : ${what}.${temp ? `\nMot de passe provisoire : ${temp} (à changer à la connexion).` : ''}\nVotre compte doit ensuite être reconfirmé par un autre membre de l'équipe avant toute validation.\n\nSi vous n'êtes pas à l'origine de cette demande, prévenez immédiatement le Chef d'entreprise et le service financier.`);
+          if (st === 'envoyé') delivered = x.email.replace(/^(.).*(@.*)$/, '$1•••$2');
+        }
+        // Les autres membres et les administrateurs sont prévenus (une réinitialisation abusive ne passe pas inaperçue).
+        for (const o of db.users.filter(u => (isTeam(u) || u.role === 'admin') && u.active !== false && u.email && u.id !== x.id && u.id !== s.user.id)) {
+          await mailTo(o.email, `[${brand}] Réinitialisation d'un compte d'équipe`, `${s.user.name} a réinitialisé le compte de ${x.name} (${TEAM_LABEL[x.role]}) : ${body.action === 'resetPassword' ? 'mot de passe' : 'double authentification'}.\nCe compte ne peut plus rien valider tant qu'un autre membre ne l'a pas reconfirmé, après avoir vérifié auprès de la personne.`);
+        }
+      }
+      return send(res, 200, { user: publicUser(x), temporaryPassword: delivered ? null : temp, sentTo: delivered || undefined });
     }
 
     // ----- Contrat de billetterie et accord de partenariat : PAS publics. Réservés aux organisateurs connectés
@@ -1198,7 +1222,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const { user } = s;
         const body = await readBody(req);
         // Décision d'un reversement (argent), ou levée de la double authentification obligatoire.
-        if (/^\/api\/(payouts\/|transfers|deposits)/.test(p) || (p === '/api/settings' && (body.require2fa === false || body.bankAccounts || body.financeEmail !== undefined))) requireConfirmed(s);
+        if (/^\/api\/(payouts|transfers|deposits)(\/|$)/.test(p) || (p === '/api/settings' && (body.require2fa === false || body.bankAccounts || body.financeEmail !== undefined))) requireConfirmed(s);
         let result = await store.write(d => fn(d, d.users.find(x => x.id === user.id), body, match[1]));
         if (after) await after(result);
         if (user.role === 'agent') result = redactForAgent(result);

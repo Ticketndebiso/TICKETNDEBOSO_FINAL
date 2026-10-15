@@ -63,7 +63,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
   const [amend, setAmend] = useState<{ id: string; amountUSD: string; destinationAccount: string; reason: string } | null>(null);
   const [transfer, setTransfer] = useState({ amountUSD: '', reference: '', note: '' });
   const [filter, setFilter] = useState<'open' | 'all' | 'completed' | 'rejected'>('open');
-  const [teamTemp, setTeamTemp] = useState<{ name: string; password: string } | null>(null);
+  const [teamTemp, setTeamTemp] = useState<{ name: string; password?: string | null; sentTo?: string } | null>(null);
   const t: Treasury | undefined = state.treasury;
   const role = user.role;
   const isFinance = role === 'finance';
@@ -188,7 +188,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
                   if (due && p.amountUSD > due.validated.netUSD && new Date(due.eventDate).getTime() < Date.now()) warn.push(`montant supérieur à la part validée au portique (${usd(due.validated.netUSD)})`);
                   return warn.length ? <p className="flex items-start gap-1.5 rounded-lg bg-amber-100/70 px-2 py-1.5 text-[11px] font-semibold text-amber-950"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> À contrôler : {warn.join(' ; ')}.</p> : null;
                 })()}
-                {p.amendments?.length ? <p className="text-[11px] text-amber-900">Modifiée par l'Admin financier : {p.amendments.map(a => `${usd(a.before.amountUSD)} → ${usd(a.after.amountUSD)} (${a.reason})`).join(' ; ')}</p> : null}
+                {p.amendments?.length ? <p className="text-[11px] font-semibold text-amber-900">Modifiée par l'Admin financier : {p.amendments.map(a => `${usd(a.before.amountUSD)} → ${usd(a.after.amountUSD)}${a.after.destinationAccount !== a.before.destinationAccount ? ' · DESTINATION CHANGÉE (coordonnées vérifiées du bénéficiaire)' : ''} (${a.reason}, par ${a.by})`).join(' ; ')}</p> : null}
                 {selfInitiated(p) ? (
                   <p className="rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] font-semibold text-slate-700">Demande lancée par vous : le transfert est fait par un autre Admin financier.</p>
                 ) : (
@@ -302,14 +302,16 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
                   <div key={m.id} className="flex flex-wrap items-center justify-between gap-1 py-0.5">
                     <p className="text-slate-600">{m.name} <span className="font-mono text-slate-400">({m.login}{m.region ? ` — ${m.region}` : ''})</span>{m.pending && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-900">à confirmer</span>}</p>
                     {!isAdminUser && m.id !== user.id && (
-                      <button type="button" disabled={busy} title="Mot de passe oublié : nouveau mot de passe provisoire" onClick={() => { if (window.confirm(`Réinitialiser le mot de passe de ${m.name} ?`)) run(async () => { const r2 = await api<{ temporaryPassword: string }>('POST', `/api/team/${m.id}`, { action: 'resetPassword' }); setTeamTemp({ name: m.name, password: r2.temporaryPassword }); }, 'Mot de passe réinitialisé.'); }} className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-600 underline"><KeyRound className="h-3 w-3" /> Réinitialiser</button>
+                      <button type="button" disabled={busy} title="Mot de passe oublié : nouveau mot de passe provisoire" onClick={() => { if (window.confirm(`Réinitialiser le mot de passe de ${m.name} ?`)) run(async () => { const r2 = await api<{ temporaryPassword?: string | null; sentTo?: string }>('POST', `/api/team/${m.id}`, { action: 'resetPassword' }); setTeamTemp({ name: m.name, password: r2.temporaryPassword, sentTo: r2.sentTo }); }, 'Mot de passe réinitialisé.'); }} className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-600 underline"><KeyRound className="h-3 w-3" /> Réinitialiser</button>
                     )}
                   </div>
                 )) : <p className="font-bold text-rose-700">Manquant</p>}
               </div>
             ))}
           </div>
-          {teamTemp && <p role="alert" className="rounded-xl border-2 border-emerald-400 bg-emerald-50 px-3 py-2 text-xs text-emerald-950">Mot de passe provisoire de {teamTemp.name} (à remettre en main propre, affiché une seule fois) : <strong className="font-mono">{teamTemp.password}</strong> <button type="button" className="ml-2 underline" onClick={() => setTeamTemp(null)}>Noté</button></p>}
+          {teamTemp && <p role="alert" className="rounded-xl border-2 border-emerald-400 bg-emerald-50 px-3 py-2 text-xs text-emerald-950">{teamTemp.sentTo
+            ? <>Réinitialisation faite : le mot de passe provisoire de {teamTemp.name} lui a été envoyé par e-mail ({teamTemp.sentTo}).</>
+            : teamTemp.password ? <>Mot de passe provisoire de {teamTemp.name} (à remettre en main propre, affiché une seule fois) : <strong className="font-mono">{teamTemp.password}</strong></> : <>Réinitialisation faite pour {teamTemp.name}.</>}{' '}Son compte doit maintenant être reconfirmé par un autre membre que vous. <button type="button" className="ml-2 underline" onClick={() => setTeamTemp(null)}>Noté</button></p>}
           <p className="text-[11px] text-slate-500">Mots de passe et double authentification des membres : réinitialisés par un autre membre de l'équipe, jamais par l'administrateur.</p>
           {state.settings.financeEmail && <p className="flex items-center gap-1.5 text-xs text-slate-600"><Mail className="h-3.5 w-3.5" /> Service financier : {state.settings.financeEmail}</p>}
         </section>

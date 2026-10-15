@@ -4,7 +4,7 @@ import http from 'node:http';
 import { createApp } from '../app.mjs';
 import { createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
-import { setDataKey } from '../auth.mjs';
+import { setDataKey, totpCode } from '../auth.mjs';
 import { DEFAULT_DOCUMENTS_VERSION, analyticsOf } from '../kolapass.mjs';
 import { TEAM, closeForPayout, createOrganizer, teamClients } from './equipe.mjs';
 
@@ -87,6 +87,25 @@ r = await team.finance('GET', '/api/state');
 e1 = r.json.events.find(x => x.id === ev.id);
 ok(e1.closed?.by === 'Admin' && e1.endSignaled?.by === 'Grace Ndaya', 'équipe : événement passé, avec fin signalée et clôture (qui, quand)');
 ok(!analyticsOf(store.read()).events.some(x => x.eventId === ev.id), 'événement clos : retiré des prévisions de remplissage');
+
+// --- Double authentification exigée : l'équipe peut l'activer (elle était refusée avant la 2.9.0) ----------
+r = await admin('PUT', '/api/settings', { require2fa: true });
+ok(r.status === 200, 'double authentification rendue obligatoire');
+r = await team.commercial('GET', '/api/state');
+ok(r.status === 403 && r.json.need2faSetup, 'membre de l\'équipe sans double authentification : invité à l\'activer', r.json);
+r = await team.commercial('POST', '/api/auth/2fa/setup', {});
+ok(r.status === 200 && r.json.secret, 'Responsable commercial : configuration de la double authentification autorisée', r.json);
+r = await team.commercial('POST', '/api/auth/2fa/enable', { code: totpCode(r.json.secret, Math.floor(Date.now() / 30000)) });
+ok(r.status === 200, 'double authentification activée');
+r = await team.commercial('GET', '/api/state');
+ok(r.status === 200 && Array.isArray(r.json.payouts), 'après activation : accès rétabli à l\'onglet financier', { s: r.status, j: r.json && Object.keys(r.json) });
+await admin('PUT', '/api/settings', { require2fa: false });
+
+// --- Stockage MySQL : chaque collection du serveur a sa table (les virements manquaient avant la 2.9.0) ------
+const { COLLECTION_KEYS } = await import('../store-core.mjs');
+const { COLLECTIONS: MYSQL_TABLES } = await import('../store-mysql.mjs');
+const missing = Object.keys(COLLECTION_KEYS).filter(k => !MYSQL_TABLES[k]);
+ok(missing.length === 0 && MYSQL_TABLES.transfers, 'MySQL : une table pour chaque collection (virements et dépôts compris)', missing);
 
 srv.close();
 console.log(`\n${passed} vérifications réussies (analyse prédictive, objectifs, événements de l'équipe).`);

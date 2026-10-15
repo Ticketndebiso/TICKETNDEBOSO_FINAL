@@ -153,6 +153,10 @@ mails.length = 0;
 r = await admin('PATCH', `/api/payouts/${pay.id}`, { status: 'approved' });
 ok(r.status === 200 && r.json.result.status === 'admin_approved', 'étape 3 : validation finale de l\'administrateur');
 ok(mails.some(m => m.to === TEAM.finance.email && /à payer/.test(m.subject)), 'e-mail aux Admins financiers : demande validée, transfert à effectuer', mails.map(m => m.subject));
+r = await team.finance('PATCH', `/api/payouts/${pay.id}`, { status: 'completed', reference: 'TROP-TOT-ESPECES' });
+ok(r.status === 409 && /pas encore déposées/.test(r.json.error), 'étape 4 : espèces du guichet pas encore déposées en banque, transfert refusé (2.9.0)', r.json);
+r = await team.finance('POST', '/api/deposits', { eventId: ev.id, amountUSD: 200, reference: 'RAW-BORD-0001' });
+ok(r.status === 200, 'dépôt des 200 $ d\'espèces du guichet enregistré');
 r = await team.finance('PATCH', `/api/payouts/${pay.id}`, { status: 'approved' });
 ok(r.status === 400, 'étape 4 : la référence du transfert est obligatoire');
 r = await team.finance('PATCH', `/api/payouts/${pay.id}`, { status: 'completed', reference: 'RAW-TRF-2026-0001' });
@@ -185,7 +189,18 @@ r = await team.finance('POST', `/api/payouts/${pay3.id}/amend`, { amountUSD: 80,
 let p3 = store.read().payouts.find(p => p.id === pay3.id);
 ok(r.status === 200 && p3.amountUSD === 80 && p3.status === 'pending' && p3.approvals.length === 0 && p3.amendments[0].before.amountUSD === 100, 'Admin financier : montant corrigé (100 → 80 $), circuit relancé à l\'étape 1, avant/après conservés', p3.amendments);
 r = await approveAll(team, pay3.id, 'RAW-TRF-2026-0002');
-ok(r.status === 200 && store.read().payouts.find(p => p.id === pay3.id).status === 'completed', 'demande modifiée : de nouveau tout le circuit, puis payée');
+ok(r.status === 409 && /modifié cette demande/.test(r.json.error), 'l\'Admin financier qui a modifié la demande n\'effectue pas le transfert (2.9.0)', r.json);
+const fin3 = await secondFinance(admin, mk, team, 'admin.finance3');
+r = await fin3('PATCH', `/api/payouts/${pay3.id}`, { status: 'completed', reference: 'RAW-TRF-2026-0002' });
+ok(r.status === 200 && store.read().payouts.find(p => p.id === pay3.id).status === 'completed', 'demande modifiée : de nouveau tout le circuit, puis payée par un autre Admin financier');
+await admin('PATCH', `/api/users/${store.read().users.find(x => x.login === 'admin.finance3').id}`, { active: false });
+
+// --- 2.9.0 : la destination ne devient jamais un compte saisi à la main ------------------------------------
+r = await orga.c('POST', '/api/payouts', { eventId: ev.id, amountUSD: 5 });
+const payD = r.json.result;
+r = await team.finance('POST', `/api/payouts/${payD.id}/amend`, { destinationAccount: 'Airtel Money +243990000000 — Inconnu', reason: 'Demande reçue par téléphone' });
+ok(r.status === 409 && /coordonnées vérifiées/.test(r.json.error), 'modification vers un compte saisi à la main : refusée (seules les coordonnées vérifiées du bénéficiaire)', r.json);
+await team.ceo('PATCH', `/api/payouts/${payD.id}`, { status: 'rejected', reason: 'Test destination' });
 
 // --- Falsification directe de la base ----------------------------------------------------------------------
 r = await partner.c('GET', '/api/state');
@@ -224,8 +239,16 @@ r = await admin('PATCH', `/api/users/${ceoUser.id}`, { resetPassword: true });
 ok(r.status === 403 && /autre membre/.test(r.json.error), 'administrateur : ne réinitialise pas le mot de passe d\'un membre de l\'équipe (il pourrait se connecter à sa place)');
 r = await admin('PATCH', `/api/users/${ceoUser.id}`, { role: 'commercial', region: 'Kinshasa' });
 ok(r.status === 403, 'administrateur : ne change pas le rôle d\'un membre de l\'équipe');
+mails.length = 0;
 r = await team.commercial('POST', `/api/team/${adjId}`, { action: 'resetPassword' });
-ok(r.status === 200 && r.json.temporaryPassword, 'réinitialisation par un autre membre de l\'équipe : possible, tracée');
+ok(r.status === 200 && (r.json.temporaryPassword || r.json.sentTo) && store.read().users.find(x => x.id === adjId).teamPending?.byId, 'réinitialisation par un autre membre : possible, tracée, et le compte repasse « à confirmer » (2.9.0)', r.json);
+ok(mails.some(m => m.to === TEAM.finance.email && /Réinitialisation d'un compte d'équipe/.test(m.subject)), 'les autres membres sont prévenus par e-mail de la réinitialisation');
+const adj2 = mk();
+await adj2('POST', '/api/auth/login', { login: 'ceo.adjoint', password: r.json.temporaryPassword });
+r = await team.commercial('POST', `/api/team/${adjId}`, { action: 'approve' });
+ok(r.status === 409, 'l\'auteur de la réinitialisation ne peut pas reconfirmer le compte (il pourrait s\'en servir pour valider deux étapes)');
+r = await team.finance('POST', `/api/team/${adjId}`, { action: 'approve' });
+ok(r.status === 200, 'compte reconfirmé par un troisième membre (Admin financier)');
 // Rôle changé directement dans la base : la même personne ne valide toujours pas deux étapes.
 await store.write(d => { d.users.find(x => x.id === ceoUser.id).role = 'commercial'; });
 r = await team.ceo('PATCH', `/api/payouts/${pay5.id}`, { status: 'approved' });

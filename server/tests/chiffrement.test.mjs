@@ -141,7 +141,8 @@ const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'tnb-clair-'));
 let s2 = createFileStore(dir2, { verify: true });
 await s2.write(d => {
   d.users.push({ id: 'u-old', role: 'organizer', name: 'Ancien', phone: '+243811112222', payoutInfo: { method: 'mobile', operator: 'M-Pesa', accountNumber: '0811112222', accountName: 'Ancien Titulaire' } });
-  d.payouts.unshift({ id: 'pay-old', eventId: 'e', amountUSD: 30, paymentRail: 'M-Pesa', destinationAccount: 'M-Pesa 0811112222', status: 'pending', requestedAt: new Date().toISOString() });
+  d.payouts.unshift({ id: 'pay-open', eventId: 'e', amountUSD: 12, paymentRail: 'M-Pesa', destinationAccount: 'M-Pesa 0811112222', status: 'pending', requestedAt: new Date().toISOString() });
+  d.payouts.unshift({ id: 'pay-old', eventId: 'e', amountUSD: 30, paymentRail: 'M-Pesa', destinationAccount: 'M-Pesa 0811112222', status: 'completed', requestedAt: new Date().toISOString() });
 });
 await s2.close();
 ok(fs.readFileSync(path.join(dir2, 'kolapass.json'), 'utf8').includes('0811112222'), 'sans clé (essai) : données en clair (avertissement au démarrage)');
@@ -151,7 +152,8 @@ const migrated = fs.readFileSync(path.join(dir2, 'kolapass.json'), 'utf8');
 ok(!migrated.includes('0811112222') && !migrated.includes('Ancien Titulaire'), 'avec la clé : base existante chiffrée automatiquement au démarrage');
 ok(s2.read().users[0].payoutInfo.accountNumber === '0811112222', 'migration : données intactes en mémoire');
 const n = await s2.write(d => sealMissing(d));
-ok(n === 1 && checkSeal('payouts', s2.read().payouts[0]), 'migration : reversements existants scellés une seule fois');
+ok(n === 1 && checkSeal('payouts', s2.read().payouts.find(p => p.id === 'pay-old')), 'migration : reversements terminés scellés une seule fois');
+ok(!s2.read().payouts.find(p => p.id === 'pay-open').seal, 'migration (2.9.0) : une demande encore ouverte n\'est jamais scellée d\'office (elle reste bloquée : à rejeter et relancer)');
 ok(await s2.write(d => sealMissing(d)) === 0, 'migration : pas de second scellement');
 await s2.close();
 

@@ -1025,6 +1025,9 @@ export function requestPayout(db, u, input) {
   // Bénéficiaire : le compte organisateur / partenaire propriétaire de l'événement.
   const owner = db.users.find(x => x.id === ev.ownerId && x.role === 'organizer') || null;
   const beneficiary = byFinance ? owner : u;
+  // 2.9.0 : l'argent ne part que vers des coordonnées VÉRIFIÉES. Un événement sans compte organisateur (créé par
+  // l'administrateur pour un tiers) doit d'abord être rattaché au compte de ce tiers.
+  if (!beneficiary) throw new HttpError(409, 'Cet événement n\'est rattaché à aucun compte organisateur : rattachez-le au compte du bénéficiaire (coordonnées de transfert vérifiées) avant tout reversement.');
   const amount = round2(num(body.amountUSD));
   if (!(amount > 0)) throw new HttpError(400, 'Montant invalide.');
   const available = payoutBalance(db, ev.id);
@@ -1043,7 +1046,8 @@ export function requestPayout(db, u, input) {
   let rail = RAILS.includes(body.paymentRail) ? body.paymentRail : 'M-Pesa';
   // Un compte organisateur existe : l'argent part uniquement vers ses coordonnées vérifiées, que la demande
   // vienne de lui ou de l'Admin financier (qui ne peut pas saisir un autre compte de destination).
-  if (beneficiary && (byFinance || isControlledOrganizer(beneficiary) || beneficiary.payoutInfo)) {
+  // 2.9.0 : sans exception (les anciens comptes « non contrôlés » saisissaient la destination librement).
+  if (beneficiary) {
     const who = byFinance ? `${beneficiary.name} : ` : '';
     if (organizerStatusOf(beneficiary) !== 'approved') throw new HttpError(403, `${who}compte organisateur pas encore validé par l'administrateur.`);
     if (!beneficiary.payoutInfo) throw new HttpError(409, byFinance ? `${who}coordonnées de transfert pas encore renseignées par l'organisateur.` : 'Renseignez d\'abord vos coordonnées de transfert.');
@@ -1154,8 +1158,9 @@ export function approvalChainProblem(db, p) {
     if (ids.has(a.byId)) return 'même personne sur deux étapes';
     ids.add(a.byId);
     if (!db.users.some(u => u.id === a.byId)) return `validateur ${i + 1} inconnu`;
-    // Demandes créées en 2.7.0 et après (chain 2) : chaque validation doit porter un sceau exact.
-    if (p.chain === 2 && integrityTag('x') !== null && a.sig !== integrityTag(approvalPayload(p, prev, a))) return `sceau de la validation ${i + 1} invalide`;
+    // 2.9.0 : toute validation doit porter un sceau exact, que le champ « chain » soit présent ou non (il pouvait
+    // être effacé dans la base pour sauter le contrôle). Validations non signées (avant la 2.7.0) : refus seul.
+    if (integrityTag('x') !== null && a.sig !== integrityTag(approvalPayload(p, prev, a))) return a.sig ? `sceau de la validation ${i + 1} invalide` : `validation ${i + 1} non signée (rejetez la demande et relancez-la)`;
     prev = a.sig;
   }
   return null;
@@ -1179,6 +1184,8 @@ export function decidePayout(db, u, id, input) {
   if (step.role !== u.role) throw new HttpError(409, `Ce reversement attend : ${step.label}.`);
   const approvals = p.approvals || [];
   if (approvals.some(a => a.byId === u.id) || p.requestedById === u.id) throw new HttpError(409, 'Une même personne ne peut pas valider deux étapes, ni sa propre demande.');
+  // 2.9.0 : l'Admin financier qui a modifié la demande (montant ou destination) n'effectue pas le transfert.
+  if (step.role === 'finance' && body.status !== 'rejected' && (p.amendments || []).some(a => a.byId === u.id)) throw new HttpError(409, 'Vous avez modifié cette demande : le transfert est effectué par un autre Admin financier.');
   // Validations précédentes falsifiées (étape sautée, validateur remplacé) : circuit bloqué (rejet seul possible).
   const chainProblem = approvalChainProblem(db, p);
   if (body.status !== 'rejected' && chainProblem) {
@@ -1198,6 +1205,15 @@ export function decidePayout(db, u, id, input) {
     Object.assign(p, { approvals, status: 'rejected', completedAt: at, rejectReason: reason, decidedBy: u.name });
   } else if (u.role === 'finance') {
     if (body.status !== 'completed') throw new HttpError(400, 'Admin financier : indiquez la référence du transfert effectué pour valider.');
+    // 2.9.0 : on ne reverse que l'argent réellement arrivé sur le compte d'encaissement : ventes en ligne, plus les
+    // espèces du guichet de l'administration DÉJÀ déposées en banque (sinon une vente fictive au guichet gonflerait
+    // le reversement, payé avec l'argent des autres organisateurs).
+    const due = duesOf(db, new Set([p.eventId])).events[0];
+    if (due) {
+      const depositedShare = due.adminCash.grossUSD > 0 ? Math.min(1, due.cashDepositedUSD / due.adminCash.grossUSD) : 0;
+      const payable = round2(due.online.netUSD + due.adminCash.netUSD * depositedShare - due.paidOutUSD);
+      if (p.amountUSD > payable + 0.005) throw new HttpError(409, `Espèces du guichet pas encore déposées en banque (${round2(due.cashNotDepositedUSD)} $ pour cet événement) : enregistrez le dépôt avant ce transfert. Payable maintenant : ${Math.max(0, payable)} $.`);
+    }
     approvals.push(signApproval(p, { step: step.status, role: u.role, byId: u.id, by: u.name, at, decision: 'completed' }));
     Object.assign(p, { approvals, status: 'completed', completedAt: at, transferReference: body.reference, decidedBy: u.name, paidFrom: accountLabel(db.settings.bankAccounts?.collection) || undefined });
   } else {
@@ -1234,9 +1250,16 @@ export function amendPayout(db, u, id, input = {}) {
   if (input.destinationAccount !== undefined && input.destinationAccount !== '') {
     const dest = str(input.destinationAccount, 80);
     if (/[<>\u0000-\u001f]/.test(dest) || /^[=@]/.test(dest)) throw new HttpError(400, 'Compte de destination invalide.');
+    // 2.9.0 : la destination ne peut devenir que les coordonnées VÉRIFIÉES du bénéficiaire (après un changement
+    // fait par l'organisateur et revérifié). Jamais un compte saisi ici à la main.
+    const ben = db.users.find(x => x.id === (p.beneficiaryId || db.events.find(e => e.id === p.eventId)?.ownerId) && x.role === 'organizer');
+    const verified = ben?.payoutInfo?.verifiedAt ? payoutLabel(ben.payoutInfo) : null;
+    if (ben && dest !== verified) throw new HttpError(409, 'Destination : seules les coordonnées vérifiées du bénéficiaire sont acceptées. L\'organisateur modifie ses coordonnées, elles sont revérifiées, puis vous les reprenez ici.');
     after.destinationAccount = dest;
+    if (ben) after.paymentRail = ben.payoutInfo.method === 'bank' ? 'Virement bancaire' : ben.payoutInfo.operator;
   }
   if (after.amountUSD === before.amountUSD && after.destinationAccount === before.destinationAccount) throw new HttpError(400, 'Aucune modification.');
+  if (after.paymentRail === undefined) delete after.paymentRail;
   const amendments = p.amendments || [];
   amendments.push({ at: nowIso(), byId: u.id, by: u.name, reason, before, after });
   Object.assign(p, after, { amendments, approvals: [], status: 'pending', chain: 2 });

@@ -103,6 +103,8 @@ class Store(context: Context) {
         val arr = json.optJSONArray("passes") ?: JSONArray()
         for (i in 0 until arr.length()) {
             val p = arr.optJSONObject(i) ?: continue
+            // Billet « payé » en mode test (paiement simulé) : jamais valable, même hors ligne (2.9.0).
+            if (p.optBoolean("testPayment", false)) continue
             val code = p.optString("passCode").uppercase()
             val key = p.optString("offlineKey").lowercase()
             if (code.isBlank() && key.isBlank()) continue

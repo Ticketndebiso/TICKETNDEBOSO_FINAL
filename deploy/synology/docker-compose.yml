@@ -73,7 +73,7 @@ services:
           [ "$$s" -le 0 ] && s=$$((s + 86400))
           sleep "$$s"
           f=/sauvegardes/ticketndebiso-$$(date +%Y%m%d-%H%M).sql.gz
-          MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysqldump -h mysql -uroot --single-transaction --routines "$$MYSQL_DATABASE" | gzip > "$$f" && echo "Sauvegarde : $$f"
+          if MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysqldump -h mysql -uroot --single-transaction --routines "$$MYSQL_DATABASE" > "$${f%.gz}" && gzip -f "$${f%.gz}"; then echo "Sauvegarde : $$f"; else echo "ÉCHEC de la sauvegarde SQL ($$(date))" >&2; rm -f "$${f%.gz}" "$$f"; fi
           find /sauvegardes -name 'ticketndebiso-*.sql.gz' -mtime +30 -delete
         done
     volumes:
