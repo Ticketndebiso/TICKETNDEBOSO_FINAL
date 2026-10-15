@@ -61,7 +61,11 @@ const st = JSON.stringify(r.json);
 ok(sold.every(p => !st.includes(p.passCode)), 'point 1 : aucun code de billet complet dans la liste reçue par l\'agent');
 const agentPass = r.json.passes.find(p => p.id === sold[0].id);
 ok(/^E[^-]*-•+[A-Z2-9]{3}$/.test(agentPass.passCode), 'point 1 : l\'agent voit un code abrégé (affichage)', agentPass.passCode);
-ok(agentPass.offlineKey === offlineKeyOf(sold[0].qrSignature) && !st.includes(sold[0].qrSignature.replace('HMAC-SHA256:', '')), 'point 1 : empreinte hors ligne présente, signature absente');
+ok(agentPass.offlineKey === '' && !st.includes(sold[0].qrSignature.replace('HMAC-SHA256:', '')), 'point 1 (2.9.3) : sans autorisation de l\'administrateur, aucune empreinte hors ligne ; signature absente');
+r = await admin('PATCH', `/api/events/${ev.id}`, { offlineScan: true });
+ok(r.status === 200 && r.json.result.offlineScan?.by, 'point 1 (2.9.3) : l\'administrateur autorise le contrôle hors ligne');
+r = await agent('GET', '/api/state');
+ok(r.json.passes.find(p => p.id === sold[0].id).offlineKey === offlineKeyOf(sold[0].qrSignature) && r.json.events.find(e => e.id === ev.id).offlineScan, 'point 1 : empreinte hors ligne présente une fois autorisé');
 
 r = await agent('POST', '/api/scan', { code: sold[0].qrPayload, gate: 'Porte A' });
 ok(r.json.result.outcome === 'valid_entry' && !r.json.result.pass.passCode.startsWith(sold[0].passCode.slice(0, 8)), 'point 1 : QR signé accepté ; la réponse ne renvoie pas le code complet');

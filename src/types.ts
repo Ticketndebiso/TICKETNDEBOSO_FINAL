@@ -301,6 +301,8 @@ export interface TicketingEvent {
   /** Clôture (2.8.0) : fin signalée par l'auteur, puis événement déclaré clos par l'administrateur. */
   endSignaled?: { at: string; by: string; byId?: string };
   closed?: { at: string; by: string; byId?: string };
+  /** 2.9.3 : contrôle hors ligne autorisé par l'administrateur (désactivé par défaut). */
+  offlineScan?: { at: string; by: string; byId?: string };
   /** Validation par l'administrateur (absent : validé). */
   approval?: 'pending' | 'approved' | 'rejected';
   approvalReason?: string;
@@ -421,6 +423,8 @@ export interface AccessLogEntry {
   result: 'granted' | 'duplicate_denied' | 'invalid_unknown' | 'blacklisted_denied';
   notes?: string;
   offlineSynced?: boolean;
+  /** 2.9.3 : scan fait hors ligne alors que l'administrateur ne l'avait pas autorisé. */
+  offlineUnauthorized?: boolean;
 }
 
 export interface OfflineScanItem {

@@ -173,6 +173,8 @@ interface TicketingProjectViewProps {
   onSetEventStatus?: (eventId: string, status: 'upcoming' | 'completed') => void;
   /** Ouvre / ferme la vente en ligne d'un événement. */
   onSetOnlineSale?: (eventId: string, open: boolean) => void;
+  /** 2.9.3 : autorise / retire le contrôle hors ligne d'un événement (administrateur seul). */
+  onSetOfflineScan?: (eventId: string, allowed: boolean) => void;
   /** Modification d'un événement (titre, lieu, date…). */
   onUpdateEvent?: (eventId: string, data: EventEdit) => Promise<unknown>;
   /** Solde reversable par événement (calculé par le serveur). */
@@ -280,6 +282,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   financeEmail,
   onSetEventStatus,
   onSetOnlineSale,
+  onSetOfflineScan,
   balances,
   defaultCommissionPercent = 10,
   plans = [],
@@ -628,6 +631,12 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
     }
   };
 
+  // 2.9.3 : contrôle hors ligne possible seulement si l'administrateur l'a autorisé pour l'événement contrôlé
+  // (ou, sans événement choisi, pour au moins un événement en cours).
+  const offlineAllowed = scanEventId
+    ? !!events.find((e) => e.id === scanEventId)?.offlineScan
+    : events.some((e) => e.offlineScan && e.status !== 'completed');
+
   // Scan Verification Engine
   const scanBusyRef = useRef(false);
   const triggerScanVerification = async (codeToScan: string) => {
@@ -663,6 +672,13 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       }
       let outcome: ScanOutcome['outcome'];
       const passEvent = localPass ? events.find((e) => e.id === localPass!.eventId) : undefined;
+      // 2.9.3 : hors ligne, deux portiques ne se voient pas (un billet copié entrerait deux fois). Seuls les
+      // événements pour lesquels l'administrateur a autorisé le contrôle hors ligne se vérifient sans réseau.
+      if (localPass && !passEvent?.offlineScan) {
+        if (soundEnabled) playAlertBuzzer();
+        window.alert(`CONNEXION REQUISE\n\nLe contrôle hors ligne n'est pas autorisé par l'administrateur pour « ${localPass.eventTitle} ».\n\nNe laissez pas entrer : attendez le retour du réseau ou faites appel à un responsable.`);
+        return;
+      }
       if (!localPass) outcome = 'not_found';
       // 2.9.0 : mêmes refus qu'en ligne — billet de test (paiement simulé), autre événement que celui contrôlé,
       // événement clos.
@@ -700,6 +716,10 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       const status = (err as { status?: number })?.status || 0;
       // Refus du serveur (limite des saisies manuelles, droits…) : ce n'est pas une panne réseau.
       if (status >= 400 && status < 500) { window.alert(`${msg}\n\nLe billet n'a PAS été validé.`); return; }
+      if (!offlineAllowed) {
+        window.alert(`${msg}\n\nLe billet n'a PAS été validé.\n\nCONNEXION REQUISE : le contrôle hors ligne n'est pas autorisé par l'administrateur. Ne laissez pas entrer sans vérification.`);
+        return;
+      }
       if (window.confirm(`${msg}\n\nLe billet n'a PAS été validé. Passer en mode hors ligne (contrôle sur la dernière liste reçue) ?`)) setIsOfflineMode(true);
     } finally {
       scanBusyRef.current = false;
@@ -882,13 +902,19 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
             {/* Offline Mode Toggle Button */}
             <button
               type="button"
-              onClick={() => setIsOfflineMode((prev) => !prev)}
+              onClick={() => {
+                if (!isOfflineMode && !offlineAllowed) {
+                  window.alert('Contrôle hors ligne non autorisé : le scan se fait uniquement avec une connexion internet.\n\nSeul l\'administrateur peut autoriser le contrôle hors ligne pour un événement (onglet Événements).');
+                  return;
+                }
+                setIsOfflineMode((prev) => !prev);
+              }}
               className={`inline-flex items-center gap-1.5 rounded-xl border-2 px-3 py-2 text-xs font-bold transition-all shadow-2xs ${
                 isOfflineMode
                   ? 'border-amber-400 bg-amber-100 text-amber-950 animate-pulse'
-                  : 'border-sky-300 bg-white text-slate-700 hover:bg-sky-50'
+                  : offlineAllowed ? 'border-sky-300 bg-white text-slate-700 hover:bg-sky-50' : 'border-slate-200 bg-slate-50 text-slate-500'
               }`}
-              title="Active la validation locale sur cache sans connexion Internet au stade"
+              title={offlineAllowed ? 'Active la validation locale sur cache sans connexion Internet au stade' : 'Scan uniquement en ligne : le contrôle hors ligne n\'est pas autorisé par l\'administrateur'}
             >
               {isOfflineMode ? (
                 <>
@@ -1251,6 +1277,19 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                         className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
                       >
                         ✏️ Modifier (titre, lieu, date, présentation)
+                      </button>
+                    )}
+                    {role === 'admin' && onSetOfflineScan && ev.status !== 'completed' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allow = !ev.offlineScan;
+                          if (!allow || window.confirm(`Autoriser le contrôle HORS LIGNE pour « ${ev.title} » ?\n\nSans réseau, les portiques ne se voient pas : un même billet copié peut entrer une fois à chaque portique hors ligne. La fraude n'est détectée qu'à la synchronisation.\n\nN'autorisez que si le réseau du site est vraiment insuffisant.`)) onSetOfflineScan(ev.id, allow);
+                        }}
+                        className={`w-full rounded-lg border px-2 py-1 text-[11px] font-bold ${ev.offlineScan ? 'border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'}`}
+                        title="Contrôle au portique sans connexion internet (désactivé par défaut)"
+                      >
+                        {ev.offlineScan ? `⚠ Hors ligne autorisé (${ev.offlineScan.by}) — retirer` : 'Scan en ligne uniquement — autoriser le hors ligne'}
                       </button>
                     )}
                     {canManage && onSetOnlineSale && ev.status !== 'completed' && (
@@ -2294,7 +2333,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                     </td>
                     <td className="p-3 min-w-[260px] space-y-1.5">
                       <Steps p={p} />
-                      <button type="button" onClick={() => printPayoutReceipt(p, settings.storeName)} className="text-[10px] font-bold text-sky-800 underline">Relevé imprimable</button>
+                      <button type="button" onClick={() => printPayoutReceipt(p, settings.storeName, { printedBy: currentUserSession.name, printedRole: role === 'admin' ? 'Administrateur' : 'Organisateur', cdfRate: Number(settings.rates?.CDF) || 0, eventCode: events.find(e => e.id === p.eventId)?.code })} className="text-[10px] font-bold text-sky-800 underline">🖨 Imprimer le bon de reversement</button>
                     </td>
                   </tr>
                 ))}

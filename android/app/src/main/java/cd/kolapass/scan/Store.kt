@@ -78,6 +78,10 @@ class Store(context: Context) {
     @Volatile private var cached: JSONObject? = null
     @Volatile private var passIndex: Map<String, CachedPass> = emptyMap()
     @Volatile private var keyIndex: Map<String, CachedPass> = emptyMap()
+    @Volatile private var offlineEvents: Set<String> = emptySet()
+
+    /** Contrôle hors ligne autorisé par l'administrateur pour cet événement (ou, sans événement choisi, pour au moins un). */
+    fun offlineAllowed(eventId: String): Boolean = if (eventId.isBlank()) offlineEvents.isNotEmpty() else eventId in offlineEvents
 
     val hasState: Boolean get() = cached != null || stateFile.exists()
 
@@ -111,6 +115,14 @@ class Store(context: Context) {
             val c = CachedPass(code, key, p.optString("eventId"), p.optString("holderName"), p.optString("tierName"), p.optString("status"), p.optString("eventTitle"))
             if (key.isNotBlank()) byKey[key] = c else byCode[code] = c
         }
+        // 2.9.3 : événements pour lesquels l'administrateur a autorisé le contrôle hors ligne.
+        val off = HashSet<String>()
+        val evs = json.optJSONArray("events") ?: JSONArray()
+        for (i in 0 until evs.length()) {
+            val e = evs.optJSONObject(i) ?: continue
+            if (e.optJSONObject("offlineScan") != null && e.optString("status") != "completed") off.add(e.optString("id"))
+        }
+        offlineEvents = off
         passIndex = byCode
         keyIndex = byKey
         cached = json
@@ -166,6 +178,7 @@ class Store(context: Context) {
         }.apply()
         stateFile.delete()
         cached = null
+        offlineEvents = emptySet()
         passIndex = emptyMap()
         keyIndex = emptyMap()
     }
