@@ -234,6 +234,7 @@ class ScanActivity : AppCompatActivity() {
                     (pass?.optString("checkedInGate")?.ifBlank { null }?.let { " — $it" } ?: "") + "\n$tier")
             "blacklisted" -> showResult(Tone.KO, "BILLET BLOQUÉ", name, "Annulé ou bloqué par l'organisateur.\n$tier")
             else -> when {
+                r.optBoolean("wrongGate") -> showResult(Tone.KO, "MAUVAIS PORTIQUE", name, "Ce billet entre uniquement par : ${r.optString("expectedGate")}\nOrientez la personne vers ce portique.")
                 r.optBoolean("testPass") -> showResult(Tone.KO, "BILLET DE TEST", name, "Acheté en mode test (paiement simulé) : non valable.")
                 r.optBoolean("eventClosed") -> showResult(Tone.KO, "REFUSÉ", name, "Événement clôturé (${pass?.optString("eventTitle")})")
                 r.optBoolean("wrongEvent") -> showResult(Tone.KO, "AUTRE ÉVÉNEMENT", name, "Ce billet est pour : ${pass?.optString("eventTitle")}")
@@ -265,6 +266,9 @@ class ScanActivity : AppCompatActivity() {
             pass == null -> showResult(Tone.KO, "BILLET INVALIDE", "", "Code inconnu dans la liste locale.\n(hors ligne)")
             eventId.isNotBlank() && pass.eventId != eventId -> showResult(Tone.KO, "AUTRE ÉVÉNEMENT", pass.holderName, "Ce billet est pour : ${pass.eventTitle}")
             !store.offlineAllowed(pass.eventId) -> showResult(Tone.WARN, "CONNEXION REQUISE", pass.holderName, "Contrôle hors ligne non autorisé pour : ${pass.eventTitle}\nNe laissez pas entrer sans réseau.")
+            // 2.9.5 : chaque lot passe par un seul portique (un billet copié revient donc au même téléphone).
+            pass.status == "valid" && pass.uid !in store.usedLocally() && pass.gate.isNotBlank() && !pass.gate.equals(gate, ignoreCase = true) ->
+                showResult(Tone.KO, "MAUVAIS PORTIQUE", pass.holderName, "Ce billet entre uniquement par : ${pass.gate}\nOrientez la personne vers ce portique.")
             pass.status == "blacklisted" || pass.status == "cancelled" -> showResult(Tone.KO, "BILLET BLOQUÉ", pass.holderName, pass.tierName)
             pass.status == "used" || pass.uid in store.usedLocally() -> showResult(Tone.WARN, "DÉJÀ ENTRÉ", pass.holderName, "${pass.tierName} · ${pass.code}\n(hors ligne)")
             else -> {
@@ -399,7 +403,9 @@ class ScanActivity : AppCompatActivity() {
         val evLabels = listOf("Tous les événements") + evList.map { "${it.optString("title")} — ${formatDate(it.optString("eventDate"))}" }
 
         val gArr = settings.optJSONArray("gates") ?: JSONArray()
-        gates = (0 until gArr.length()).map { gArr.optString(it) }.filter { it.isNotBlank() }.ifEmpty { listOf("Portique") }
+        // 2.9.5 : on ajoute les portiques des événements en contrôle hors ligne (un portique par lot de billets).
+        val evGates = evList.flatMap { e -> e.optJSONObject("offlineScan")?.optJSONArray("gates")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList() }
+        gates = ((0 until gArr.length()).map { gArr.optString(it) } + evGates).filter { it.isNotBlank() }.distinct().ifEmpty { listOf("Portique") }
 
         // Listes reconstruites seulement si elles ont changé (pas de saut pendant que l'agent choisit).
         val key = evLabels.joinToString("|") + "#" + gates.joinToString("|")

@@ -469,6 +469,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         passCode: pass.passCode, eventTitle: pass.eventTitle, eventDate: pass.eventDate, venue: pass.venue,
         tierName: pass.tierName, holderName: pass.holderName, status: pass.status, qrPayload: pass.qrPayload,
         checkedInAt: pass.checkedInAt || null,
+        // 2.9.5 : portique du lot quand le contrôle hors ligne est autorisé (l'acheteur doit s'y présenter).
+        entryGate: pass.offlineGate || null,
       });
     }
 

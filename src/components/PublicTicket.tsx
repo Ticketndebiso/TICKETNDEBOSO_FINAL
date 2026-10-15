@@ -14,6 +14,8 @@ interface TicketView {
   status: 'valid' | 'used' | 'blacklisted' | 'cancelled';
   qrPayload: string;
   checkedInAt: string | null;
+  /** 2.9.5 : portique d'entrée imposé (contrôle hors ligne autorisé pour l'événement). */
+  entryGate?: string | null;
 }
 
 /** Page publique d'un billet (lien envoyé à l'acheteur par WhatsApp, SMS ou e-mail). */
@@ -54,6 +56,7 @@ export const PublicTicket: React.FC = () => {
             </div>
             <p className="font-mono text-sm font-bold tracking-wider">{ticket.passCode}</p>
             <p className="text-sm"><strong>{ticket.holderName}</strong> · {ticket.tierName}</p>
+            {ticket.entryGate && <p className="rounded-xl border-2 border-sky-400 bg-sky-50 px-3 py-2 text-sm font-black text-sky-900">Entrée obligatoire par : {ticket.entryGate}</p>}
             <p className={`rounded-xl border-2 px-3 py-2 text-sm font-bold ${statusLabel[ticket.status][1]}`}>
               {statusLabel[ticket.status][0]}
               {ticket.status === 'used' && ticket.checkedInAt ? ` le ${formatDateTime(ticket.checkedInAt)}` : ''}

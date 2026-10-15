@@ -302,7 +302,7 @@ export interface TicketingEvent {
   endSignaled?: { at: string; by: string; byId?: string };
   closed?: { at: string; by: string; byId?: string };
   /** 2.9.3 : contrôle hors ligne autorisé par l'administrateur (désactivé par défaut). */
-  offlineScan?: { at: string; by: string; byId?: string };
+  offlineScan?: { at: string; by: string; byId?: string; gates?: string[] };
   /** Validation par l'administrateur (absent : validé). */
   approval?: 'pending' | 'approved' | 'rejected';
   approvalReason?: string;
@@ -346,6 +346,8 @@ export interface EventTicketPass {
   qrSignature: string;
   /** Agents : empreinte de la signature du QR, pour le contrôle hors ligne (ni code complet ni signature). */
   offlineKey?: string;
+  /** 2.9.5 : portique du lot de ce billet quand le contrôle hors ligne est autorisé pour l'événement. */
+  offlineGate?: string;
   jwtToken?: string;
   qrPayload?: string;
   avatarUrl?: string;

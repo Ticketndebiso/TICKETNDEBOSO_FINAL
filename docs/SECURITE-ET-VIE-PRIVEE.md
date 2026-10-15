@@ -251,6 +251,15 @@ par l'administrateur, événement par événement) ; l'état complet est renvoy�
 de grands stades) ; la surveillance externe et la copie hors site sont à mettre en place par l'exploitant
 (docs/PRODUCTION.md, section 10).
 
+### Version 2.9.5 (15 octobre 2026) : un portique par lot de billets en hors ligne
+
+- Quand l'administrateur autorise le hors ligne, il définit d'abord les portiques ; chaque lot (plage, commande,
+  vente au guichet) est rattaché à un seul portique. Un billet copié porte le même code, donc le même portique :
+  sa seconde présentation tombe sur le même téléphone, qui le refuse même sans réseau. Au mauvais portique, le
+  billet est refusé (en ligne et hors ligne) sans être consommé.
+- Risque restant : deux téléphones hors ligne au MÊME portique ne se voient pas (doublon vu à la synchronisation,
+  alerte e-mail) ; règle d'exploitation : un seul téléphone par portique en mode hors ligne.
+
 ### Version 2.9.3 (15 octobre 2026) : scan en ligne uniquement, impressions
 
 - **Doublon entre portiques hors ligne** : sans réseau, chaque téléphone ne connaît que ses propres scans ; un même
