@@ -189,6 +189,7 @@ function findEvent(db, id) {
 export function stateFor(db, u) {
   const settings = { ...db.settings, ...brandOf(db.settings) };
   if (!isAdmin(u)) settings.promoCodes = (settings.promoCodes || []).filter(p => p.active).map(({ code, percent }) => ({ code, percent }));
+  if (!isAdmin(u) && u.role !== 'ceo') delete settings.objectives; // objectifs de l'entreprise : direction seulement
   const orders = db.orders || [];
   // Le contenu du QR (qrPayload) se déduit du code et de la signature : on ne l'envoie pas en double.
   const lean = ({ qrPayload, jwtToken, ...p }) => p;
@@ -211,7 +212,7 @@ export function stateFor(db, u) {
     };
   };
   if (isAdmin(u)) {
-    return { ...staffView(null), users: db.users.map(publicUser), audit: db.audit.slice(0, 500), messages: (db.messages || []).slice(0, 500), documents: documentsOf(db), treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db) };
+    return { ...staffView(null), users: db.users.map(publicUser), audit: db.audit.slice(0, 500), messages: (db.messages || []).slice(0, 500), documents: documentsOf(db), treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db), analytics: analyticsOf(db) };
   }
   if (u.role === 'organizer') {
     const mine = new Set(db.events.filter(e => e.ownerId === u.id).map(e => e.id));
@@ -225,12 +226,13 @@ export function stateFor(db, u) {
       id: x.id, name: x.name, organizationName: x.organizationName, role: x.role, active: x.active, organizerStatus: x.organizerStatus, accountKind: x.accountKind,
       payoutInfo: x.payoutInfo ? (u.role === 'finance' ? x.payoutInfo : { method: x.payoutInfo.method, operator: x.payoutInfo.operator, bankName: x.payoutInfo.bankName, accountName: x.payoutInfo.accountName, verifiedAt: x.payoutInfo.verifiedAt }) : undefined,
     }));
-    const events = db.events.map(e => ({ id: e.id, code: e.code, title: e.title, eventDate: e.eventDate, venue: e.venue, organizerName: e.organizerName, ownerId: e.ownerId, status: e.status, commissionRatePercent: e.commissionRatePercent, tiers: (e.tiers || []).map(t => ({ name: t.name, priceUSD: t.priceUSD, capacity: t.capacity, sold: t.sold })) }));
+    const events = db.events.map(e => ({ id: e.id, code: e.code, title: e.title, eventDate: e.eventDate, venue: e.venue, city: e.city, category: e.category, organizerName: e.organizerName, ownerId: e.ownerId, status: e.status, commissionRatePercent: e.commissionRatePercent, endSignaled: e.endSignaled, closed: e.closed, createdAt: e.createdAt, tiers: (e.tiers || []).map(t => ({ name: t.name, priceUSD: t.priceUSD, capacity: t.capacity, sold: t.sold })) }));
     return {
       version: db.version, settings, events, batches: [], passes: [], logs: [], orders: [], audit: [],
       payouts: db.payouts.map(p => (u.role === 'finance' ? p : { ...p, destinationAccount: maskAccount(p.destinationAccount) })),
       users: organizers, balances: payoutBalances(db, db.events.map(e => e.id)),
       treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db),
+      ...(u.role === 'ceo' ? { analytics: analyticsOf(db) } : {}),
     };
   }
   if (u.role === CLIENT) {
@@ -1371,6 +1373,123 @@ export function duesOf(db, eventIds = null) {
       inProgressUSD: sum(d => d.inProgressUSD), remainingUSD: sum(d => d.remainingUSD), cashNotDepositedUSD: sum(d => d.cashNotDepositedUSD),
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Analyse prédictive et objectifs (2.9.0) : tableau du Chef d'entreprise
+// ---------------------------------------------------------------------------
+/**
+ * Chiffres agrégés seulement (aucune donnée d'acheteur) : ventes par mois, rythme actuel, projection de fin de
+ * période, prévision des trois prochains mois (régression linéaire sur les six derniers mois complets) et
+ * remplissage prévu de chaque événement à venir (vitesse de vente des sept derniers jours).
+ */
+export const OBJECTIVE_METRICS = ['grossUSD', 'commissionUSD', 'tickets', 'events', 'organizers'];
+export const OBJECTIVE_PERIODS = ['month', 'quarter', 'year'];
+const KIN_OFFSET = 3600_000; // Kinshasa : UTC+1, sans heure d'été
+const DAY_MS = 86400_000;
+const kin = t => new Date(t + KIN_OFFSET);
+const monthKey = t => { const d = kin(t); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
+function periodBounds(period, now) {
+  const d = kin(now); const y = d.getUTCFullYear(); const m = d.getUTCMonth();
+  const startM = period === 'month' ? m : period === 'quarter' ? m - (m % 3) : 0;
+  const len = period === 'month' ? 1 : period === 'quarter' ? 3 : 12;
+  const start = Date.UTC(y, startM, 1) - KIN_OFFSET;
+  const end = Date.UTC(y, startM + len, 1) - KIN_OFFSET;
+  return { start, end };
+}
+/** Régression linéaire y = a + b·x ; renvoie aussi l'écart type des résidus. */
+function linearFit(ys) {
+  const n = ys.length; if (n < 2) return { a: ys[0] || 0, b: 0, sd: 0 };
+  const mx = (n - 1) / 2; const my = ys.reduce((s, v) => s + v, 0) / n;
+  let sxy = 0, sxx = 0; ys.forEach((v, i) => { sxy += (i - mx) * (v - my); sxx += (i - mx) ** 2; });
+  const b = sxx ? sxy / sxx : 0; const a = my - b * mx;
+  const sd = Math.sqrt(ys.reduce((s, v, i) => s + (v - (a + b * i)) ** 2, 0) / Math.max(1, n - 2));
+  return { a, b, sd };
+}
+export function analyticsOf(db, now = Date.now()) {
+  const r2 = x => Math.round((x + Number.EPSILON) * 100) / 100;
+  const sales = db.passes.filter(p => p.status !== 'cancelled' && !p.testPayment && !p.isBatchTicket && p.purchasedAt);
+  const evById = new Map(db.events.map(e => [e.id, e]));
+  // 12 derniers mois (mois en cours compris)
+  const months = [];
+  { const d = kin(now); for (let i = 11; i >= 0; i--) { const t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1); const k = new Date(t); months.push({ key: `${k.getUTCFullYear()}-${String(k.getUTCMonth() + 1).padStart(2, '0')}`, tickets: 0, grossUSD: 0, commissionUSD: 0, events: 0, organizers: 0 }); } }
+  const mIdx = new Map(months.map((m, i) => [m.key, i]));
+  const orgByMonth = months.map(() => new Set());
+  const sum = (from, to) => {
+    const out = { grossUSD: 0, commissionUSD: 0, tickets: 0, events: 0, organizers: 0 }; const orgs = new Set();
+    for (const p of sales) { const t = Date.parse(p.purchasedAt); if (t >= from && t < to) { out.tickets++; out.grossUSD += p.pricePaidUSD || 0; out.commissionUSD += p.platformFeeUSD || 0; const o = evById.get(p.eventId)?.ownerId; if (o) orgs.add(o); } }
+    for (const e of db.events) { const t = Date.parse(e.createdAt); if (t >= from && t < to) out.events++; }
+    out.organizers = orgs.size; out.grossUSD = r2(out.grossUSD); out.commissionUSD = r2(out.commissionUSD);
+    return out;
+  };
+  for (const p of sales) {
+    const i = mIdx.get(monthKey(Date.parse(p.purchasedAt))); if (i === undefined) continue;
+    months[i].tickets++; months[i].grossUSD += p.pricePaidUSD || 0; months[i].commissionUSD += p.platformFeeUSD || 0;
+    const o = evById.get(p.eventId)?.ownerId; if (o) orgByMonth[i].add(o);
+  }
+  for (const e of db.events) { const i = mIdx.get(monthKey(Date.parse(e.createdAt))); if (i !== undefined) months[i].events++; }
+  months.forEach((m, i) => { m.grossUSD = r2(m.grossUSD); m.commissionUSD = r2(m.commissionUSD); m.organizers = orgByMonth[i].size; });
+  // Prévision : six derniers mois complets (hors mois en cours), à partir du premier mois avec des ventes.
+  const complete = months.slice(0, 11);
+  const firstActive = complete.findIndex(m => m.tickets > 0);
+  const hist = firstActive < 0 ? [] : complete.slice(Math.max(firstActive, complete.length - 6));
+  const forecast = [];
+  const fits = {};
+  for (const k of ['grossUSD', 'commissionUSD', 'tickets']) fits[k] = linearFit(hist.map(m => m[k]));
+  { const d = kin(now); for (let i = 1; i <= 3; i++) { const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + i, 1)); const x = hist.length + i; // le mois en cours occupe la position hist.length
+    const row = { key: `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}` };
+    for (const k of ['grossUSD', 'commissionUSD', 'tickets']) { const f = fits[k]; const v = Math.max(0, f.a + f.b * x); row[k] = k === 'tickets' ? Math.round(v) : r2(v); row[`${k}Low`] = k === 'tickets' ? Math.max(0, Math.round(v - f.sd)) : r2(Math.max(0, v - f.sd)); row[`${k}High`] = k === 'tickets' ? Math.round(v + f.sd) : r2(v + f.sd); }
+    forecast.push(row); } }
+  const reliable = hist.length >= 3;
+  // Rythme des 30 derniers jours
+  const last30 = sum(now - 30 * DAY_MS, now);
+  const periods = {};
+  for (const period of OBJECTIVE_PERIODS) {
+    const { start, end } = periodBounds(period, now);
+    const actual = sum(start, now);
+    const elapsed = Math.max(1, (now - start) / DAY_MS); const remaining = Math.max(0, (end - now) / DAY_MS); const total = (end - start) / DAY_MS;
+    const projected = {};
+    for (const k of OBJECTIVE_METRICS) {
+      if (k === 'organizers') { projected[k] = Math.max(actual[k], last30[k]); continue; }
+      // Rythme quotidien : moyenne des 30 derniers jours, mêlée à la tendance des mois passés si elle est fiable.
+      let daily = last30[k] / 30;
+      if (reliable && fits[k]) daily = 0.5 * daily + 0.5 * Math.max(0, fits[k].a + fits[k].b * hist.length) / 30;
+      const v = actual[k] + daily * remaining;
+      projected[k] = k === 'tickets' || k === 'events' ? Math.round(v) : r2(v);
+    }
+    const target = db.settings.objectives?.[period] || {};
+    periods[period] = { start: new Date(start).toISOString(), end: new Date(end).toISOString(), elapsedDays: r2(elapsed), remainingDays: r2(remaining), totalDays: r2(total), actual, projected, target };
+  }
+  // Remplissage prévu des événements à venir
+  const events = db.events.filter(e => !e.closed && e.status !== 'completed' && Date.parse(e.eventDate) > now).map(e => {
+    const cap = (e.tiers || []).reduce((s, t) => s + (t.capacity || 0), 0);
+    const sold = (e.tiers || []).reduce((s, t) => s + (t.sold || 0), 0);
+    const recent = sales.filter(p => p.eventId === e.id && Date.parse(p.purchasedAt) > now - 7 * DAY_MS).length;
+    const velocity = recent / 7; const daysLeft = Math.max(0, (Date.parse(e.eventDate) - now) / DAY_MS);
+    const projectedSold = Math.min(cap, Math.round(sold + velocity * daysLeft));
+    const fill = cap ? projectedSold / cap : 0;
+    return { eventId: e.id, code: e.code, title: e.title, eventDate: e.eventDate, organizerName: e.organizerName, sold, capacity: cap, velocityPerDay: r2(velocity), daysLeft: r2(daysLeft), projectedSold, projectedFillPercent: Math.round(fill * 100), risk: fill < 0.3 ? 'high' : fill < 0.6 ? 'medium' : 'low' };
+  }).sort((a, b) => Date.parse(a.eventDate) - Date.parse(b.eventDate));
+  return { generatedAt: new Date(now).toISOString(), months, forecast, reliable, historyMonths: hist.length, last30, periods, events, objectives: db.settings.objectives || {} };
+}
+
+/** Objectifs fixés par le Chef d'entreprise (par mois, trimestre, année). */
+export function setObjectives(db, u, input = {}) {
+  requireRole(u, 'ceo');
+  if (u.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
+  const period = OBJECTIVE_PERIODS.includes(input.period) ? input.period : null;
+  if (!period) throw new HttpError(400, 'Période invalide (mois, trimestre ou année).');
+  const targets = {};
+  for (const k of OBJECTIVE_METRICS) {
+    const v = input.targets?.[k];
+    if (v === undefined || v === null || v === '') continue;
+    const n = Number(String(v).replace(',', '.'));
+    if (!Number.isFinite(n) || n < 0 || n > 1e9) throw new HttpError(400, 'Objectif invalide : nombre positif attendu.');
+    targets[k] = k === 'tickets' || k === 'events' || k === 'organizers' ? Math.round(n) : Math.round(n * 100) / 100;
+  }
+  db.settings.objectives = { ...(db.settings.objectives || {}), [period]: { ...targets, updatedAt: nowIso(), updatedBy: u.name } };
+  audit(db, u, 'Objectifs fixés', `${period} : ${Object.entries(targets).map(([k, v]) => `${k}=${v}`).join(', ') || 'effacés'}`);
+  return db.settings.objectives;
 }
 
 /** Admin financier : dépôt en banque des espèces encaissées au guichet de l'administration pour un événement. */

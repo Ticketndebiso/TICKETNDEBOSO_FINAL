@@ -12,12 +12,14 @@ interface Props {
   user: ServerUser;
   onChanged: () => void;
   onNotify: (type: 'success' | 'error', message: string) => void;
+  /** Montants dans la devise d'affichage choisie (USD ou CDF). */
+  money?: (usd: number) => string;
 }
 
 const box = 'rounded-2xl border-2 border-sky-200 bg-white p-5 shadow-xs space-y-4';
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border-2 px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-50';
 const input = 'rounded-lg border-2 border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-800 focus:outline-none';
-const usd = (n: number) => `${(Math.round(n * 100) / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
+const usdUSD = (n: number) => `${(Math.round(n * 100) / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 
 /** Les étapes d'une demande (circuit 2.8.0), avec qui a validé quoi. */
@@ -54,7 +56,8 @@ const Kpi: React.FC<{ icon: React.ReactNode; label: string; value: string; sub?:
   </div>
 );
 
-export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify }) => {
+export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify, money }) => {
+  const usd = money || usdUSD;
   const [busy, setBusy] = useState(false);
   const [refs, setRefs] = useState<Record<string, string>>({});
   const [amend, setAmend] = useState<{ id: string; amountUSD: string; destinationAccount: string; reason: string } | null>(null);

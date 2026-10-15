@@ -14,7 +14,7 @@ import {
   scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
   setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
-  TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
+  TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, setObjectives, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
 } from './kolapass.mjs';
 import { PaymentError, createPaymentProvider, normalizePhone } from './payments.mjs';
 import { BackupError, validBackupData } from './backups.mjs';
@@ -1188,6 +1188,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       ['POST', /^\/api\/payouts\/([\w-]+)\/amend$/, (d, u, b, id) => amendPayout(d, u, id, b), r => notifyRequester(r)],
       ['POST', /^\/api\/transfers$/, (d, u, b) => recordCommissionTransfer(d, u, b)],
       ['POST', /^\/api\/deposits$/, (d, u, b) => recordCashDeposit(d, u, b)],
+      ['PUT', /^\/api\/objectives$/, (d, u, b) => setObjectives(d, u, b)],
       ['PUT', /^\/api\/settings$/, (d, u, b) => updateSettings(d, u, b)],
     ];
     for (const [method, re, fn, after] of routes) {
