@@ -71,8 +71,10 @@ for (const c of [orga.c, partner.c]) {
   await c('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: true });
   await c('PUT', '/api/organizer/payout', { method: 'mobile', operator: 'M-Pesa', accountNumber: c === orga.c ? '0815550199' : '0815550288', accountName: 'Titulaire Vérifié' });
 }
-await admin('POST', `/api/organizers/${orga.id}/verify-payout`, {});
-await admin('POST', `/api/organizers/${partner.id}/verify-payout`, {});
+r = await admin('POST', `/api/organizers/${orga.id}/verify-payout`, {});
+ok(r.status === 403 && /Admin financier/.test(r.json.error), 'coordonnées de transfert : l\'administrateur ne peut plus les vérifier (séparation des tâches)');
+await team.finance('POST', `/api/organizers/${orga.id}/verify-payout`, {});
+await team.finance('POST', `/api/organizers/${partner.id}/verify-payout`, {});
 
 // --- Deux comptes bancaires -------------------------------------------------------------------------------
 const accounts = {
@@ -187,11 +189,49 @@ const pay5 = r.json.result;
 await team.ceo('PATCH', `/api/payouts/${pay5.id}`, { status: 'approved' });
 const ceoUser = store.read().users.find(x => x.role === 'ceo');
 r = await admin('POST', '/api/users', { role: 'ceo', name: 'Directeur Adjoint', login: 'ceo.adjoint' });
-ok(r.status === 201 && r.json.temporaryPassword, 'administrateur : un autre membre de l\'équipe peut être ajouté (Chef d\'entreprise adjoint)');
+ok(r.status === 201 && r.json.temporaryPassword && store.read().users.find(x => x.login === 'ceo.adjoint').teamPending, 'administrateur : nouveau membre de l\'équipe créé « à confirmer » (2.7.0)');
+const adjId = r.json.user.id;
+const adj = mk();
+await adj('POST', '/api/auth/login', { login: 'ceo.adjoint', password: r.json.temporaryPassword });
+await adj('POST', '/api/auth/password', { currentPassword: r.json.temporaryPassword, newPassword: 'Adjoint-Gombe-2026x' });
+r = await orga.c('POST', '/api/payouts', { eventId: ev.id, amountUSD: 1 });
+const pay6 = r.json.result;
+r = await adj('PATCH', `/api/payouts/${pay6.id}`, { status: 'approved' });
+ok(r.status === 403 && /confirmé/.test(r.json.error), 'membre non confirmé : ne valide rien (l\'administrateur ne peut pas se fabriquer une équipe)');
+r = await admin('POST', `/api/team/${adjId}`, { action: 'approve' });
+ok(r.status === 403, 'confirmation d\'un membre : refusée à l\'administrateur');
+r = await adj('POST', `/api/team/${adjId}`, { action: 'approve' });
+ok(r.status === 403, 'un membre non confirmé ne se confirme pas lui-même');
+r = await team.finance('POST', `/api/team/${adjId}`, { action: 'approve' });
+ok(r.status === 200 && !store.read().users.find(x => x.id === adjId).teamPending, 'confirmé par un autre membre de l\'équipe (Admin financier)');
+r = await adj('PATCH', `/api/payouts/${pay6.id}`, { status: 'rejected', reason: 'Test adjoint' });
+ok(r.status === 200, 'membre confirmé : peut agir à son étape');
+r = await admin('PATCH', `/api/users/${ceoUser.id}`, { resetPassword: true });
+ok(r.status === 403 && /autre membre/.test(r.json.error), 'administrateur : ne réinitialise pas le mot de passe d\'un membre de l\'équipe (il pourrait se connecter à sa place)');
 r = await admin('PATCH', `/api/users/${ceoUser.id}`, { role: 'commercial', region: 'Kinshasa' });
+ok(r.status === 403, 'administrateur : ne change pas le rôle d\'un membre de l\'équipe');
+r = await team.commercial('POST', `/api/team/${adjId}`, { action: 'resetPassword' });
+ok(r.status === 200 && r.json.temporaryPassword, 'réinitialisation par un autre membre de l\'équipe : possible, tracée');
+// Rôle changé directement dans la base : la même personne ne valide toujours pas deux étapes.
+await store.write(d => { d.users.find(x => x.id === ceoUser.id).role = 'commercial'; });
 r = await team.ceo('PATCH', `/api/payouts/${pay5.id}`, { status: 'approved' });
 ok(r.status === 409 && /même personne/.test(r.json.error), 'Chef d\'entreprise passé Responsable commercial : ne peut pas valider l\'étape 2 de la même demande', r.json);
-await admin('PATCH', `/api/users/${ceoUser.id}`, { role: 'ceo' });
+await store.write(d => { d.users.find(x => x.id === ceoUser.id).role = 'ceo'; });
+
+// --- Chaîne des validations signée : étape sautée ou validateur remplacé dans la base ----------------------
+r = await orga.c('POST', '/api/payouts', { eventId: ev.id, amountUSD: 2 });
+const pay7 = r.json.result;
+await store.write(d => { Object.assign(d.payouts.find(p => p.id === pay7.id), { status: 'commercial_approved', approvals: [] }); });
+r = await team.finance('PATCH', `/api/payouts/${pay7.id}`, { status: 'completed', reference: 'FRAUDE-1' });
+ok(r.status === 409 && /validations précédentes/.test(r.json.error), 'étape sautée dans la base (directement « étape 3 ») : paiement bloqué', r.json);
+await store.write(d => { Object.assign(d.payouts.find(p => p.id === pay7.id), { status: 'pending' }); });
+await team.ceo('PATCH', `/api/payouts/${pay7.id}`, { status: 'approved' });
+await team.commercial('PATCH', `/api/payouts/${pay7.id}`, { status: 'approved' });
+await store.write(d => { d.payouts.find(p => p.id === pay7.id).approvals[1].by = 'Quelqu\'un d\'autre'; d.payouts.find(p => p.id === pay7.id).approvals[1].at = '2026-01-01T00:00:00Z'; });
+r = await team.finance('PATCH', `/api/payouts/${pay7.id}`, { status: 'completed', reference: 'FRAUDE-2' });
+ok(r.status === 409 && /sceau de la validation 2/.test(r.json.error), 'validation 2 falsifiée dans la base (date ou validateur) : paiement bloqué', r.json);
+r = await team.finance('PATCH', `/api/payouts/${pay7.id}`, { status: 'rejected', reason: 'Chaîne falsifiée' });
+ok(r.status === 200, 'demande à la chaîne falsifiée : refusée');
 
 // --- Configuration conditionnée à l'équipe -----------------------------------------------------------------
 const finUser = store.read().users.find(x => x.role === 'finance');

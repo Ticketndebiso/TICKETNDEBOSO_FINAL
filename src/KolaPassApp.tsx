@@ -14,6 +14,8 @@ import { SvgQrCode } from './components/SvgQrCode';
 import { OnlineOrdersView } from './components/OnlineOrdersView';
 import { DashboardView } from './components/DashboardView';
 import { FinanceView } from './components/FinanceView';
+import { DuesSection } from './components/DuesSection';
+import { formatMoney } from './utils/format';
 
 type Tab = SubTab | 'admin' | 'orders' | 'dashboard' | 'finance';
 type StaffRole = Exclude<ServerUser['role'], 'client'>;
@@ -31,7 +33,7 @@ function tabsFor(role: StaffRole, counts: { batches: number; passes: number; log
     { id: 'passes', label: `Billets (${counts.passes})`, roles: ['admin', 'organizer', 'agent'] },
     { id: 'logs', label: `Journal des scans (${counts.logs})`, roles: ['admin', 'organizer', 'agent'] },
     { id: 'organizers', label: 'Reversements', roles: ['admin', 'organizer'] },
-    { id: 'finance', label: 'Finance (reversements)', roles: ['ceo', 'commercial', 'finance', 'admin'] },
+    { id: 'finance', label: role === 'admin' ? 'Finance (reversements)' : 'Tableau de bord financier', roles: ['ceo', 'commercial', 'finance', 'admin'] },
     { id: 'monetization', label: 'Rentabilité', roles: ['admin'] },
     { id: 'admin', label: 'Administration', roles: ['admin'] },
   ];
@@ -198,7 +200,7 @@ export const KolaPassApp: React.FC = () => {
   const organizers = state.users.filter(u => u.role === 'organizer' && u.active).map(u => ({ id: u.id, name: u.name, phone: u.phone }));
 
   return (
-    <div className="min-h-screen flex flex-col bg-linear-to-b from-sky-50 via-sky-100/30 to-blue-50/50 text-slate-900">
+    <div className="app-bg min-h-screen flex flex-col text-slate-900">
       {confirming && <ConfirmIdentityModal needOtp={!!user.totpEnabled} onDone={endConfirm} />}
       <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b-2 border-sky-300 bg-white/95 backdrop-blur-xs px-4 sm:px-6 py-3 shadow-2xs">
         <div className="flex items-center gap-2.5">
@@ -234,6 +236,12 @@ export const KolaPassApp: React.FC = () => {
 
       <main className="flex-1 mx-auto w-full max-w-[1400px] px-3 sm:px-6 py-6">
         {tab === 'dashboard' && user.role === 'organizer' && <div className="mb-5"><OrganizerAccountPanel user={user} onUserChange={setUser} plans={state.settings.plans || []} /></div>}
+        {tab === 'dashboard' && user.role === 'organizer' && state.dues && (
+          <div className="mb-5">
+            <DuesSection dues={state.dues} mode="organizer" financeEmail={state.settings.financeEmail} money={n => formatMoney(n, currency, state.settings.rates)}
+              onRequest={(eventId, amountUSD) => mutate(() => op('POST', '/api/payouts', { eventId, amountUSD }), 'Demande de reversement envoyée au service financier (validation en trois étapes).').catch(() => {})} />
+          </div>
+        )}
         {tab === 'dashboard' ? (
           <DashboardView
             events={state.events} passes={state.passes} logs={state.logs} orders={state.orders || []}

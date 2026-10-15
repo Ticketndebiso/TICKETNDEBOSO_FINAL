@@ -122,7 +122,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-linear-to-b from-sky-50 via-white to-blue-50/60 text-slate-900">
+    <div className="site-bg min-h-screen flex flex-col text-slate-900">
       <header className="sticky top-0 z-30 border-b-2 border-sky-200 bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
           <button type="button" onClick={() => setView('home')} className="flex items-center gap-2.5 text-left">

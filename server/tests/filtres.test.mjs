@@ -67,7 +67,7 @@ ok(r.status === 400, 'API coordonnées : formule de tableur dans le titulaire re
 r = await orga('PUT', '/api/organizer/payout', { method: 'mobile', operator: 'M-Pesa', accountNumber: '0812000099', accountName: 'Orga Filtre' });
 ok(r.status === 200, 'API coordonnées valides enregistrées', r);
 await admin('PATCH', `/api/organizers/${orgaId}`, { status: 'approved', plan: 'online' });
-await admin('POST', `/api/organizers/${orgaId}/verify-payout`, {});
+await team.finance('POST', `/api/organizers/${orgaId}/verify-payout`, {});
 const future = new Date(Date.now() + 30 * 86400_000).toISOString();
 r = await orga('POST', '/api/events', { title: 'Concert Filtre', venue: 'Stade', eventDate: future, standardPriceUSD: 20, standardCap: 100 });
 const ev = r.json.result;

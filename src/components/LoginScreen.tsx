@@ -64,7 +64,7 @@ export const LoginScreen: React.FC<Props> = ({ pendingUser, notice, onAuthentica
   useEffect(() => { document.title = `${title} — Espace professionnel`; }, [title]);
 
   const card = (heading: string, sub: string, body: React.ReactNode, wide = false) => (
-    <div className="min-h-screen flex items-center justify-center bg-linear-to-b from-sky-50 via-sky-100/30 to-blue-50/50 p-4">
+    <div className="app-bg min-h-screen flex items-center justify-center p-4">
       <div className={`w-full ${wide ? 'max-w-3xl' : 'max-w-md'} rounded-2xl border-2 border-sky-300 bg-white p-6 shadow-xl space-y-5`}>
         <div className="flex items-center gap-3">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-600 bg-rose-700 font-mono text-xs font-bold text-white">{status?.brand?.logoText || 'TNB'}</span>

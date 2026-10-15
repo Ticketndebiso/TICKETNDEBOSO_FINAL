@@ -75,6 +75,8 @@ import {
 } from '../utils/audioAlerts';
 import { offlineKeyOf } from '../utils/sha256';
 import { PAYOUT_STATUS_LABEL, type Plan } from '../lib/api';
+import { Steps } from './FinanceView';
+import { printPayoutReceipt } from '../utils/receipt';
 import { SvgQrCode } from './SvgQrCode';
 import { TicketPassDetailModal } from './TicketPassDetailModal';
 import { TicketBatchModal } from './TicketBatchModal';
@@ -2253,6 +2255,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                   <th className="p-3">Canal de Règlement</th>
                   <th className="p-3">Compte Réception</th>
                   <th className="p-3">Statut Virement</th>
+                  <th className="p-3">Suivi des validations</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-sky-100 font-medium">
@@ -2284,6 +2287,10 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                       ) : (
                         <span className="inline-flex rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900">{PAYOUT_STATUS_LABEL[p.status] || 'En validation'}</span>
                       )}
+                    </td>
+                    <td className="p-3 min-w-[260px] space-y-1.5">
+                      <Steps p={p} />
+                      <button type="button" onClick={() => printPayoutReceipt(p, settings.storeName)} className="text-[10px] font-bold text-sky-800 underline">Relevé imprimable</button>
                     </td>
                   </tr>
                 ))}

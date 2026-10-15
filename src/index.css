@@ -8,8 +8,36 @@
 @layer base {
   body {
     font-family: var(--font-sans);
+    background-color: #f4f7fb;
   }
 }
+
+/* Fonds 2.7.0 : halos discrets aux couleurs de la marque (rose, ciel) et trame légère, fixes au défilement.
+   Aucune image : rien à télécharger, lisible sur téléphone. */
+.app-bg {
+  background-color: #f4f7fb;
+  background-image:
+    radial-gradient(1100px 520px at 0% -10%, rgba(190, 18, 60, 0.07), transparent 60%),
+    radial-gradient(900px 480px at 100% 0%, rgba(14, 116, 144, 0.08), transparent 60%),
+    radial-gradient(800px 600px at 50% 110%, rgba(37, 99, 235, 0.06), transparent 60%),
+    radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+  background-size: auto, auto, auto, 22px 22px;
+  background-attachment: fixed;
+}
+.site-bg {
+  background-color: #f7f9fc;
+  background-image:
+    radial-gradient(1000px 500px at 10% -5%, rgba(190, 18, 60, 0.06), transparent 60%),
+    radial-gradient(900px 500px at 95% 5%, rgba(14, 165, 233, 0.08), transparent 60%),
+    linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0) 420px);
+  background-attachment: fixed;
+}
+@media (max-width: 640px) {
+  /* Téléphones : pas de fond fixe (saccades au défilement sur certains navigateurs). */
+  .app-bg, .site-bg { background-attachment: scroll; }
+}
+/* Tableaux larges : défilement horizontal doux sur téléphone, sans casser la page. */
+.scroll-x { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 
 @media print {
   body * {

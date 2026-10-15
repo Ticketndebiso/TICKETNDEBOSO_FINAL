@@ -517,8 +517,12 @@ const ColumnChart: React.FC<{ data: Array<{ label: string; value: number; detail
   const slot = iw / Math.max(1, data.length);
   const bw = Math.min(24, Math.max(3, slot - 2));
   const ticks = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
-  const every = Math.ceil(data.length / 8);
+  const every = Math.ceil(data.length / (typeof window !== 'undefined' && window.innerWidth < 640 ? 5 : 8));
   const total = data.reduce((s, x) => s + x.value, 0);
+  // Moyenne des colonnes non nulles : repère en pointillés pour lire d'un coup d'œil les jours forts.
+  const nonZero = data.filter(x => x.value > 0);
+  const avg = nonZero.length > 1 ? nonZero.reduce((s, x) => s + x.value, 0) / nonZero.length : 0;
+  const avgY = max ? padT + ih - (avg / max) * ih : 0;
   return (
     <div className="relative">
       <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`Total ${format(total)}`} onMouseLeave={() => setHover(null)}>
@@ -531,14 +535,20 @@ const ColumnChart: React.FC<{ data: Array<{ label: string; value: number; detail
             </g>
           );
         })}
+        {avg > 0 && (
+          <g aria-hidden>
+            <line x1={padL} x2={W - padR} y1={avgY} y2={avgY} stroke={C.seriesDark} strokeDasharray="4 4" strokeWidth="1" opacity="0.55" />
+            <text x={W - padR} y={avgY - 4} textAnchor="end" fontSize="10" fill={C.seriesDark}>moyenne {format(avg)}</text>
+          </g>
+        )}
         {data.map((x, i) => {
           const cx = padL + slot * i + slot / 2;
           const bh = max ? (x.value / max) * ih : 0;
           const y = padT + ih - bh;
           return (
-            <g key={i} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} tabIndex={0} aria-label={`${x.label} : ${x.detail}`}>
+            <g key={i} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onClick={() => setHover(h => (h === i ? null : i))} tabIndex={0} aria-label={`${x.label} : ${x.detail}`} style={{ cursor: 'pointer' }}>
               <rect x={padL + slot * i} y={padT} width={slot} height={ih} fill="transparent" />
-              {bh > 0 && <path d={roundedTop(cx - bw / 2, y, bw, bh, Math.min(4, bw / 2))} fill={hover === null || hover === i ? C.series : C.seriesSoft} />}
+              {bh > 0 && <path d={roundedTop(cx - bw / 2, y, bw, bh, Math.min(4, bw / 2))} fill={hover === i ? C.seriesDark : hover === null ? C.series : C.seriesSoft} />}
               {i % every === 0 && <text x={cx} y={H - 8} textAnchor="middle" fontSize="10" fill={C.muted}>{x.label}</text>}
             </g>
           );
