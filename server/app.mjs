@@ -323,6 +323,25 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     }
   }
 
+  /**
+   * 2.9.3 : à la synchronisation des scans hors ligne, les administrateurs sont prévenus tout de suite des billets
+   * déjà entrés ailleurs (une seconde personne est probablement entrée avec une copie) et des scans faits hors
+   * ligne sans autorisation.
+   */
+  async function notifyOfflineAnomalies(r) {
+    const dup = (r?.results || []).filter(x => x.outcome === 'fraud_duplicate');
+    const unauth = (r?.results || []).filter(x => x.offlineUnauthorized);
+    if (!dup.length && !unauth.length) return;
+    const db = store.read();
+    const brand = brandOf(db.settings).brandName;
+    const lines = [
+      dup.length ? `${dup.length} billet(s) DÉJÀ ENTRÉ(S) ailleurs, découverts à la synchronisation (copie probable : une seconde personne est entrée) :\n${dup.slice(0, 50).map(x => `  - ${x.code}`).join('\n')}` : '',
+      unauth.length ? `${unauth.length} scan(s) faits HORS LIGNE alors que le contrôle hors ligne n'était pas autorisé pour l'événement.` : '',
+    ].filter(Boolean).join('\n\n');
+    for (const a of db.users.filter(u => u.role === 'admin' && u.active !== false && u.email)) await mailTo(a.email, `[${brand}] Alerte portique : anomalies à la synchronisation hors ligne`,
+      `Synchronisation envoyée par ${r.by}.\n\n${lines}\n\nDétails (portique, heure, agent) : journal des accès.`);
+  }
+
   /** Clôture : fin signalée → e-mail aux administrateurs ; événement clos → e-mail à l'auteur (reversement possible). */
   async function notifyClosure(ev, what) {
     const db = store.read();
@@ -1202,7 +1221,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       ['POST', /^\/api\/batches$/, (d, u, b) => generateBatch(d, u, b)],
       // En exploitation (paiement réel), les billets « achetés » en mode test sont refusés au portique.
       ['POST', /^\/api\/scan$/, (d, u, b) => scan(d, u, b, { rejectTestPasses: !payment.testMode })],
-      ['POST', /^\/api\/scan\/sync$/, (d, u, b) => ({ results: syncOfflineScans(d, u, b.scans, { rejectTestPasses: !payment.testMode }) })],
+      ['POST', /^\/api\/scan\/sync$/, (d, u, b) => ({ by: u.name, results: syncOfflineScans(d, u, b.scans, { rejectTestPasses: !payment.testMode }) }), notifyOfflineAnomalies],
       ['POST', /^\/api\/passes\/([\w-]+)\/blacklist$/, (d, u, b, id) => setPassBlacklist(d, u, id, true, b.reason)],
       ['POST', /^\/api\/passes\/([\w-]+)\/reactivate$/, (d, u, b, id) => setPassBlacklist(d, u, id, false)],
       ['POST', /^\/api\/payouts$/, (d, u, b) => requestPayout(d, u, b), r => notifyFinance(r)],

@@ -31,6 +31,15 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.9.3 — scan en ligne uniquement, impressions et rapports
+
+- **Portique : scan uniquement avec connexion internet.** Le contrôle hors ligne est désactivé par défaut : sans réseau, l'application Android et le scanner web affichent « CONNEXION REQUISE — ne laissez pas entrer ». Hors ligne, deux portiques ne se voient pas : un même billet copié pourrait entrer une fois à chaque portique.
+- **Seul l'administrateur autorise le hors ligne**, événement par événement (onglet Événements : « Scan en ligne uniquement — autoriser le hors ligne »). L'autorisation est tracée (qui, quand) et peut être retirée à tout moment. Les agents ne reçoivent les empreintes de contrôle hors ligne que pour les événements autorisés.
+- **Alertes immédiates** : à la synchronisation, les administrateurs reçoivent un e-mail pour chaque billet « déjà entré ailleurs » (copie probable) et pour tout scan fait hors ligne sans autorisation (le billet est quand même marqué utilisé, l'anomalie est inscrite au journal).
+- **Rapports et impressions** (nouvel onglet, pour l'administrateur, l'organisateur et l'équipe) : bon de reversement (montant en chiffres et en lettres, équivalent en francs congolais, quatre validations, cachet « ne pas payer » tant que la validation finale manque, cases de signature), tous les bons d'une période, état des reversements, sommes dues par événement, trésorerie et virements, bilan d'un événement, journal des accès (ou seulement les refus et anomalies), analyse et objectifs. Montants en dollars, en francs congolais ou les deux ; PDF par « Imprimer → Enregistrer au format PDF ».
+- Bouton « Bon » sur chaque demande dans l'onglet Finance.
+- **Mettez à jour l'application Android des agents** (2.9.3).
+
 ## Nouveautés 2.9.2
 
 - Tableau de bord de l'administrateur : alertes « reversements qui attendent votre validation finale » et « événements à déclarer clos » affichées en tête.
@@ -349,7 +358,7 @@ Le dossier `android/` contient l'application native des agents de contrôle (por
 
 - le scan des QR code par la caméra, avec un écran vert, orange ou rouge, un bip et une vibration ;
 - la saisie manuelle du code et l'usage de la lampe ;
-- le **contrôle hors ligne**, avec synchronisation automatique au retour du réseau.
+- le **contrôle hors ligne** quand l'administrateur l'a autorisé pour l'événement (sinon : scan uniquement en ligne), avec synchronisation automatique au retour du réseau.
 
 GitHub Actions compile l'APK à chaque modification et le publie dans les [Releases](https://github.com/kams77/KolaPos/releases). Installation et configuration : [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md#7-application-android-kolapass-scan-agents).
 

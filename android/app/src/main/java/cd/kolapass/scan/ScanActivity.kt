@@ -244,6 +244,13 @@ class ScanActivity : AppCompatActivity() {
 
     /** Contrôle sans réseau, sur la liste des billets reçue lors de la dernière synchronisation. */
     private fun offlineCheck(raw: String, gate: String, eventId: String) {
+        // 2.9.3 : scan uniquement en ligne, sauf si l'administrateur a autorisé le contrôle hors ligne pour
+        // l'événement (hors ligne, deux portiques ne se voient pas : un billet copié entrerait deux fois).
+        if (!store.offlineAllowed(eventId)) {
+            showResult(Tone.WARN, "CONNEXION REQUISE", "", "Pas de réseau : le contrôle hors ligne n'est pas autorisé par l'administrateur.\nNe laissez pas entrer. Attendez le retour du réseau ou appelez un responsable.")
+            updateStatus()
+            return
+        }
         val code = extractCode(raw)
         val sig = extractSig(raw)
         // Liste d'agent : seuls les QR lus se vérifient hors ligne (la liste ne contient pas les codes complets).
@@ -257,6 +264,7 @@ class ScanActivity : AppCompatActivity() {
         when {
             pass == null -> showResult(Tone.KO, "BILLET INVALIDE", "", "Code inconnu dans la liste locale.\n(hors ligne)")
             eventId.isNotBlank() && pass.eventId != eventId -> showResult(Tone.KO, "AUTRE ÉVÉNEMENT", pass.holderName, "Ce billet est pour : ${pass.eventTitle}")
+            !store.offlineAllowed(pass.eventId) -> showResult(Tone.WARN, "CONNEXION REQUISE", pass.holderName, "Contrôle hors ligne non autorisé pour : ${pass.eventTitle}\nNe laissez pas entrer sans réseau.")
             pass.status == "blacklisted" || pass.status == "cancelled" -> showResult(Tone.KO, "BILLET BLOQUÉ", pass.holderName, pass.tierName)
             pass.status == "used" || pass.uid in store.usedLocally() -> showResult(Tone.WARN, "DÉJÀ ENTRÉ", pass.holderName, "${pass.tierName} · ${pass.code}\n(hors ligne)")
             else -> {
@@ -417,7 +425,7 @@ class ScanActivity : AppCompatActivity() {
         val entered = list.count { it.status == "used" || it.uid in used }
         val pending = store.queue().length()
         status.text = buildString {
-            append(if (online) "● En ligne" else "○ HORS LIGNE")
+            append(if (online) "● En ligne" else if (store.offlineAllowed(eventId)) "○ HORS LIGNE" else "○ HORS LIGNE — scan bloqué (connexion requise)")
             append(" · $entered/${list.size} entrés")
             if (pending > 0) append(" · $pending en attente d'envoi")
         }

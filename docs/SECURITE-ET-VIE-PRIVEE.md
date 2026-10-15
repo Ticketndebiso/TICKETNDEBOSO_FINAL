@@ -246,9 +246,24 @@ Toutes celles qui suivent sont corrigées et vérifiées dans la 2.9.0 :
 
 **Risques restants, acceptés pour un test public limité** : l'administrateur reçoit les mots de passe provisoires
 à l'installation (remise en main propre) ; hors ligne, deux portiques sans réseau peuvent accepter le même billet
-(détecté à la synchronisation) ; l'état complet est renvoyé au navigateur à chaque synchronisation (à alléger avant
+(détecté à la synchronisation ; **depuis la 2.9.3, le hors ligne est désactivé par défaut** et seulement autorisé
+par l'administrateur, événement par événement) ; l'état complet est renvoyé au navigateur à chaque synchronisation (à alléger avant
 de grands stades) ; la surveillance externe et la copie hors site sont à mettre en place par l'exploitant
 (docs/PRODUCTION.md, section 10).
+
+### Version 2.9.3 (15 octobre 2026) : scan en ligne uniquement, impressions
+
+- **Doublon entre portiques hors ligne** : sans réseau, chaque téléphone ne connaît que ses propres scans ; un même
+  billet copié présenté à deux portiques hors ligne entrait deux fois, la fraude n'étant vue qu'à la synchronisation.
+  Le scan se fait désormais **uniquement en ligne**. Le contrôle hors ligne n'est possible que pour un événement où
+  l'**administrateur** l'a autorisé (autorisation tracée, retirable ; un organisateur ou un agent ne peut pas
+  l'activer). Pour les autres événements, les agents ne reçoivent même plus les empreintes de contrôle hors ligne :
+  un téléphone modifié ne peut rien vérifier sans réseau.
+- **Alertes** : à la synchronisation, e-mail immédiat aux administrateurs pour chaque billet déjà entré ailleurs et
+  pour tout scan hors ligne non autorisé (billet marqué utilisé quand même, anomalie inscrite au journal).
+- **Impressions** : les bons et rapports n'utilisent que les données déjà visibles par la personne (mêmes droits,
+  mêmes masquages : l'équipe, hors Admin financier, voit le compte de destination masqué). Fenêtre d'impression
+  sans script ; tout texte venant des données est échappé.
 
 ### Version 2.8.0 (15 octobre 2026) : clôture obligatoire et validation finale de l'administrateur
 

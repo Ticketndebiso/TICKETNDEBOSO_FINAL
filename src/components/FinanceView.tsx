@@ -2,10 +2,11 @@
 // d'entreprise → Responsable commercial → administrateur, validation finale → Admin financier, transfert),
 // clôture des événements, trésorerie des deux comptes bancaires, virements des commissions.
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, BadgeCheck, Banknote, CheckCircle2, CircleDot, KeyRound, Landmark, Mail, PencilLine, ShieldCheck, UserCheck, Users, Wallet, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Printer, BadgeCheck, Banknote, CheckCircle2, CircleDot, KeyRound, Landmark, Mail, PencilLine, ShieldCheck, UserCheck, Users, Wallet, XCircle } from 'lucide-react';
 import { DuesSection } from './DuesSection';
 import { ApiError, PAYOUT_STATUS_LABEL, PAYOUT_STEPS, TEAM_LABEL, api, isPayoutOpen, op, payoutLabel, type ServerState, type ServerUser, type Treasury } from '../lib/api';
 import type { OrganizerPayout } from '../types';
+import { printPayoutVoucher } from '../utils/reports';
 
 interface Props {
   state: ServerState;
@@ -86,6 +87,15 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
   const shown = payouts.filter(p => filter === 'all' || (filter === 'open' ? isPayoutOpen(p.status) : p.status === filter));
   const eventCode = (id: string) => state.events.find(e => e.id === id)?.code || '';
 
+  // 2.9.3 : bon de reversement imprimable (montant en dollars, équivalent en francs congolais, en toutes lettres).
+  const printVoucher = (p: OrganizerPayout) => printPayoutVoucher(p, {
+    brand: state.settings.brandName || 'Ticket Nde Biso', logoText: state.settings.logoText, organizationName: state.settings.organizationName,
+    cdfRate: Number(state.settings.rates?.CDF) || 0, currency: 'BOTH', printedBy: user.name,
+    printedRole: isAdminUser ? 'Administrateur' : TEAM_LABEL[role as 'ceo'],
+  }, eventCode(p.eventId));
+  const PrintBtn: React.FC<{ p: OrganizerPayout }> = ({ p }) => (
+    <button type="button" onClick={() => printVoucher(p)} className={`${btn} border-slate-300 bg-white text-slate-700`} title="Bon de reversement imprimable ou PDF"><Printer className="h-3.5 w-3.5" /> Bon</button>
+  );
   const approve = (p: OrganizerPayout) => run(() => op('PATCH', `/api/payouts/${p.id}`, { status: 'approved' }), `${p.reference} confirmé : transmis à l'étape suivante.`);
   const reject = (p: OrganizerPayout) => {
     const reason = window.prompt(`Motif du refus de ${p.reference} (communiqué au demandeur) :`);
@@ -202,6 +212,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
                     <button type="button" disabled={busy} onClick={() => approve(p)} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}><CheckCircle2 className="h-3.5 w-3.5" /> {isAdminUser ? 'Validation finale' : 'Confirmer'}</button>
                   )}
                   <button type="button" disabled={busy} onClick={() => reject(p)} className={`${btn} border-rose-400 bg-white text-rose-800`}><XCircle className="h-3.5 w-3.5" /> Refuser</button>
+                  <PrintBtn p={p} />
                 </div>
                 )}
               </article>
@@ -266,7 +277,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
             <div key={p.id} className="space-y-2 rounded-xl border-2 border-slate-100 p-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p><span className="font-mono font-bold text-slate-500">{p.reference || p.id}</span> · <strong>{p.organizerName}</strong> · {eventCode(p.eventId)} {p.eventTitle}</p>
-                <p className="font-mono font-black">{usd(p.amountUSD)}</p>
+                <p className="flex items-center gap-2 font-mono font-black">{usd(p.amountUSD)} <PrintBtn p={p} /></p>
               </div>
               <p className="text-slate-600">{PAYOUT_STATUS_LABEL[p.status] || p.status}{p.transferReference ? ` — réf. ${p.transferReference}` : ''}{p.rejectReason ? ` — ${p.rejectReason}` : ''}{p.financeNotified ? ` · e-mail au service financier : ${p.financeNotified.status}` : ''}</p>
               <Steps p={p} />

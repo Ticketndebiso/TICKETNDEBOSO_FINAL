@@ -13,13 +13,14 @@ import { ClientPortal } from './components/ClientPortal';
 import { SvgQrCode } from './components/SvgQrCode';
 import { OnlineOrdersView } from './components/OnlineOrdersView';
 import { DashboardView } from './components/DashboardView';
+import { ReportsView } from './components/ReportsView';
 import { TeamEventsView } from './components/TeamEventsView';
 import { CeoAnalyticsView } from './components/CeoAnalyticsView';
 import { FinanceView } from './components/FinanceView';
 import { DuesSection } from './components/DuesSection';
 import { formatMoney } from './utils/format';
 
-type Tab = SubTab | 'admin' | 'orders' | 'dashboard' | 'finance' | 'team-events' | 'analytics';
+type Tab = SubTab | 'admin' | 'orders' | 'dashboard' | 'finance' | 'team-events' | 'analytics' | 'reports';
 type StaffRole = Exclude<ServerUser['role'], 'client'>;
 
 const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de contrôle', ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', finance: 'Admin financier' } as const;
@@ -38,6 +39,7 @@ function tabsFor(role: StaffRole, counts: { batches: number; passes: number; log
     { id: 'finance', label: role === 'admin' ? 'Finance (reversements)' : 'Tableau de bord financier', roles: ['ceo', 'commercial', 'finance', 'admin'] },
     { id: 'team-events', label: 'Événements en cours et passés', roles: ['ceo', 'commercial', 'finance'] },
     { id: 'analytics', label: 'Analyse et objectifs', roles: ['ceo', 'admin'] },
+    { id: 'reports', label: 'Rapports et impressions', roles: ['admin', 'organizer', 'ceo', 'commercial', 'finance'] },
     { id: 'monetization', label: 'Rentabilité', roles: ['admin'] },
     { id: 'admin', label: 'Administration', roles: ['admin'] },
   ];
@@ -262,6 +264,8 @@ export const KolaPassApp: React.FC = () => {
           <TeamEventsView state={state} money={n => formatMoney(n, currency, state.settings.rates)} />
         ) : tab === 'analytics' && state.analytics ? (
           <CeoAnalyticsView analytics={state.analytics} canEdit={user.role === 'ceo'} money={n => formatMoney(n, currency, state.settings.rates)} onChanged={() => refresh(true)} onNotify={notify} />
+        ) : tab === 'reports' ? (
+          <ReportsView state={state} user={user} roleLabel={ROLE_LABEL[user.role]} currency={currency === 'CDF' ? 'CDF' : 'USD'} />
         ) : tab === 'admin' ? (
           <div className="space-y-6">
             <AdminControl state={state} onChanged={() => refresh(true)} onNotify={notify} />
@@ -307,6 +311,7 @@ export const KolaPassApp: React.FC = () => {
             }}
             onUpdateEvent={(id, data) => mutate(() => op('PATCH', `/api/events/${id}`, data), 'Événement modifié.')}
             onSetOnlineSale={(id, open) => { mutate(() => op('PATCH', `/api/events/${id}`, { onlineSale: open }), open ? 'Vente en ligne ouverte.' : 'Vente en ligne fermée.').catch(() => {}); }}
+            onSetOfflineScan={(id, allowed) => { mutate(() => op('PATCH', `/api/events/${id}`, { offlineScan: allowed }), allowed ? 'Contrôle hors ligne autorisé pour cet événement.' : 'Contrôle hors ligne retiré : scan uniquement en ligne.').catch(() => {}); }}
             onSetEventStatus={(id, status) => { mutate(() => op('PATCH', `/api/events/${id}`, { status }), status === 'completed' ? 'Événement clôturé.' : 'Événement rouvert.').catch(() => {}); }}
             onRequestOrganizerPayout={payload => { mutate(() => op('POST', '/api/payouts', payload), 'Demande de reversement envoyée (Chef d\'entreprise, Responsable commercial, administrateur, puis transfert). Elle n\'est plus modifiable : écrivez au service financier pour toute correction.').catch(() => {}); }}
             onBlacklistPass={(id, reason) => { mutate(() => op('POST', `/api/passes/${id}/blacklist`, { reason }), 'Billet bloqué.').catch(() => {}); }}

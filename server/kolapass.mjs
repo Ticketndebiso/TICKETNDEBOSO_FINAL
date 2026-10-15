@@ -248,12 +248,14 @@ export function stateFor(db, u) {
   // Agent de contrôle : événements à venir et billets correspondants, réduits au strict nécessaire
   // pour contrôler (même hors ligne) : ni téléphone, ni montant, ni signature, ni acheteur.
   const active = new Set(db.events.filter(e => e.status !== 'completed').map(e => e.id));
+  // Empreintes de contrôle hors ligne : seulement pour les événements où l'administrateur l'a autorisé (2.9.3).
+  const offlineOk = new Set(db.events.filter(e => e.offlineScan).map(e => e.id));
   return {
     version: db.version,
     settings: { ...brandOf(settings), gates: settings.gates, rates: settings.rates },
     events: db.events.filter(e => active.has(e.id)).map(agentEventView),
     batches: [],
-    passes: db.passes.filter(p => active.has(p.eventId)).map(agentPassView),
+    passes: db.passes.filter(p => active.has(p.eventId)).map(p => agentPassView(p, offlineOk.has(p.eventId))),
     logs: db.logs.filter(l => active.has(l.eventId)).slice(0, 1000).map(agentLogView),
     payouts: [], orders: [], users: [], audit: [],
   };
@@ -277,9 +279,9 @@ export const codeHint = code => {
 export const MAX_MANUAL_SCANS_PER_HOUR = 30;
 
 /** Billet vu par un agent de contrôle (liste blanche) : jamais de signature, de code complet, de téléphone ni de montant. */
-export function agentPassView(p) {
+export function agentPassView(p, offlineAllowed = true) {
   return {
-    id: p.id, passCode: codeHint(p.passCode), offlineKey: p.qrSignature ? offlineKeyOf(p.qrSignature) : '',
+    id: p.id, passCode: codeHint(p.passCode), offlineKey: offlineAllowed && p.qrSignature ? offlineKeyOf(p.qrSignature) : '',
     eventId: p.eventId, eventTitle: p.eventTitle, eventDate: p.eventDate, venue: p.venue,
     tierName: p.tierName, holderName: p.holderName, status: p.status, checkedInAt: p.checkedInAt, checkedInGate: p.checkedInGate,
     checkedInBy: p.checkedInBy, blacklistReason: p.blacklistReason, rangeIndex: p.rangeIndex, batchNumber: p.batchNumber,
@@ -292,6 +294,7 @@ export function agentEventView(e) {
   return {
     id: e.id, code: e.code, title: e.title, category: e.category, organizerName: e.organizerName, venue: e.venue, city: e.city,
     eventDate: e.eventDate, status: e.status, onlineSale: e.onlineSale, description: '', organizerPhone: '', ownerId: '',
+    offlineScan: e.offlineScan ? { at: e.offlineScan.at, by: e.offlineScan.by } : undefined,
     commissionRatePercent: 0, tiers: (e.tiers || []).map(t => ({ id: t.id, name: t.name, capacity: t.capacity, sold: t.sold, priceUSD: 0 })),
   };
 }
@@ -422,6 +425,13 @@ export function updateEvent(db, u, id, body) {
     changes.push(`formule → ${plan.name} (${plan.percent} %)`);
   }
   if (body.description !== undefined) { ev.description = str(body.description, 1500); changes.push('description'); }
+  if (body.offlineScan !== undefined && !!body.offlineScan !== !!ev.offlineScan) {
+    // 2.9.3 : le contrôle hors ligne est désactivé par défaut. Hors ligne, deux portiques ne se voient pas :
+    // un même billet copié peut entrer deux fois. Seul l'administrateur l'autorise, événement par événement.
+    if (!isAdmin(u)) throw new HttpError(403, 'Seul l\'administrateur autorise le contrôle hors ligne.');
+    ev.offlineScan = body.offlineScan ? { at: nowIso(), by: u.name, byId: u.id } : undefined;
+    changes.push(body.offlineScan ? 'contrôle hors ligne AUTORISÉ' : 'contrôle hors ligne désactivé');
+  }
   if (Object.keys(next).length) {
     Object.assign(ev, next);
     changes.push(...Object.keys(next).map(k => ({ title: 'titre', venue: 'lieu', city: 'ville', category: 'catégorie', eventDate: 'date' })[k]));
@@ -675,7 +685,7 @@ export function scan(db, u, body, opts = {}) {
     }
   }
   const pass = findBy(db, 'passes', 'passCode', code); // index : instantané quelle que soit la taille de la base
-  const log = (result, notes, p) => {
+  let log = (result, notes, p) => {
     const entry = {
       id: newId('log'), timestamp: at, passId: p?.id, passCode: p?.passCode || code,
       holderName: p?.holderName || 'Inconnu', eventId: p?.eventId || '', eventTitle: p?.eventTitle || 'Non identifié',
@@ -714,14 +724,21 @@ export function scan(db, u, body, opts = {}) {
     log('invalid_unknown', `Billet d'un autre événement (${pass.eventTitle})`, pass);
     return { outcome: 'not_found', pass, wrongEvent: true };
   }
+  // Scan fait hors ligne alors que l'administrateur ne l'avait pas autorisé (ancienne application, téléphone
+  // modifié) : le billet est quand même marqué utilisé (pas de seconde entrée), mais l'anomalie est tracée.
+  const offlineUnauthorized = !!opts.offline && !passEvent?.offlineScan;
+  if (offlineUnauthorized) {
+    const g = log;
+    log = (result, notes, p) => { const e = g(result, `${notes} — SCAN HORS LIGNE NON AUTORISÉ`, p); e.offlineUnauthorized = true; return e; };
+  }
   pass.scanAttempts = (pass.scanAttempts || 0) + 1;
   if (pass.status === 'blacklisted' || pass.status === 'cancelled') {
     log('blacklisted_denied', `Billet bloqué : ${pass.blacklistReason || pass.status}`, pass);
-    return { outcome: 'blacklisted', pass };
+    return { outcome: 'blacklisted', pass, offlineUnauthorized: offlineUnauthorized || undefined };
   }
   if (pass.status === 'used') {
     log('duplicate_denied', `Déjà entré le ${new Date(pass.checkedInAt).toLocaleString('fr-FR', { timeZone: 'Africa/Kinshasa' })} (${pass.checkedInGate || ''}, ${pass.checkedInBy || ''})`, pass);
-    return { outcome: 'fraud_duplicate', pass, previousCheckIn: pass.checkedInAt };
+    return { outcome: 'fraud_duplicate', pass, previousCheckIn: pass.checkedInAt, offlineUnauthorized: offlineUnauthorized || undefined };
   }
   Object.assign(pass, { status: 'used', checkedInAt: at, checkedInGate: gate, checkedInBy: u.name });
   if (pass.batchId) {
@@ -729,7 +746,7 @@ export function scan(db, u, body, opts = {}) {
     if (b) b.scannedCount = (b.scannedCount || 0) + 1;
   }
   log('granted', `Entrée autorisée — ${pass.tierName}${pass.rangeIndex ? ` (N° ${pass.rangeIndex})` : ''}`, pass);
-  return { outcome: 'valid_entry', pass };
+  return { outcome: 'valid_entry', pass, offlineUnauthorized: offlineUnauthorized || undefined };
 }
 
 /** Scans faits hors connexion, rejoués dans l'ordre chronologique. */
@@ -747,7 +764,8 @@ export function syncOfflineScans(db, u, scans, opts = {}) {
   return ordered.map(s => {
     const code = parseScanned(s.raw).code;
     try {
-      return { code, outcome: scan(db, u, { code: s.raw, gate: s.gate }, { ...opts, timestamp: new Date(s.t).toISOString(), offline: true }).outcome };
+      const r = scan(db, u, { code: s.raw, gate: s.gate }, { ...opts, timestamp: new Date(s.t).toISOString(), offline: true });
+      return { code, outcome: r.outcome, offlineUnauthorized: r.offlineUnauthorized };
     } catch (e) {
       if (e instanceof HttpError && e.status !== 500) return { code, outcome: 'refused', error: e.message };
       throw e;
