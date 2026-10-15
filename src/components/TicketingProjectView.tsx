@@ -2240,7 +2240,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 Reversements Financiers Promoteurs & Organisateurs
               </h2>
               <p className="text-xs text-slate-500">
-                L&apos;organisateur demande un reversement (dans la limite de son solde net, commission déduite). La demande est validée en trois étapes : Chef d&apos;entreprise, Responsable commercial, puis Admin financier, qui effectue le transfert et le marque « payé » avec sa référence. Une demande envoyée n&apos;est plus modifiable : toute correction se demande par e-mail au service financier{financeEmail ? ` (${financeEmail})` : ''}.
+                L&apos;organisateur demande un reversement après la clôture de l&apos;événement (fin signalée par lui, puis déclarée close par l&apos;administrateur), dans la limite de son solde net. Circuit : Chef d&apos;entreprise, Responsable commercial, validation finale de l&apos;administrateur, puis Admin financier, qui effectue le transfert et le marque « payé » avec sa référence. Une demande envoyée n&apos;est plus modifiable : toute correction se demande par e-mail au service financier{financeEmail ? ` (${financeEmail})` : ''}.
               </p>
             </div>
           </div>
@@ -2263,7 +2263,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                   <tr key={p.id} className="hover:bg-sky-50/50">
                     <td className="p-3 font-mono font-bold text-slate-900">
                       {p.reference || p.id}
-                      {financeEmail && ['pending', 'ceo_approved', 'commercial_approved'].includes(p.status) && (
+                      {financeEmail && ['pending', 'ceo_approved', 'commercial_approved', 'admin_approved'].includes(p.status) && (
                         <a className="mt-1 block font-sans text-[10px] font-bold text-sky-800 underline" href={`mailto:${financeEmail}?subject=${encodeURIComponent(`Modification de la demande de reversement ${p.reference || p.id}`)}&body=${encodeURIComponent(`Bonjour,\n\nJe souhaite modifier ma demande ${p.reference || p.id} (${p.amountUSD} $, ${p.eventTitle}) :\n- \n\nMerci.`)}`}>Demander une modification</a>
                       )}
                     </td>

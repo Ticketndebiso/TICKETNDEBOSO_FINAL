@@ -31,6 +31,21 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.8.0 — clôture des événements et validation finale de l'administrateur
+
+- **Reversement après la clôture seulement** : l'organisateur ou le partenaire voit en direct ce que Ticket Nde
+  Biso lui doit, mais ne demande son reversement qu'une fois l'événement **clos** : il en **signale la fin**
+  (après la date de l'événement), puis l'**administrateur le déclare clos** (vente et portique fermés).
+- **Qui lance la demande** : l'organisateur / le partenaire, ou l'**Admin financier pour son compte** (toujours
+  vers les coordonnées vérifiées de l'organisateur, qui est prévenu par e-mail). L'administrateur ne lance pas de
+  demande.
+- **Circuit** : 1. Chef d'entreprise → 2. Responsable commercial → 3. **Administrateur (validation finale)** →
+  4. Admin financier (transfert et référence). Aucun argent ne sort avant le feu vert de l'administrateur. Quatre
+  personnes distinctes ; celui qui a lancé la demande ne la paie pas (il faut alors un deuxième Admin financier).
+- E-mails à chaque étape : à l'administrateur (fin signalée, validation finale attendue), aux Admins financiers
+  (transfert à effectuer), à l'organisateur (événement clos, demande lancée pour lui, payée, refusée, modifiée).
+- Guide : **[docs/VALIDATION-REVERSEMENTS.md](docs/VALIDATION-REVERSEMENTS.md)**.
+
 ## Nouveautés 2.7.1 — corrections d'affichage
 
 - Tableau de bord sur téléphone : plus de défilement horizontal (listes « Derniers passages au portique » et

@@ -6,7 +6,7 @@ import { createApp } from '../app.mjs';
 import { createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
 import { applyRetention, DEFAULT_DOCUMENTS_VERSION } from '../kolapass.mjs';
-import { TEAM, createOrganizer, teamClients } from './equipe.mjs';
+import { TEAM, createOrganizer, teamClients, closeForPayout } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -35,7 +35,7 @@ const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B);
 let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
 ok(r.status === 201, 'administrateur créé');
-const team = await teamClients(() => client(B), r.json);
+const team = await teamClients(() => client(B), r.json, admin);
 const visitor = client(B);
 
 // ----- Tarifs et documents publics -----
@@ -161,6 +161,7 @@ ok(r.status === 200 && r.json.result.approval === 'pending', 'organisateur non v
 
 // ----- Reversements : uniquement vers les coordonnées vérifiées -----
 await store.write(d => { d.passes.filter(p => p.eventId === ev.id).forEach(p => { p.onlineSale = true; }); });
+await closeForPayout(admin, orga, ev.id); // 2.8.0 : reversement après clôture
 r = await orga('POST', '/api/payouts', { eventId: ev.id, amountUSD: 5, destinationAccount: 'COMPTE-PIRATE' });
 ok(r.status === 409 && /vérification/.test(r.json.error), 'reversement refusé tant que les coordonnées ne sont pas vérifiées');
 r = await admin('POST', `/api/organizers/${orgaId}/verify-payout`, {});

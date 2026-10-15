@@ -193,7 +193,7 @@ export const LoginScreen: React.FC<Props> = ({ pendingUser, notice, onAuthentica
         </section>
         <section className="space-y-3">
           <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Users className="h-4 w-4 text-sky-700" /> 2. Équipe de validation des reversements (obligatoire)</h2>
-          <p className="text-xs text-slate-600">Chaque reversement à un organisateur ou partenaire est validé par ces trois personnes, dans cet ordre. Quatre personnes distinctes : l'administrateur ne valide aucun reversement.</p>
+          <p className="text-xs text-slate-600">Chaque reversement à un organisateur ou partenaire est confirmé par le Chef d'entreprise puis le Responsable commercial, validé en dernier par l'administrateur, puis payé par l'Admin financier : quatre personnes distinctes.</p>
           {(['ceo', 'commercial', 'finance'] as TeamKey[]).map(memberFields)}
         </section>
         <button disabled={busy} className="w-full rounded-xl border-2 border-rose-700 bg-rose-700 py-2.5 text-sm font-bold text-white hover:bg-rose-800 disabled:opacity-60 flex items-center justify-center gap-2">

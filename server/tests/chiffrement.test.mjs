@@ -14,7 +14,7 @@ import { createPaymentProvider } from '../payments.mjs';
 import { setDataKey } from '../auth.mjs';
 import { DEFAULT_DOCUMENTS_VERSION, decidePayout, issueOrder } from '../kolapass.mjs';
 import { checkSeal, decodeRecord, encodeRecord, sealMissing } from '../fieldcrypto.mjs';
-import { TEAM, createOrganizer, teamClients } from './equipe.mjs';
+import { TEAM, createOrganizer, teamClients, closeForPayout } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -51,7 +51,7 @@ let srv = await new Promise(r => { const s = http.createServer(createApp({ store
 const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B);
 const setupR = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
-const team = await teamClients(() => client(B), setupR.json);
+const team = await teamClients(() => client(B), setupR.json, admin);
 // Organisateur ouvert par l'administrateur (2.6.0 : plus d'inscription en ligne des organisateurs).
 const { c: orga, id: orgaId } = await createOrganizer(admin, () => client(B), { name: 'Orga Secret', organizationName: 'Secret SARL', phone: '0815550101', email: 'secret@ex.cd' });
 let r;
@@ -66,6 +66,7 @@ const cl = client(B);
 await cl('POST', '/api/public/register', { name: 'Cliente Privée', phone: '0998880888', password: 'Matonge-Kin-2026', acceptPrivacy: true });
 r = await cl('POST', '/api/orders', { eventId: ev.id, tierName: 'Standard', quantity: 1, method: 'mobile', payPhone: '0998880889' });
 const orderId = r.json.order.id;
+await closeForPayout(admin, orga, ev.id); // 2.8.0 : reversement après clôture
 r = await orga('POST', '/api/payouts', { eventId: ev.id, amountUSD: 10 });
 ok(r.status === 200 || r.status === 201, 'reversement demandé', r);
 const payoutId = store.read().payouts[0].id;

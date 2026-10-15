@@ -234,7 +234,7 @@ export const HomeSection: React.FC<{
         </div>
         <div className={`${card} space-y-3 p-5`}>
           <h2 className="text-lg font-black text-slate-950">Vous organisez un événement</h2>
-          <Steps items={['Contactez-nous pour prendre rendez-vous dans nos bureaux.', 'Présentez vos documents (pièce d\'identité, RCCM…) : notre équipe ouvre votre compte organisateur ou partenaire.', 'Acceptez le contrat de billetterie et l\'accord de partenariat, puis renseignez vos coordonnées de transfert.', 'Publiez vos événements, suivez vos ventes en direct et demandez vos reversements (validés en trois étapes).']} />
+          <Steps items={['Contactez-nous pour prendre rendez-vous dans nos bureaux.', 'Présentez vos documents (pièce d\'identité, RCCM…) : notre équipe ouvre votre compte organisateur ou partenaire.', 'Acceptez le contrat de billetterie et l\'accord de partenariat, puis renseignez vos coordonnées de transfert.', 'Publiez vos événements, suivez vos ventes en direct et demandez vos reversements après la clôture de chaque événement (validés par notre équipe et notre administration).']} />
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={onRegisterOrganizer} className={btnPrimary}>Prendre rendez-vous</button>
             <button type="button" onClick={() => onGo('tarifs')} className={btnOutline}>Voir les tarifs</button>

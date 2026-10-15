@@ -403,6 +403,11 @@ export function updateEvent(db, u, id, body) {
   }
   if (body.status !== undefined && !['upcoming', 'completed'].includes(body.status)) throw new HttpError(400, 'Statut invalide.');
   if (body.status !== undefined) {
+    if (ev.closed && !isAdmin(u)) throw new HttpError(409, 'Événement déclaré clos par l\'administrateur : seul lui peut le rouvrir.');
+    if (ev.closed && body.status === 'upcoming') {
+      if (db.payouts.some(p => p.eventId === ev.id && PAYOUT_OPEN.has(p.status))) throw new HttpError(409, 'Un reversement est en cours de validation pour cet événement : il ne peut pas être rouvert.');
+      changes.push('clôture annulée'); ev.closed = undefined; ev.endSignaled = undefined;
+    }
     ev.status = body.status; changes.push(`statut → ${body.status}`);
   }
   if (body.onlineSale !== undefined) { ev.onlineSale = !!body.onlineSale; changes.push(`vente en ligne → ${ev.onlineSale ? 'ouverte' : 'fermée'}`); }
@@ -904,7 +909,7 @@ export function issueOrder(db, order, note) {
   tier.sold += passes.length;
   db.passes.unshift(...passes);
   // Trace comptable : l'argent arrive sur le compte d'encaissement ; la part de la commission est à virer sur le
-  // compte des commissions, le reste revient à l'organisateur (reversement validé en trois étapes).
+  // compte des commissions, le reste revient à l'organisateur (reversement après clôture de l'événement, circuit de validation en quatre décisions).
   const commissionUSD = round2(fee * passes.length);
   Object.assign(order, {
     status: 'paid', paidAt: nowIso(), passIds: passes.map(p => p.id), paymentNote: note || undefined, failureReason: undefined,
@@ -955,23 +960,76 @@ export function payoutBalance(db, eventId) {
   return payoutBalances(db, [eventId])[eventId];
 }
 
+// ---------------------------------------------------------------------------
+// Clôture d'un événement (2.8.0) : condition des reversements
+// ---------------------------------------------------------------------------
+/** L'événement appartient à un compte organisateur / partenaire : c'est lui qui en signale la fin. */
+export function hasAuthorAccount(db, ev) {
+  return !!db.users.find(x => x.id === ev.ownerId && x.role === 'organizer');
+}
+/** Raison pour laquelle aucun reversement n'est encore possible sur cet événement (null = possible). */
+export function payoutClosureProblem(db, ev) {
+  const author = hasAuthorAccount(db, ev);
+  if (author && !ev.endSignaled) return 'Reversement possible après la clôture de l\'événement : l\'organisateur doit d\'abord en signaler la fin, puis l\'administrateur le déclarer clos.';
+  if (!ev.closed) return 'Reversement possible après la clôture de l\'événement : l\'administrateur doit le déclarer clos.';
+  return null;
+}
+/** L'auteur (organisateur ou partenaire propriétaire) signale la fin de son événement, une fois sa date passée. */
+export function signalEventEnd(db, u, id) {
+  const ev = findEvent(db, id);
+  notArchived(ev);
+  const author = hasAuthorAccount(db, ev);
+  if (author ? ev.ownerId !== u.id : !isAdmin(u)) throw new HttpError(403, 'Seul l\'auteur de l\'événement (organisateur ou partenaire) en signale la fin.');
+  if (ev.endSignaled) throw new HttpError(409, 'Fin de l\'événement déjà signalée.');
+  if (Date.parse(ev.eventDate) > Date.now()) throw new HttpError(409, 'L\'événement n\'a pas encore eu lieu : signalez sa fin après la date de l\'événement.');
+  ev.endSignaled = { at: nowIso(), by: u.name, byId: u.id };
+  audit(db, u, 'Fin d\'événement signalée', `${ev.code} ${ev.title}`);
+  return ev;
+}
+/** L'administrateur déclare l'événement clos : vente et portique fermés ; les reversements deviennent possibles. */
+export function closeEvent(db, u, id) {
+  requireRole(u, 'admin');
+  const ev = findEvent(db, id);
+  notArchived(ev);
+  if (ev.closed) throw new HttpError(409, 'Événement déjà déclaré clos.');
+  if (hasAuthorAccount(db, ev) && !ev.endSignaled) throw new HttpError(409, 'L\'organisateur n\'a pas encore signalé la fin de cet événement.');
+  if (Date.parse(ev.eventDate) > Date.now()) throw new HttpError(409, 'L\'événement n\'a pas encore eu lieu.');
+  if (!ev.endSignaled) ev.endSignaled = { at: nowIso(), by: u.name, byId: u.id }; // événement de l'administration
+  ev.closed = { at: nowIso(), by: u.name, byId: u.id };
+  ev.status = 'completed';
+  audit(db, u, 'Événement déclaré clos', `${ev.code} ${ev.title} — reversements possibles`);
+  return ev;
+}
+
 export function requestPayout(db, u, input) {
-  requireRole(u, 'admin', 'organizer');
+  // 2.8.0 : la demande est lancée par l'organisateur ou le partenaire lui-même, ou par l'Admin financier pour
+  // son compte. L'administrateur de la plateforme ne lance pas de demande : il donne la validation finale.
+  requireRole(u, 'organizer', 'finance');
   requireTeam(db); // pas de reversement tant que l'équipe de validation n'existe pas
+  const byFinance = u.role === 'finance';
+  if (byFinance && u.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
+  // Celui qui lance ne peut pas payer sa propre demande : un deuxième Admin financier en service est nécessaire.
+  if (byFinance && !db.users.some(x => x.id !== u.id && x.role === 'finance' && isTeamMemberActive(x))) throw new HttpError(409, 'Pour lancer une demande vous-même, un deuxième Admin financier doit être en service : c\'est lui qui effectuera le transfert (vous ne pouvez pas payer votre propre demande).');
   const body = filterPayoutRequest(input, RAILS);
   // Anti-inondation : au plus 10 demandes par compte et par 24 h.
   const dayAgo = Date.now() - 86400_000;
   if (db.payouts.filter(x => x.requestedById === u.id && Date.parse(x.requestedAt) > dayAgo).length >= 10) throw new HttpError(429, 'Au plus 10 demandes de reversement par 24 h : regroupez vos demandes.');
   const ev = findEvent(db, body.eventId);
   notArchived(ev);
-  if (!canManageEvent(u, ev)) throw new HttpError(403, 'Reversement réservé à l\'organisateur de l\'événement.');
+  if (!byFinance && !canManageEvent(u, ev)) throw new HttpError(403, 'Reversement réservé à l\'organisateur de l\'événement.');
+  // 2.8.0 : pas de reversement avant la clôture (fin signalée par l'auteur, événement déclaré clos par l'administrateur).
+  const closure = payoutClosureProblem(db, ev);
+  if (closure) throw new HttpError(409, closure);
+  // Bénéficiaire : le compte organisateur / partenaire propriétaire de l'événement.
+  const owner = db.users.find(x => x.id === ev.ownerId && x.role === 'organizer') || null;
+  const beneficiary = byFinance ? owner : u;
   const amount = round2(num(body.amountUSD));
   if (!(amount > 0)) throw new HttpError(400, 'Montant invalide.');
   const available = payoutBalance(db, ev.id);
   if (amount > available) throw new HttpError(409, `Montant supérieur au solde reversable (${available} $ : ventes en ligne et ventes encaissées par l'administration, moins les reversements déjà demandés).`);
   // Contrat, article 7.3 : avant l'événement, l'organisateur inscrit en ligne ne retire qu'une part du solde
   // (le reste couvre d'éventuels remboursements aux acheteurs). L'administrateur peut toujours décider autrement.
-  if (isControlledOrganizer(u) && Date.parse(ev.eventDate) > Date.now()) {
+  if (beneficiary && isControlledOrganizer(beneficiary) && Date.parse(ev.eventDate) > Date.now()) {
     const pct = Number.isFinite(db.settings.payoutBeforeEventPercent) ? db.settings.payoutBeforeEventPercent : DEFAULT_PAYOUT_BEFORE_EVENT_PERCENT;
     const requested = db.payouts.filter(p => p.eventId === ev.id && p.status !== 'rejected').reduce((n, p) => n + p.amountUSD, 0);
     const cap = round2(Math.max(0, (available + requested) * pct / 100 - requested));
@@ -981,12 +1039,15 @@ export function requestPayout(db, u, input) {
   // et vérifiées par l'administrateur (un compte piraté ne peut pas détourner un reversement).
   let dest = str(body.destinationAccount, 80);
   let rail = RAILS.includes(body.paymentRail) ? body.paymentRail : 'M-Pesa';
-  if (u.role === 'organizer' && (isControlledOrganizer(u) || u.payoutInfo)) {
-    if (organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
-    if (!u.payoutInfo) throw new HttpError(409, 'Renseignez d\'abord vos coordonnées de transfert.');
-    if (!u.payoutInfo.verifiedAt) throw new HttpError(409, 'Coordonnées de transfert en cours de vérification par l\'administrateur : reversement possible dès leur validation.');
-    dest = payoutLabel(u.payoutInfo);
-    rail = u.payoutInfo.method === 'bank' ? 'Virement bancaire' : u.payoutInfo.operator;
+  // Un compte organisateur existe : l'argent part uniquement vers ses coordonnées vérifiées, que la demande
+  // vienne de lui ou de l'Admin financier (qui ne peut pas saisir un autre compte de destination).
+  if (beneficiary && (byFinance || isControlledOrganizer(beneficiary) || beneficiary.payoutInfo)) {
+    const who = byFinance ? `${beneficiary.name} : ` : '';
+    if (organizerStatusOf(beneficiary) !== 'approved') throw new HttpError(403, `${who}compte organisateur pas encore validé par l'administrateur.`);
+    if (!beneficiary.payoutInfo) throw new HttpError(409, byFinance ? `${who}coordonnées de transfert pas encore renseignées par l'organisateur.` : 'Renseignez d\'abord vos coordonnées de transfert.');
+    if (!beneficiary.payoutInfo.verifiedAt) throw new HttpError(409, `${who}coordonnées de transfert en cours de vérification par l'Admin financier : reversement possible dès leur validation.`);
+    dest = payoutLabel(beneficiary.payoutInfo);
+    rail = beneficiary.payoutInfo.method === 'bank' ? 'Virement bancaire' : beneficiary.payoutInfo.operator;
   }
   if (!dest) throw new HttpError(400, 'Compte de destination obligatoire.');
   const p = {
@@ -994,12 +1055,14 @@ export function requestPayout(db, u, input) {
     amountUSD: amount, availableAtRequestUSD: available, paymentRail: rail, destinationAccount: dest,
     // Étape 1 du circuit : confirmation du Chef d'entreprise. La demande n'est plus modifiable par le demandeur.
     status: 'pending', approvals: [], requestedAt: nowIso(), requestedBy: u.name, requestedById: u.id,
+    initiatedBy: byFinance ? 'finance' : 'organizer', beneficiaryId: beneficiary?.id,
     reference: nextReference('REV', db.payouts.map(x => x.reference), 5),
     chain: 2, // validations signées (2.7.0)
+    circuit: 4, // 2.8.0 : Chef d'entreprise → Responsable commercial → Administrateur → Admin financier
   };
   sealRecord('payouts', p); // sceau d'intégrité : montant, canal et compte de destination
   db.payouts.unshift(p);
-  audit(db, u, 'Demande de reversement', `${amount} $ — ${ev.code} — ${dest}`);
+  audit(db, u, byFinance ? 'Demande de reversement lancée par l\'Admin financier' : 'Demande de reversement', `${amount} $ — ${ev.code} — ${dest}${byFinance ? ` — pour ${ev.organizerName}` : ''}`);
   return p;
 }
 
@@ -1007,19 +1070,21 @@ export function requestPayout(db, u, input) {
 // Équipe de validation des reversements (créée à l'installation, avant toute configuration)
 // ---------------------------------------------------------------------------
 /**
- * Un reversement (argent qui sort vers un organisateur ou un partenaire) n'est payé qu'après TROIS validations
- * par trois personnes distinctes, dans cet ordre :
+ * Un reversement (argent qui sort vers un organisateur ou un partenaire) est lancé par l'organisateur / le
+ * partenaire, ou par l'Admin financier pour son compte (2.8.0). Il n'est payé qu'après QUATRE décisions de
+ * quatre personnes distinctes, dans cet ordre :
  *   1. le Chef d'entreprise confirme,
  *   2. le Responsable commercial (région) confirme,
- *   3. l'Admin financier valide et effectue le transfert (référence obligatoire).
- * L'administrateur de la plateforme ne valide aucun reversement.
+ *   3. l'administrateur de la plateforme donne la validation finale (aucun argent ne sort avant),
+ *   4. l'Admin financier effectue le transfert (référence obligatoire) — jamais celui qui a lancé la demande.
  */
 export const TEAM_ROLES = ['ceo', 'commercial', 'finance'];
 export const TEAM_LABEL = { ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial (région)', finance: 'Admin financier' };
 export const PAYOUT_STEPS = [
   { status: 'pending', role: 'ceo', next: 'ceo_approved', label: 'Confirmation du Chef d\'entreprise' },
   { status: 'ceo_approved', role: 'commercial', next: 'commercial_approved', label: 'Confirmation du Responsable commercial' },
-  { status: 'commercial_approved', role: 'finance', next: 'completed', label: 'Validation et transfert par l\'Admin financier' },
+  { status: 'commercial_approved', role: 'admin', next: 'admin_approved', label: 'Validation finale de l\'administrateur' },
+  { status: 'admin_approved', role: 'finance', next: 'completed', label: 'Transfert par l\'Admin financier' },
 ];
 export const PAYOUT_OPEN = new Set(PAYOUT_STEPS.map(x => x.status));
 export const isTeam = u => TEAM_ROLES.includes(u?.role);
@@ -1059,7 +1124,7 @@ export function teamMemberInput(role, body = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Reversements : circuit en trois étapes
+// Reversements : circuit de validation (2.8.0 : quatre décisions)
 // ---------------------------------------------------------------------------
 export const payoutStepOf = p => PAYOUT_STEPS.find(x => x.status === p.status) || null;
 
@@ -1096,12 +1161,12 @@ export function approvalChainProblem(db, p) {
 
 /**
  * Décision d'un membre de l'équipe sur un reversement.
- *   { status: 'approved' }                      Chef d'entreprise ou Responsable commercial : confirme son étape
+ *   { status: 'approved' }                      Chef d'entreprise, Responsable commercial, administrateur : son étape
  *   { status: 'completed', reference }          Admin financier : transfert effectué (dernière étape)
- *   { status: 'rejected', reason }              l'un des trois, à son étape : refus motivé
+ *   { status: 'rejected', reason }              chacun à son étape : refus motivé
  */
 export function decidePayout(db, u, id, input) {
-  if (!isTeam(u)) throw new HttpError(403, 'Les reversements sont validés par le Chef d\'entreprise, puis le Responsable commercial, puis l\'Admin financier.');
+  if (!isTeam(u) && !isAdmin(u)) throw new HttpError(403, 'Les reversements sont validés par le Chef d\'entreprise, le Responsable commercial, l\'administrateur (validation finale), puis payés par l\'Admin financier.');
   if (u.teamPending) throw new HttpError(403, 'Votre compte d\'équipe doit d\'abord être confirmé par un autre membre de l\'équipe.');
   requireTeam(db);
   const body = filterPayoutDecision(input);
@@ -1134,7 +1199,7 @@ export function decidePayout(db, u, id, input) {
     approvals.push(signApproval(p, { step: step.status, role: u.role, byId: u.id, by: u.name, at, decision: 'completed' }));
     Object.assign(p, { approvals, status: 'completed', completedAt: at, transferReference: body.reference, decidedBy: u.name, paidFrom: accountLabel(db.settings.bankAccounts?.collection) || undefined });
   } else {
-    if (body.status !== 'approved') throw new HttpError(400, `${TEAM_LABEL[u.role]} : confirmez (ou refusez) ; le transfert est fait par l'Admin financier.`);
+    if (body.status !== 'approved') throw new HttpError(400, `${TEAM_LABEL[u.role] || 'Administrateur'} : confirmez (ou refusez) ; le transfert est fait par l'Admin financier.`);
     approvals.push(signApproval(p, { step: step.status, role: u.role, byId: u.id, by: u.name, at, decision: 'approved' }));
     Object.assign(p, { approvals, status: step.next });
   }
@@ -1259,6 +1324,9 @@ export function duesOf(db, eventIds = null) {
   const byEvent = new Map(events.map(e => [e.id, {
     eventId: e.id, code: e.code, title: e.title, eventDate: e.eventDate, organizerName: e.organizerName, ownerId: e.ownerId, status: e.status,
     commissionRatePercent: e.commissionRatePercent,
+    // 2.8.0 : clôture (fin signalée par l'auteur, puis événement déclaré clos par l'administrateur)
+    endSignaledAt: e.endSignaled?.at, endSignaledBy: e.endSignaled?.by, closedAt: e.closed?.at, closedBy: e.closed?.by,
+    needsAuthorSignal: hasAuthorAccount(db, e), payoutOpen: payoutClosureProblem(db, e) === null,
     online: { tickets: 0, grossUSD: 0, commissionUSD: 0, netUSD: 0 },
     adminCash: { tickets: 0, grossUSD: 0, commissionUSD: 0, netUSD: 0 },
     organizerSales: { tickets: 0, grossUSD: 0 },

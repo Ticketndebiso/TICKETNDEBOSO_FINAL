@@ -36,7 +36,7 @@ const srv = await listen(createApp({ store, setupCode: 'code', secureCookies: tr
 const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B);
 const setupR = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
-const team = await teamClients(() => client(B), setupR.json);
+const team = await teamClients(() => client(B), setupR.json, admin);
 
 // Organisateur ouvert par l'administrateur (documents vérifiés), remis « en attente » pour tester les limites
 const { c: orga, id: orgaId } = await createOrganizer(admin, () => client(B), { name: 'Grace Ilunga', organizationName: 'Ndako Prod', phone: '0821000001', email: 'grace@ndako.cd' });
@@ -85,15 +85,30 @@ ok(r.json.orders.find(o => o.id === order.id).payPhone === '243899111222', 'admi
 await team.finance('POST', `/api/organizers/${orgaId}/verify-payout`, {});
 const balance = (await orga('GET', '/api/state')).json.balances[ids[0]];
 ok(balance === 90, 'solde reversable : 10 billets × 10 $ − 10 % de commission = 90 $', balance);
-r = await orga('POST', '/api/payouts', { eventId: ids[0], amountUSD: 60 });
-ok(r.status === 409 && /50 %/.test(r.json.error) && /45 \$/.test(r.json.error), 'avant l\'événement : 60 $ refusés (50 % du solde, soit 45 $)', r.json);
+// 2.8.0 : reversement seulement après la clôture (fin signalée par l'organisateur, puis déclarée close par l'administrateur)
 r = await orga('POST', '/api/payouts', { eventId: ids[0], amountUSD: 40 });
-ok(r.status === 200, 'avant l\'événement : 40 $ acceptés');
-r = await orga('POST', '/api/payouts', { eventId: ids[0], amountUSD: 10 });
-ok(r.status === 409 && /5 \$/.test(r.json.error), 'plafond calculé sur l\'ensemble des demandes (5 $ restants avant l\'événement)', r.json);
+ok(r.status === 409 && /clôture/.test(r.json.error), 'avant l\'événement : aucun reversement (clôture obligatoire)', r.json);
+r = await orga('POST', `/api/events/${ids[0]}/end`);
+ok(r.status === 409, 'fin signalée avant la date de l\'événement : refusée', r.json);
 await store.write(d => { d.events.find(e => e.id === ids[0]).eventDate = new Date(Date.now() - 86400_000).toISOString(); });
-r = await orga('POST', '/api/payouts', { eventId: ids[0], amountUSD: 50 });
-ok(r.status === 200, 'après l\'événement : le reste du solde est reversable');
+r = await orga('POST', '/api/payouts', { eventId: ids[0], amountUSD: 40 });
+ok(r.status === 409, 'événement passé mais fin non signalée : refusé');
+r = await admin('POST', `/api/events/${ids[0]}/end`);
+ok(r.status === 403, 'seul l\'auteur (organisateur) signale la fin de son événement');
+r = await orga('POST', `/api/events/${ids[0]}/end`);
+ok(r.status === 200 && r.json.result.endSignaled, 'l\'organisateur signale la fin de son événement');
+r = await orga('POST', '/api/payouts', { eventId: ids[0], amountUSD: 40 });
+ok(r.status === 409 && /administrateur/.test(r.json.error), 'fin signalée mais pas encore déclarée close par l\'administrateur : refusé', r.json);
+r = await orga('POST', `/api/events/${ids[0]}/close`);
+ok(r.status === 403, 'l\'organisateur ne déclare pas lui-même son événement clos');
+r = await admin('POST', `/api/events/${ids[0]}/close`);
+ok(r.status === 200 && r.json.result.closed && r.json.result.status === 'completed', 'l\'administrateur déclare l\'événement clos (vente et portique fermés)');
+r = await orga('POST', '/api/payouts', { eventId: ids[0], amountUSD: 60 });
+ok(r.status === 200, 'événement clos : 60 $ demandés');
+r = await orga('POST', '/api/payouts', { eventId: ids[0], amountUSD: 40 });
+ok(r.status === 409, 'au-delà du solde (30 $ restants) : refusé', r.json);
+r = await orga('POST', '/api/payouts', { eventId: ids[0], amountUSD: 30 });
+ok(r.status === 200, 'le reste du solde est reversable');
 r = await admin('PUT', '/api/settings', { payoutBeforeEventPercent: 120 });
 ok(r.status === 400, 'réglage de la part avant l\'événement : 0 à 100 %');
 

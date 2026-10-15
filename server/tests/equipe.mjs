@@ -17,20 +17,40 @@ export async function activate(mk, login, temp, next) {
   return c;
 }
 
-/** Clients connectés des trois membres, à partir de la réponse de /api/setup. */
-export async function teamClients(mk, setupJson) {
+/**
+ * Clients connectés des trois membres, à partir de la réponse de /api/setup. `admin` (client de
+ * l'administrateur de la plateforme) est rangé dans `team.admin` : il donne la validation finale (2.8.0).
+ */
+export async function teamClients(mk, setupJson, admin) {
   const out = {};
   for (const t of setupJson.team) out[t.role] = await activate(mk, t.login, t.temporaryPassword, NEW_PW[t.role]);
+  if (admin) out.admin = admin;
   return out;
 }
 
-/** Les trois étapes : confirmation, confirmation, transfert. Renvoie la dernière réponse. */
-export async function approveAll(team, payoutId, reference = 'MPESA-TEST-001') {
-  let r = await team.ceo('PATCH', `/api/payouts/${payoutId}`, { status: 'approved' });
-  if (r.status !== 200) return r;
-  r = await team.commercial('PATCH', `/api/payouts/${payoutId}`, { status: 'approved' });
-  if (r.status !== 200) return r;
-  return team.finance('PATCH', `/api/payouts/${payoutId}`, { status: 'completed', reference });
+/**
+ * Le circuit complet (2.8.0) : Chef d'entreprise, Responsable commercial, administrateur (validation finale),
+ * puis transfert par l'Admin financier (`payer`, par défaut team.finance). Renvoie la dernière réponse.
+ */
+export async function approveAll(team, payoutId, reference = 'MPESA-TEST-001', payer = team.finance) {
+  if (!team.admin) throw new Error('approveAll : team.admin manquant (teamClients(mk, setup, admin)).');
+  for (const who of [team.ceo, team.commercial, team.admin]) {
+    const r = await who('PATCH', `/api/payouts/${payoutId}`, { status: 'approved' });
+    if (r.status !== 200) return r;
+  }
+  return payer('PATCH', `/api/payouts/${payoutId}`, { status: 'completed', reference });
+}
+
+/**
+ * Deuxième Admin financier (créé par l'administrateur, confirmé par le Chef d'entreprise) : nécessaire quand
+ * l'Admin financier lance lui-même une demande, car il ne peut pas la payer.
+ */
+export async function secondFinance(admin, mk, team, login = 'admin.finance2') {
+  const r = await admin('POST', '/api/users', { role: 'finance', name: 'Second Financier', login, email: `${login}@tnb.example` });
+  if (r.status !== 201) throw new Error(`second financier : ${r.status} ${JSON.stringify(r.json)}`);
+  const c = await team.ceo('POST', `/api/team/${r.json.user.id}`, { action: 'approve' });
+  if (c.status !== 200) throw new Error(`confirmation second financier : ${c.status} ${JSON.stringify(c.json)}`);
+  return activate(mk, login, r.json.temporaryPassword, 'Tresor-Second-2026x');
 }
 
 let orgN = 0;
@@ -57,4 +77,26 @@ export async function relogin(mk, role) {
   const r = await c('POST', '/api/auth/login', { login: TEAM[role].login, password: NEW_PW[role] });
   if (r.status !== 200) throw new Error(`reconnexion ${role} : ${r.status} ${JSON.stringify(r.json)}`);
   return c;
+}
+
+/**
+ * Clôture d'un événement avant tout reversement (2.8.0) : date ramenée dans le passé si besoin (par
+ * l'administrateur), fin signalée par l'auteur (`author` = client de l'organisateur, ou null pour un événement
+ * de l'administration), puis événement déclaré clos par l'administrateur. Renvoie la réponse de la clôture.
+ */
+export async function closeForPayout(admin, author, eventId) {
+  const st = await admin('GET', '/api/state');
+  const ev = st.json.events.find(e => e.id === eventId);
+  if (ev && Date.parse(ev.eventDate) > Date.now()) {
+    const r = await admin('PATCH', `/api/events/${eventId}`, { eventDate: new Date(Date.now() - 3600_000).toISOString() });
+    if (r.status !== 200) throw new Error(`date passée : ${r.status} ${JSON.stringify(r.json)}`);
+  }
+  if (author && !ev?.endSignaled) {
+    const r = await author('POST', `/api/events/${eventId}/end`);
+    if (r.status !== 200) throw new Error(`fin signalée : ${r.status} ${JSON.stringify(r.json)}`);
+  }
+  if (ev?.closed) return { status: 200 };
+  const r = await admin('POST', `/api/events/${eventId}/close`);
+  if (r.status !== 200) throw new Error(`clôture : ${r.status} ${JSON.stringify(r.json)}`);
+  return r;
 }

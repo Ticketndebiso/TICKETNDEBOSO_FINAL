@@ -1,6 +1,6 @@
-// src/components/FinanceView.tsx — espace « Finance » (2.6.0) : circuit de validation des reversements en trois
-// étapes (Chef d'entreprise → Responsable commercial → Admin financier), trésorerie des deux comptes bancaires,
-// virements des commissions. Visible de l'équipe de validation ; en lecture seule pour l'administrateur.
+// src/components/FinanceView.tsx — espace « Finance » : circuit de validation des reversements (2.8.0 : Chef
+// d'entreprise → Responsable commercial → administrateur, validation finale → Admin financier, transfert),
+// clôture des événements, trésorerie des deux comptes bancaires, virements des commissions.
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRight, BadgeCheck, Banknote, CheckCircle2, CircleDot, KeyRound, Landmark, Mail, PencilLine, ShieldCheck, UserCheck, Users, Wallet, XCircle } from 'lucide-react';
 import { DuesSection } from './DuesSection';
@@ -20,7 +20,7 @@ const input = 'rounded-lg border-2 border-slate-300 bg-white px-2.5 py-1.5 text-
 const usd = (n: number) => `${(Math.round(n * 100) / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 
-/** Les trois étapes d'une demande, avec qui a validé quoi. */
+/** Les étapes d'une demande (circuit 2.8.0), avec qui a validé quoi. */
 export const Steps: React.FC<{ p: OrganizerPayout }> = ({ p }) => {
   const done = new Map((p.approvals || []).map(a => [a.role, a]));
   const currentIdx = PAYOUT_STEPS.findIndex(s => s.status === p.status);
@@ -64,7 +64,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify 
   const t: Treasury | undefined = state.treasury;
   const role = user.role;
   const isFinance = role === 'finance';
-  const readOnly = role === 'admin';
+  const isAdminUser = role === 'admin';
 
   const run = async (fn: () => Promise<unknown>, success: string) => {
     setBusy(true);
@@ -75,6 +75,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify 
 
   const payouts = state.payouts as OrganizerPayout[];
   const mine = useMemo(() => payouts.filter(p => PAYOUT_STEPS.find(s => s.status === p.status)?.role === role), [payouts, role]);
+  const selfInitiated = (p: OrganizerPayout) => p.requestedById === user.id;
   const toVerify = (state.users || []).filter(u => u.role === 'organizer' && u.payoutInfo && !u.payoutInfo.verifiedAt);
   const pendingMembers = state.team ? (['ceo', 'commercial', 'finance'] as const).flatMap(r => state.team![r].filter(m => m.pending).map(m => ({ ...m, role: r }))) : [];
   const dueOf = (eventId: string) => state.dues?.events.find(r => r.eventId === eventId);
@@ -101,13 +102,13 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify 
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="flex items-center gap-2 text-lg font-black text-slate-950"><ShieldCheck className="h-5 w-5 text-emerald-700" /> Finance — reversements et trésorerie</h1>
-            <p className="text-xs text-slate-600">Chaque reversement à un organisateur ou partenaire passe par trois validations, par trois personnes différentes. {readOnly ? 'Administrateur : lecture seule.' : `Vous êtes : ${TEAM_LABEL[role as 'ceo']}${user.region ? ` (${user.region})` : ''}.`}</p>
+            <p className="text-xs text-slate-600">Demande lancée par l'organisateur ou le partenaire (ou par l'Admin financier pour lui), après la clôture de l'événement. Quatre personnes différentes, dans l'ordre : deux confirmations, la validation finale de l'administrateur, puis le transfert. {isAdminUser ? 'Vous êtes : Administrateur (validation finale, clôture des événements).' : `Vous êtes : ${TEAM_LABEL[role as 'ceo']}${user.region ? ` (${user.region})` : ''}.`}</p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
             {PAYOUT_STEPS.map((s, i) => (
               <React.Fragment key={s.status}>
                 <span className={`rounded-full border px-2.5 py-1 ${s.role === role ? 'border-slate-800 bg-slate-800 text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{i + 1}. {s.label}</span>
-                {i < 2 && <ArrowRight className="h-3.5 w-3.5 text-slate-400" />}
+                {i < PAYOUT_STEPS.length - 1 && <ArrowRight className="h-3.5 w-3.5 text-slate-400" />}
               </React.Fragment>
             ))}
           </div>
@@ -119,8 +120,10 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify 
 
       {/* Sommes dues par événement */}
       {state.dues && (
-        <DuesSection dues={state.dues} money={usd} mode={isFinance ? 'finance' : readOnly ? 'admin' : 'team'} busy={busy}
-          onDeposit={isFinance ? (eventId, amountUSD, reference) => run(() => op('POST', '/api/deposits', { eventId, amountUSD, reference }), 'Dépôt des espèces enregistré.') : undefined} />
+        <DuesSection dues={state.dues} money={usd} mode={isFinance ? 'finance' : isAdminUser ? 'admin' : 'team'} busy={busy}
+          onDeposit={isFinance ? (eventId, amountUSD, reference) => run(() => op('POST', '/api/deposits', { eventId, amountUSD, reference }), 'Dépôt des espèces enregistré.') : undefined}
+          onRequest={isFinance ? (eventId, amountUSD) => run(() => op('POST', '/api/payouts', { eventId, amountUSD }), 'Demande lancée pour l\'organisateur : circuit de validation démarré.') : undefined}
+          onClose={isAdminUser ? eventId => run(() => op('POST', `/api/events/${eventId}/close`), 'Événement déclaré clos : reversements possibles.') : undefined} />
       )}
 
       {/* Admin financier : coordonnées de transfert à vérifier (celui qui paie vérifie où part l'argent) */}
@@ -140,7 +143,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify 
       )}
 
       {/* Équipe : membres à confirmer */}
-      {!readOnly && pendingMembers.length > 0 && (
+      {!isAdminUser && pendingMembers.length > 0 && (
         <section className={box}>
           <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><UserCheck className="h-4 w-4 text-amber-600" /> Membres de l'équipe à confirmer ({pendingMembers.length})</h2>
           <p className="text-xs text-slate-600">Ajoutés par l'administrateur : ils ne peuvent rien valider tant qu'un autre membre ne les a pas confirmés. Vérifiez auprès de la personne avant de confirmer.</p>
@@ -156,7 +159,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify 
       )}
 
       {/* À traiter */}
-      {!readOnly && (
+      {(
         <section className={box}>
           <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Banknote className="h-4 w-4 text-rose-700" /> À traiter par vous ({mine.length})</h2>
           {mine.length === 0 && <p className="rounded-xl border-2 border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">Aucune demande n'attend votre validation.</p>}
@@ -167,7 +170,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify 
                   <div>
                     <p className="font-mono text-[11px] font-bold text-slate-500">{p.reference}</p>
                     <p className="text-sm font-black text-slate-950">{p.organizerName} — {eventCode(p.eventId)} {p.eventTitle}</p>
-                    <p className="text-slate-600">Demandé le {when(p.requestedAt)} par {p.requestedBy}</p>
+                    <p className="text-slate-600">Demandé le {when(p.requestedAt)} par {p.requestedBy}{p.initiatedBy === 'finance' ? ' (Admin financier, pour l\'organisateur)' : ''}</p>
                   </div>
                   <p className="font-mono text-xl font-black text-rose-800">{usd(p.amountUSD)}</p>
                 </div>
@@ -183,6 +186,9 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify 
                   return warn.length ? <p className="flex items-start gap-1.5 rounded-lg bg-amber-100/70 px-2 py-1.5 text-[11px] font-semibold text-amber-950"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> À contrôler : {warn.join(' ; ')}.</p> : null;
                 })()}
                 {p.amendments?.length ? <p className="text-[11px] text-amber-900">Modifiée par l'Admin financier : {p.amendments.map(a => `${usd(a.before.amountUSD)} → ${usd(a.after.amountUSD)} (${a.reason})`).join(' ; ')}</p> : null}
+                {selfInitiated(p) ? (
+                  <p className="rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] font-semibold text-slate-700">Demande lancée par vous : le transfert est fait par un autre Admin financier.</p>
+                ) : (
                 <div className="flex flex-wrap items-center gap-2">
                   {isFinance ? (
                     <>
@@ -190,10 +196,11 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify 
                       <button type="button" disabled={busy} onClick={() => complete(p)} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}><CheckCircle2 className="h-3.5 w-3.5" /> Transfert effectué</button>
                     </>
                   ) : (
-                    <button type="button" disabled={busy} onClick={() => approve(p)} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}><CheckCircle2 className="h-3.5 w-3.5" /> Confirmer</button>
+                    <button type="button" disabled={busy} onClick={() => approve(p)} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}><CheckCircle2 className="h-3.5 w-3.5" /> {isAdminUser ? 'Validation finale' : 'Confirmer'}</button>
                   )}
                   <button type="button" disabled={busy} onClick={() => reject(p)} className={`${btn} border-rose-400 bg-white text-rose-800`}><XCircle className="h-3.5 w-3.5" /> Refuser</button>
                 </div>
+                )}
               </article>
             ))}
           </div>
@@ -291,7 +298,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify 
                 {state.team![r].length ? state.team![r].map(m => (
                   <div key={m.id} className="flex flex-wrap items-center justify-between gap-1 py-0.5">
                     <p className="text-slate-600">{m.name} <span className="font-mono text-slate-400">({m.login}{m.region ? ` — ${m.region}` : ''})</span>{m.pending && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-900">à confirmer</span>}</p>
-                    {!readOnly && m.id !== user.id && (
+                    {!isAdminUser && m.id !== user.id && (
                       <button type="button" disabled={busy} title="Mot de passe oublié : nouveau mot de passe provisoire" onClick={() => { if (window.confirm(`Réinitialiser le mot de passe de ${m.name} ?`)) run(async () => { const r2 = await api<{ temporaryPassword: string }>('POST', `/api/team/${m.id}`, { action: 'resetPassword' }); setTeamTemp({ name: m.name, password: r2.temporaryPassword }); }, 'Mot de passe réinitialisé.'); }} className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-600 underline"><KeyRound className="h-3 w-3" /> Réinitialiser</button>
                     )}
                   </div>

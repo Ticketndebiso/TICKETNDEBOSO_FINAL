@@ -7,7 +7,7 @@ import { createApp } from '../app.mjs';
 import { createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
 import { DEFAULT_DOCUMENTS_VERSION } from '../kolapass.mjs';
-import { TEAM, createOrganizer, teamClients } from './equipe.mjs';
+import { TEAM, closeForPayout, createOrganizer, teamClients } from './equipe.mjs';
 let passed = 0;
 const check = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
 let ipN = 20;
@@ -24,7 +24,7 @@ const srv = await new Promise(r => { const s = http.createServer(createApp({ sto
 const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B);
 const setupR = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
-const team = await teamClients(() => client(B), setupR.json);
+const team = await teamClients(() => client(B), setupR.json, admin);
 async function organizer(n, approve = true) {
   // 2.6.0 : compte ouvert par l'administrateur (documents vérifiés) ; C reste « en attente ».
   const { c, id } = await createOrganizer(admin, () => client(B), { name: `Orga ${n}`, organizationName: `Structure ${n}`, phone: `08120000${10 + n}`, email: `orga${n}@ex.cd` });
@@ -74,18 +74,26 @@ r = await A.c('POST', '/api/events', { title: 'Concert Argent', venue: 'Salle', 
 const evM = r.json.result;
 r = await admin('POST', '/api/passes/sell', { eventId: evM.id, tierName: 'Standard', holderName: 'Guichet', quantity: 5 });
 check(r.status === 200, 'administration : 5 billets vendus au guichet pour l\'événement de A (solde réel)');
-// Reversements simultanés au-delà du solde (avant l'événement : 50 %)
-const pays = await Promise.all([1, 2, 3, 4, 5].map(() => A.c('POST', '/api/payouts', { eventId: evM.id, amountUSD: 20 })));
-const totalReq = store.read().payouts.filter(p => p.eventId === evM.id).reduce((n, p) => n + p.amountUSD, 0);
-check(totalReq <= 45 && totalReq > 0, `5 demandes de reversement simultanées : ${totalReq} $ demandés (solde net 90 $, plafond avant l'événement 45 $)`, pays.map(p => p.status));
-// Contournement du plafond « avant l'événement » en avançant la date
+// 2.8.0 : aucun reversement avant la clôture (fin signalée par l'auteur, événement déclaré clos par l'administrateur)
+const early = await Promise.all([1, 2].map(() => A.c('POST', '/api/payouts', { eventId: evM.id, amountUSD: 20 })));
+check(early.every(p => p.status === 409 && /clôture/.test(p.json.error)), 'reversement refusé avant la clôture de l\'événement', early.map(p => p.status));
+// Contournement en avançant la date (pour signaler la fin et se faire payer plus tôt)
 r = await A.c('PATCH', `/api/events/${evM.id}`, { eventDate: new Date(Date.now() - 86400_000).toISOString() });
-const r2 = await A.c('POST', '/api/payouts', { eventId: evM.id, amountUSD: 45 });
-check(r.status === 409 && r2.status === 409, 'fraude : avancer la date d\'un événement vendu (pour retirer tout le solde avant l\'événement) refusé', { patch: r.status, payout: r2.status });
+const r2 = await A.c('POST', `/api/events/${evM.id}/end`);
+check(r.status === 409 && r2.status === 409, 'fraude : avancer la date d\'un événement vendu, ou en signaler la fin avant qu\'il ait lieu : refusé', { patch: r.status, end: r2.status });
 r = await A.c('PATCH', `/api/events/${evM.id}`, { eventDate: new Date(Date.now() + 40 * 86400_000).toISOString() });
 check(r.status === 200, 'report de l\'événement (date plus tardive) toujours possible');
 r = await admin('PATCH', `/api/events/${evM.id}`, { eventDate: new Date(Date.now() + 20 * 86400_000).toISOString() });
 check(r.status === 200, 'l\'administrateur peut avancer la date (acheteurs prévenus)');
+r = await admin('POST', `/api/events/${evM.id}/close`);
+check(r.status === 409, 'l\'administrateur ne déclare pas clos un événement dont l\'organisateur n\'a pas signalé la fin');
+await closeForPayout(admin, A.c, evM.id);
+// Reversements simultanés au-delà du solde, après clôture
+const pays = await Promise.all([1, 2, 3, 4, 5].map(() => A.c('POST', '/api/payouts', { eventId: evM.id, amountUSD: 20 })));
+const totalReq = store.read().payouts.filter(p => p.eventId === evM.id).reduce((n, p) => n + p.amountUSD, 0);
+check(totalReq <= 90 && totalReq > 0, `5 demandes de reversement simultanées après clôture : ${totalReq} $ demandés (solde net 90 $)`, pays.map(p => p.status));
+r = await A.c('PATCH', `/api/events/${evM.id}`, { status: 'upcoming' });
+check(r.status === 409, 'événement clos : l\'organisateur ne peut pas le rouvrir');
 // Inondation : billets générés en masse par un organisateur validé
 r = await A.c('POST', '/api/events', { title: 'Géant', venue: 'Stade', eventDate: future, standardPriceUSD: 0, standardCap: 100000 });
 const big = r.json.result;

@@ -78,6 +78,9 @@ export interface DuesRow {
   eventId: string; code: string; title: string; eventDate: string; organizerName: string; ownerId: string; status: string; commissionRatePercent: number;
   online: DuesPart; adminCash: DuesPart; organizerSales: { tickets: number; grossUSD: number }; validated: { tickets: number; netUSD: number };
   paidOutUSD: number; inProgressUSD: number; inProgress: number; cashDepositedUSD: number; netUSD: number; remainingUSD: number; cashNotDepositedUSD: number;
+  /** Clôture (2.8.0) : fin signalée par l'auteur, puis événement déclaré clos par l'administrateur. */
+  endSignaledAt?: string; endSignaledBy?: string; closedAt?: string; closedBy?: string;
+  needsAuthorSignal: boolean; payoutOpen: boolean;
 }
 export interface Dues { events: DuesRow[]; totals: { netUSD: number; validatedNetUSD: number; paidOutUSD: number; inProgressUSD: number; remainingUSD: number; cashNotDepositedUSD: number } }
 export type TeamStatus = Record<'ceo' | 'commercial' | 'finance', Array<{ id: string; name: string; login: string; region?: string; pending?: boolean; createdBy?: string }>>;
@@ -85,16 +88,18 @@ export type TeamStatus = Record<'ceo' | 'commercial' | 'finance', Array<{ id: st
 export const PAYOUT_STEPS = [
   { status: 'pending', role: 'ceo', label: 'Chef d\'entreprise' },
   { status: 'ceo_approved', role: 'commercial', label: 'Responsable commercial' },
-  { status: 'commercial_approved', role: 'finance', label: 'Admin financier' },
+  { status: 'commercial_approved', role: 'admin', label: 'Administrateur (validation finale)' },
+  { status: 'admin_approved', role: 'finance', label: 'Admin financier (transfert)' },
 ] as const;
 export const PAYOUT_STATUS_LABEL: Record<string, string> = {
-  pending: 'Étape 1/3 — confirmation du Chef d\'entreprise',
-  ceo_approved: 'Étape 2/3 — confirmation du Responsable commercial',
-  commercial_approved: 'Étape 3/3 — transfert par l\'Admin financier',
+  pending: 'Étape 1/4 — confirmation du Chef d\'entreprise',
+  ceo_approved: 'Étape 2/4 — confirmation du Responsable commercial',
+  commercial_approved: 'Étape 3/4 — validation finale de l\'administrateur',
+  admin_approved: 'Étape 4/4 — transfert par l\'Admin financier',
   completed: 'Payé',
   rejected: 'Refusé',
 };
-export const isPayoutOpen = (s: string) => s === 'pending' || s === 'ceo_approved' || s === 'commercial_approved';
+export const isPayoutOpen = (s: string) => s === 'pending' || s === 'ceo_approved' || s === 'commercial_approved' || s === 'admin_approved';
 
 export interface PayoutInfo {
   method: 'mobile' | 'bank';

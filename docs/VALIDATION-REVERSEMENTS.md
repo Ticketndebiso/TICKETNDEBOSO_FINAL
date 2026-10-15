@@ -1,4 +1,29 @@
-# Reversements validés en trois étapes et comptes de l'entreprise (versions 2.6.0 et 2.7.0)
+# Reversements : clôture, circuit de validation et comptes de l'entreprise (versions 2.6.0 à 2.8.0)
+
+> **Depuis la version 2.8.0** (ce qui suit remplace les sections 1 à 6 là où elles diffèrent) :
+>
+> 1. **L'organisateur voit en direct** ce que Ticket Nde Biso lui doit, événement par événement.
+> 2. **Pas de reversement avant la clôture** : après la date de l'événement, l'organisateur (l'auteur) clique
+>    **« Signaler la fin de l'événement »** ; l'administrateur reçoit un e-mail et clique **« Déclarer
+>    l'événement clos »** (onglet Finance). La vente et le portique sont fermés ; l'organisateur est prévenu.
+> 3. **La demande est lancée** par l'organisateur / le partenaire, ou par l'**Admin financier pour son compte**.
+>    Elle part toujours vers les coordonnées vérifiées de l'organisateur, qui reçoit un e-mail.
+> 4. **Circuit, quatre personnes distinctes, dans cet ordre** :
+>
+> | Étape | Qui | Ce qu'il fait |
+> |---|---|---|
+> | 1 | Chef d'entreprise | confirme (ou refuse avec motif) |
+> | 2 | Responsable commercial (région) | confirme (ou refuse) |
+> | 3 | **Administrateur de la plateforme** | **validation finale** (ou refus) : aucun argent ne sort avant |
+> | 4 | Admin financier | effectue le transfert et saisit sa référence |
+>
+> 5. **Celui qui lance ne paie pas** : une demande lancée par un Admin financier est payée par un **autre** Admin
+>    financier. Avant de lancer une demande lui-même, il faut donc deux Admins financiers en service.
+> 6. Un événement clos ne peut être rouvert que par l'administrateur, et pas s'il a un reversement en cours.
+>
+> Ces règles sont vérifiées à chaque version par `server/tests/validation-reversements.test.mjs`,
+> `finalisation.test.mjs`, `audit-final.test.mjs` et `attaques.test.mjs`.
+
 
 Depuis la version 2.6.0, l'argent qui sort de Ticket Nde Biso vers un organisateur ou un partenaire n'est payé
 qu'après **trois validations, par trois personnes distinctes, dans cet ordre** :

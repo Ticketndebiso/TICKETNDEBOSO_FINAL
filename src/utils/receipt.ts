@@ -5,13 +5,14 @@ import type { OrganizerPayout } from '../types';
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' }) : '—');
 const STATUS: Record<string, string> = {
-  pending: 'En validation — étape 1/3 (Chef d\'entreprise)',
-  ceo_approved: 'En validation — étape 2/3 (Responsable commercial)',
-  commercial_approved: 'En validation — étape 3/3 (Admin financier)',
+  pending: 'En validation — étape 1/4 (Chef d\'entreprise)',
+  ceo_approved: 'En validation — étape 2/4 (Responsable commercial)',
+  commercial_approved: 'En validation — étape 3/4 (administrateur, validation finale)',
+  admin_approved: 'Validé — étape 4/4 (transfert par l\'Admin financier)',
   completed: 'Payé',
   rejected: 'Refusé',
 };
-const ROLE: Record<string, string> = { ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', finance: 'Admin financier' };
+const ROLE: Record<string, string> = { ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', admin: 'Administrateur (validation finale)', finance: 'Admin financier' };
 
 export function printPayoutReceipt(p: OrganizerPayout, brand = 'Ticket Nde Biso') {
   const w = window.open('', '_blank', 'width=820,height=900');
@@ -27,12 +28,12 @@ export function printPayoutReceipt(p: OrganizerPayout, brand = 'Ticket Nde Biso'
 <tr><td class="k">Organisateur / partenaire</td><td>${esc(p.organizerName)}</td></tr>
 <tr><td class="k">Montant</td><td class="big">${esc(p.amountUSD.toFixed(2))} $</td></tr>
 <tr><td class="k">Canal et compte de destination</td><td>${esc(p.paymentRail)} — ${esc(p.destinationAccount)}</td></tr>
-<tr><td class="k">Demandé le</td><td>${esc(when(p.requestedAt))}${p.requestedBy ? ` par ${esc(p.requestedBy)}` : ''}</td></tr>
+<tr><td class="k">Demandé le</td><td>${esc(when(p.requestedAt))}${p.requestedBy ? ` par ${esc(p.requestedBy)}` : ''}${p.initiatedBy === 'finance' ? ' (service financier, pour le compte du bénéficiaire)' : ''}</td></tr>
 <tr><td class="k">Statut</td><td><strong>${esc(STATUS[p.status] || p.status)}</strong>${p.rejectReason ? ` — ${esc(p.rejectReason)}` : ''}</td></tr>
 ${p.transferReference ? `<tr><td class="k">Référence du transfert</td><td><strong>${esc(p.transferReference)}</strong> (${esc(when(p.completedAt))})</td></tr>` : ''}
 ${p.paidFrom ? `<tr><td class="k">Payé depuis</td><td>${esc(p.paidFrom)}</td></tr>` : ''}
 </table>
-<h2 style="font-size:15px;margin-top:20px">Validations (trois personnes distinctes)</h2>
+<h2 style="font-size:15px;margin-top:20px">Validations (personnes distinctes)</h2>
 <table><tr><th>Étape</th><th>Par</th><th>Date</th><th>Décision</th></tr>${rows || '<tr><td colspan="4">Aucune validation pour le moment.</td></tr>'}</table>
 ${amend ? `<h2 style="font-size:15px;margin-top:20px">Modifications par le service financier</h2><ul>${amend}</ul>` : ''}
 <p class="muted" style="margin-top:24px">Document généré le ${esc(when(new Date().toISOString()))}. En cas d'anomalie, contactez le service financier.</p>

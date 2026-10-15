@@ -11,7 +11,7 @@ import { createPaymentProvider } from '../payments.mjs';
 import { setDataKey } from '../auth.mjs';
 import { createPartners } from '../partners.mjs';
 import { DEFAULT_DOCUMENTS_VERSION } from '../kolapass.mjs';
-import { TEAM, approveAll, createOrganizer, teamClients } from './equipe.mjs';
+import { TEAM, approveAll, closeForPayout, createOrganizer, teamClients } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 700) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -34,7 +34,7 @@ const mk = (ip = `198.19.0.${ipN++}`) => {
 };
 const admin = mk();
 let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026', team: TEAM });
-const team = await teamClients(mk, r.json);
+const team = await teamClients(mk, r.json, admin);
 const orga = await createOrganizer(admin, mk, { name: 'Grace Ndaya', organizationName: 'Ndako Prod', email: 'grace@ndako.cd' });
 const other = await createOrganizer(admin, mk, { name: 'Autre Orga', email: 'autre@ex.cd' });
 for (const o of [orga, other]) {
@@ -76,7 +76,19 @@ r = await admin('GET', '/api/state');
 ok(r.json.dues.totals.validatedNetUSD === 72, 'administrateur : totaux des sommes dues');
 
 // --- Reversement : le demandeur suit et est prévenu ----------------------------------------------------------
+r = await orga.c('POST', '/api/payouts', { eventId: ev.id, amountUSD: 100 });
+ok(r.status === 409 && /clôture/.test(r.json.error), 'l\'organisateur voit ses sommes dues mais ne demande rien avant la clôture de l\'événement', r.json);
+r = await orga.c('GET', '/api/state');
+row = r.json.dues.events.find(e => e.eventId === ev.id);
+ok(row.payoutOpen === false && row.needsAuthorSignal && !row.endSignaledAt && !row.closedAt, 'sommes dues : état de clôture affiché (fin à signaler, puis clôture par l\'administrateur)', row);
+mails.length = 0;
 await store.write(d => { d.events.find(e => e.id === ev.id).eventDate = new Date(Date.now() - 86400_000).toISOString(); });
+r = await orga.c('POST', `/api/events/${ev.id}/end`);
+ok(r.status === 200 && r.json.result.endSignaled?.by === 'Grace Ndaya', 'fin de l\'événement signalée par l\'organisatrice', r.json);
+r = await admin('POST', `/api/events/${ev.id}/close`);
+ok(r.status === 200 && mails.some(m => m.to === 'grace@ndako.cd' && /clos/.test(m.subject)), 'événement déclaré clos par l\'administrateur : e-mail à l\'organisatrice', mails.map(m => m.subject));
+r = await orga.c('GET', '/api/state');
+ok(r.json.dues.events.find(e => e.eventId === ev.id).payoutOpen === true, 'sommes dues : reversement désormais possible');
 r = await orga.c('POST', '/api/payouts', { eventId: ev.id, amountUSD: 100 });
 const pay = r.json.result;
 ok(pay.chain === 2 && pay.reference, 'demande créée avec la chaîne de validations signée');
@@ -85,7 +97,7 @@ row = r.json.dues.events.find(e => e.eventId === ev.id);
 ok(row.inProgressUSD === 100 && row.remainingUSD === 170, 'sommes dues : 100 $ en cours de validation, 170 $ restants', row);
 mails.length = 0;
 r = await approveAll(team, pay.id, 'MPESA-B2C-0001');
-ok(r.status === 200, 'demande payée après trois validations');
+ok(r.status === 200, 'demande payée après le circuit complet (Chef d\'entreprise, Responsable commercial, administrateur, Admin financier)');
 const toOrga = mails.find(m => m.to === 'grace@ndako.cd');
 ok(toOrga && /payée/.test(toOrga.subject) && /MPESA-B2C-0001/.test(toOrga.text) && !/815550199/.test(toOrga.text), 'e-mail au demandeur : demande payée, référence du transfert, compte masqué', toOrga);
 r = await orga.c('GET', '/api/state');
@@ -124,6 +136,7 @@ ok(row.cashDepositedUSD === 200 && row.cashNotDepositedUSD === 0 && r.json.treas
 
 // --- Limite des demandes ------------------------------------------------------------------------------------
 await store.write(d => { d.payouts.forEach(p => { if (p.status === 'completed' || p.status === 'rejected') return; p.status = 'rejected'; }); });
+await closeForPayout(admin, other.c, evOther.id);
 let last;
 for (let i = 0; i < 9; i++) last = await other.c('POST', '/api/payouts', { eventId: evOther.id, amountUSD: 1 });
 ok(last.status === 409 || last.status === 200, 'demandes successives');
