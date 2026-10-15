@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.9.2
+
+- Tableau de bord de l'administrateur : alertes « reversements qui attendent votre validation finale » et « événements à déclarer clos » affichées en tête.
+
 ## Nouveautés 2.9.1
 
 - Analyse et objectifs : rythme nécessaire lisible pour les petits nombres (« 1 tous les 3 j » au lieu de « 0 / jour »).
