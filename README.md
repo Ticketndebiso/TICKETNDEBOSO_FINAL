@@ -31,6 +31,12 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.7.1 — corrections d'affichage
+
+- Tableau de bord sur téléphone : plus de défilement horizontal (listes « Derniers passages au portique » et
+  « Dernières commandes en ligne »).
+- Coordonnées de transfert de l'organisateur : « vérifiées par l'Admin financier » (et non plus l'administrateur).
+
 ## Nouveautés 2.7.0 — sommes dues par événement, anti-fraude renforcé, logos depuis l'administration
 
 - **Sommes dues** : chaque tableau de bord (Chef d'entreprise, Admin financier, Responsable commercial,
