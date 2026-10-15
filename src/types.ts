@@ -467,6 +467,7 @@ export interface OrganizerPayout {
   beneficiaryId?: string;
   requestedAt: string;
   requestedBy?: string;
+  requestedById?: string;
   /** Référence de la demande (REV-AAAA-NNNNN). */
   reference?: string;
   completedAt?: string;

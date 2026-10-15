@@ -411,7 +411,7 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
           <fieldset className="min-w-0 space-y-1 font-bold text-slate-700">
             <legend>Taux de change (pour 1 USD){s.ratesUpdatedAt ? ` — mis à jour le ${new Date(s.ratesUpdatedAt).toLocaleDateString('fr-FR')}` : ' — à confirmer'}</legend>
             <div className="flex flex-wrap gap-2">
-              {(['CDF', 'XOF', 'EUR'] as const).map(k => (
+              {(['CDF'] as const).map(k => (
                 <label key={k} className="flex items-center gap-1 font-mono">{k}
                   <input aria-label={`Taux ${k}`} inputMode="decimal" value={form[k]} onChange={e => setForm({ ...form, [k]: e.target.value })} className={`${input} w-24`} />
                 </label>

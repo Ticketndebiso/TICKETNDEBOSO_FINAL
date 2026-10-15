@@ -662,7 +662,11 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
         localPass = passes.find((p) => p.passCode.toUpperCase() === cleanCode);
       }
       let outcome: ScanOutcome['outcome'];
+      const passEvent = localPass ? events.find((e) => e.id === localPass!.eventId) : undefined;
       if (!localPass) outcome = 'not_found';
+      // 2.9.0 : mêmes refus qu'en ligne — billet de test (paiement simulé), autre événement que celui contrôlé,
+      // événement clos.
+      else if (localPass.testPayment || (scanEventId && localPass.eventId !== scanEventId) || passEvent?.status === 'completed' || passEvent?.closed) outcome = 'not_found';
       else if (localPass.status === 'blacklisted' || localPass.status === 'cancelled') outcome = 'blacklisted';
       else if (localPass.status === 'used' || offlineUsedCodes.includes(cleanCode)) outcome = 'fraud_duplicate';
       else outcome = 'valid_entry';

@@ -130,6 +130,8 @@ export const DEFAULT_BRAND: Brand = { brandName: 'Ticket Nde Biso', logoText: 'T
 
 export interface ServerSettings extends Partial<Brand> {
   organizationName: string;
+  /** Objectifs de l'entreprise (Chef d'entreprise et administrateur seulement). */
+  objectives?: Objectives;
   phone?: string;
   defaultCommissionPercent?: number;
   maxDiscountPercent?: number;
@@ -207,6 +209,25 @@ export interface ServerState {
   team?: TeamStatus;
   /** Sommes dues par événement (organisateur : les siennes ; équipe et administrateur : toutes). */
   dues?: Dues;
+  /** Chef d'entreprise (et administrateur, en lecture) : analyse prédictive et objectifs (2.9.0). */
+  analytics?: Analytics;
+}
+
+/** Analyse prédictive (2.9.0) : chiffres agrégés, aucune donnée d'acheteur. */
+export type ObjectiveMetric = 'grossUSD' | 'commissionUSD' | 'tickets' | 'events' | 'organizers';
+export type ObjectivePeriod = 'month' | 'quarter' | 'year';
+export type MetricSet = Record<ObjectiveMetric, number>;
+export interface Objectives { month?: Partial<MetricSet> & { updatedAt?: string; updatedBy?: string }; quarter?: Partial<MetricSet> & { updatedAt?: string; updatedBy?: string }; year?: Partial<MetricSet> & { updatedAt?: string; updatedBy?: string } }
+export interface Analytics {
+  generatedAt: string;
+  months: Array<MetricSet & { key: string }>;
+  forecast: Array<{ key: string; grossUSD: number; grossUSDLow: number; grossUSDHigh: number; commissionUSD: number; commissionUSDLow: number; commissionUSDHigh: number; tickets: number; ticketsLow: number; ticketsHigh: number }>;
+  reliable: boolean;
+  historyMonths: number;
+  last30: MetricSet;
+  periods: Record<ObjectivePeriod, { start: string; end: string; elapsedDays: number; remainingDays: number; totalDays: number; actual: MetricSet; projected: MetricSet; target: Partial<MetricSet> & { updatedAt?: string; updatedBy?: string } }>;
+  events: Array<{ eventId: string; code: string; title: string; eventDate: string; organizerName: string; sold: number; capacity: number; velocityPerDay: number; daysLeft: number; projectedSold: number; projectedFillPercent: number; risk: 'low' | 'medium' | 'high' }>;
+  objectives: Objectives;
 }
 
 /**

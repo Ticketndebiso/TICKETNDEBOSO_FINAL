@@ -26,6 +26,49 @@ demander() { # demander "Question" "valeur par défaut" -> REPONSE
   local q="$1" def="${2:-}"; local r
   if [ -n "$def" ]; then read -r -p "$q [$def] : " r; REPONSE="${r:-$def}"; else read -r -p "$q : " r; REPONSE="$r"; fi
 }
+
+# ---------------------------------------------------------------------------------------------
+# Messagerie (SMS et e-mail) : obligatoire en exploitation, sinon VERIFICATION=off écrit clairement.
+# Sans elle, le serveur refuserait de démarrer (APP_ENV=production) ; avec VERIFICATION=off il démarre,
+# mais aucun code de vérification ni e-mail (reversements, clôtures) n'est envoyé : à compléter vite.
+# ---------------------------------------------------------------------------------------------
+demander_messagerie() {
+  echo
+  echo "SMS (codes de vérification) — compte Africa's Talking. Laissez vide pour compléter plus tard :"
+  demander "AT_USERNAME" ""; AT_USER="$REPONSE"; AT_KEY=""
+  if [ -n "$AT_USER" ]; then read -r -s -p "AT_API_KEY (ne s'affiche pas) : " AT_KEY; echo; fi
+  echo "E-mail (service financier, organisateurs) — serveur SMTP de votre messagerie. Laissez vide pour plus tard :"
+  demander "SMTP_HOST (ex. smtp.gmail.com)" ""; SMTP_H="$REPONSE"; SMTP_U=""; SMTP_P=""; MAIL_F=""
+  if [ -n "$SMTP_H" ]; then
+    demander "SMTP_USER" ""; SMTP_U="$REPONSE"
+    read -r -s -p "SMTP_PASSWORD (ne s'affiche pas) : " SMTP_P; echo
+    demander "Adresse d'expédition (MAIL_FROM)" "Ticket Nde Biso <no-reply@$DOMAINE>"; MAIL_F="$REPONSE"
+  fi
+  SMS_PROV=africastalking
+  if [ -n "$AT_USER" ] && [ -n "$AT_KEY" ] && [ -n "$SMTP_H" ]; then VERIF=on
+  else
+    VERIF=off
+    avert "SMS ou e-mail incomplets : VERIFICATION=off écrit dans la configuration. Le site démarre, mais AUCUN SMS ni e-mail ne part."
+    avert "Complétez AT_USERNAME, AT_API_KEY, SMTP_HOST, SMTP_USER, SMTP_PASSWORD, MAIL_FROM puis mettez VERIFICATION=on avant d'ouvrir au public."
+  fi
+}
+bloc_messagerie() {
+  cat <<EOM
+
+# ► SMS ET E-MAIL (obligatoires en exploitation ; VERIFICATION=off = rien n'est envoyé, à corriger avant l'ouverture)
+VERIFICATION=$VERIF
+SMS_PROVIDER=$SMS_PROV
+AT_USERNAME=$AT_USER
+AT_API_KEY=$AT_KEY
+AT_SENDER_ID=
+SMTP_HOST=$SMTP_H
+SMTP_PORT=587
+SMTP_SECURE=starttls
+SMTP_USER=$SMTP_U
+SMTP_PASSWORD=$SMTP_P
+MAIL_FROM=$MAIL_F
+EOM
+}
 secret() { openssl rand -hex "${1:-24}"; }
 
 [ "$(id -u)" -eq 0 ] || stop "Lancez ce script avec sudo."
@@ -224,6 +267,7 @@ if [ -f "$ENV_FILE" ]; then
   SETUP_CODE="$(grep '^SETUP_CODE=' "$ENV_FILE" | cut -d= -f2-)"
   ajouter_cle
 else
+  demander_messagerie
   cat > "$ENV_FILE" <<EOF
 # Généré par installer-sans-docker.sh le $(date '+%d/%m/%Y %H:%M') — modifiable, puis : sudo systemctl restart ticketndebiso
 APP_ENV=production
@@ -249,6 +293,7 @@ FLEXPAY_API_URL=
 FLEXPAY_CHECK_URL=
 FLEXPAY_CARD_URL=
 EOF
+  bloc_messagerie >> "$ENV_FILE"
   ajouter_cle
   chown root:tnb "$ENV_FILE"; chmod 640 "$ENV_FILE"
   ok "Configuration écrite : $ENV_FILE (lisible seulement par root et le service)"

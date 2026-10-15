@@ -319,3 +319,18 @@ Faites d'abord une sauvegarde manuelle. Les données (MySQL) sont conservées.
 - **État** : `https://billets.mondomaine.cd/api/health` répond `{"ok":true}`. Il renvoie une erreur 503 si MySQL n'accepte plus les enregistrements. Branchez-le sur un service de surveillance gratuit (UptimeRobot…).
 - **Journaux** : `docker compose --env-file .env.production -f docker-compose.production.yml logs --tail 200 app`.
 - **Accès HTTPS** : le fichier `access.log` du volume Caddy.
+
+**À mettre en place avant d'ouvrir au public (2.9.0)** :
+
+1. **Alerte si le site tombe** : créez une sonde sur un service de surveillance externe (UptimeRobot, Better Stack…)
+   vers `https://VOTRE_DOMAINE/api/health`, toutes les 5 minutes, avec alerte par SMS et e-mail à deux personnes.
+   La sonde doit tourner hors de votre serveur (sinon une panne du serveur coupe aussi l'alerte).
+2. **Contrôle quotidien** (5 minutes, par l'administrateur ou l'Admin financier) :
+   - **Ventes en ligne** : aucune commande « à rembourser », aucune commande en attente depuis plus d'une heure ;
+   - **Administration › Sauvegardes** : dernière sauvegarde de moins de 24 h, pas d'avertissement ;
+   - journal du serveur : aucune ligne `ÉCHEC de la sauvegarde SQL` ni `INTÉGRITÉ` ;
+   - **Tableau de bord financier** : solde attendu du compte d'encaissement comparé au relevé bancaire (chaque semaine).
+3. **Copie hors site** : chaque semaine, une sauvegarde chiffrée copiée hors du serveur (disque externe, autre
+   hébergeur). La clé `TNB_DATA_KEY` est gardée à part (coffre-fort de mots de passe et copie papier sous clé).
+4. **Restauration testée** : une fois avant l'ouverture, restaurez une sauvegarde sur une machine vierge et notez le
+   temps nécessaire.

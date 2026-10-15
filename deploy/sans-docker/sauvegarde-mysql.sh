@@ -16,7 +16,11 @@ KEEP_DAYS="${TNB_KEEP_DAYS:-30}"
 mkdir -p "$DEST"
 chmod 700 "$DEST"
 f="$DEST/ticketndebiso-$(date +%Y%m%d-%H%M).sql.gz"
-mysqldump --defaults-extra-file="$CNF" --single-transaction --quick --routines --no-tablespaces "$DB" | gzip > "$f.tmp"
+# Vidage dans un fichier, puis compression : un échec de mysqldump n'est jamais masqué par gzip (2.9.0).
+if ! mysqldump --defaults-extra-file="$CNF" --single-transaction --quick --routines --no-tablespaces "$DB" > "$f.sql.tmp"; then
+  rm -f "$f.sql.tmp"; echo "ÉCHEC de la sauvegarde MySQL ($(date))" >&2; exit 1
+fi
+gzip -c "$f.sql.tmp" > "$f.tmp" && rm -f "$f.sql.tmp"
 mv "$f.tmp" "$f"
 find "$DEST" -name 'ticketndebiso-*.sql.gz' -mtime +"$KEEP_DAYS" -delete
 echo "Sauvegarde MySQL : $f ($(du -h "$f" | cut -f1))"

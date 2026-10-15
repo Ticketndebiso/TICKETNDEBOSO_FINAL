@@ -31,6 +31,36 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.9.0 — événements de l'équipe, analyse prédictive et objectifs, devises CDF et $
+
+- **Événements en cours et passés** pour le Chef d'entreprise, le Responsable commercial et l'Admin financier :
+  ventes, remplissage, état de clôture (fin à signaler, fin signalée, clos), reversé et reste dû, par événement.
+- **Analyse et objectifs** (Chef d'entreprise ; l'administrateur en lecture) :
+  - objectifs par mois, trimestre et année : ventes, commissions, billets, nouveaux événements, organisateurs
+    actifs ;
+  - pour chacun : réalisé, projection de fin de période, rythme nécessaire, statut ;
+  - 12 derniers mois et prévision des 3 suivants, avec fourchette ;
+  - remplissage prévu de chaque événement à venir, avec un niveau de risque.
+  - Chiffres agrégés seulement, aucune donnée d'acheteur.
+- **Devises de la plateforme : dollar (USD) et franc congolais (CDF)**. Le sélecteur ne propose plus que ces deux
+  devises ; le site public affiche le prix en dollars et son équivalent en francs congolais.
+
+**Correctifs de l'audit 2.9.0** (sécurité et mise en production, vérifiés par des tests) :
+
+- l'équipe de validation peut activer la double authentification (elle lui est exigée en exploitation) ;
+- un compte d'équipe réinitialisé par un collègue repasse « à confirmer » par un troisième membre ; le titulaire
+  reçoit le mot de passe provisoire par e-mail et toute l'équipe est prévenue ;
+- un reversement ne part que vers des coordonnées vérifiées (plus de compte saisi à la main, y compris par l'Admin
+  financier) ; celui qui modifie une demande n'effectue pas son transfert ;
+- les espèces du guichet doivent être déposées en banque avant d'être reversées ;
+- toute validation doit être signée ; aucune demande ouverte n'est rescellée d'office ; une restauration refuse les
+  demandes ouvertes qu'elle ramène (pas de double paiement) ;
+- MySQL : les virements des commissions et les dépôts d'espèces sont enfin enregistrés (ils étaient perdus au
+  redémarrage) ;
+- assistants d'installation : la messagerie (SMS, e-mail) est demandée, la configuration produite démarre ;
+- sauvegardes SQL : un échec de `mysqldump` est signalé au lieu d'être masqué ; vérification des paiements en
+  attente par roulement ; contrôle hors ligne : billets de test refusés.
+
 ## Nouveautés 2.8.0 — clôture des événements et validation finale de l'administrateur
 
 - **Reversement après la clôture seulement** : l'organisateur ou le partenaire voit en direct ce que Ticket Nde

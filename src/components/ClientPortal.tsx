@@ -196,7 +196,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
             )}
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {events.map(ev => <EventCard key={ev.id} ev={ev} onOpen={() => setDetail(ev)} />)}
+              {events.map(ev => <EventCard key={ev.id} ev={ev} cdfRate={rate} onOpen={() => setDetail(ev)} />)}
             </div>
           </section>
         )}

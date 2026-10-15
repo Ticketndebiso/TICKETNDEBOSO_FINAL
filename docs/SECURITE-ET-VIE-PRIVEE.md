@@ -225,6 +225,31 @@ Compteur de visiteurs (2.4.2) relu : corps limité à 1 Ko, valeurs tronquées, 
 
 Risque résiduel : XAMPP n'est pas un serveur durci pour Internet. Il convient au test et à un pilote ; pour un public large, préférez le NAS Synology ou un VPS (guides fournis).
 
+### Version 2.9.0 (15 octobre 2026) : audit indépendant de sécurité et de mise en production
+
+Un audit mené en parallèle par plusieurs relecteurs (sécurité, exploitation) a reproduit chaque faille par un test.
+Toutes celles qui suivent sont corrigées et vérifiées dans la 2.9.0 :
+
+| Gravité | Faille | Correction |
+|---|---|---|
+| Critique | Un membre de l'équipe réinitialisait le compte d'un collègue et validait deux étapes | compte réinitialisé « à confirmer » par un troisième membre ; mot de passe envoyé au titulaire ; équipe prévenue |
+| Élevée (bloquant) | La double authentification exigée ne pouvait pas être activée par l'équipe | activation ouverte aux trois rôles |
+| Élevée | L'Admin financier pouvait remplacer le compte de destination puis payer lui-même | destination limitée aux coordonnées vérifiées ; celui qui modifie ne paie pas |
+| Élevée | Validations fabriquées dans la base (champ « chain » effacé) acceptées | signature exigée sur toute validation |
+| Élevée | Sceaux reposés d'office au redémarrage ou après restauration | jamais sur une demande ouverte ; restauration : demandes ouvertes refusées |
+| Élevée (bloquant) | MySQL : virements et dépôts perdus au redémarrage | table ajoutée, test sur vraie base |
+| Moyenne | Compte de destination libre (événement sans organisateur, anciens comptes) | coordonnées vérifiées obligatoires |
+| Moyenne | Demande de reversement sans confirmation d'identité | confirmation exigée |
+| Moyenne | Espèces du guichet reversées sans dépôt en banque | transfert bloqué tant que le dépôt n'est pas enregistré |
+| Moyenne | Hors ligne : billet de test accepté | refusé (navigateur et Android) |
+| Faible | Numéro Mobile Money du payeur visible par l'organisateur (une route) | retiré |
+
+**Risques restants, acceptés pour un test public limité** : l'administrateur reçoit les mots de passe provisoires
+à l'installation (remise en main propre) ; hors ligne, deux portiques sans réseau peuvent accepter le même billet
+(détecté à la synchronisation) ; l'état complet est renvoyé au navigateur à chaque synchronisation (à alléger avant
+de grands stades) ; la surveillance externe et la copie hors site sont à mettre en place par l'exploitant
+(docs/PRODUCTION.md, section 10).
+
 ### Version 2.8.0 (15 octobre 2026) : clôture obligatoire et validation finale de l'administrateur
 
 - **Pas d'argent avant la fin** : un reversement n'est possible qu'après la clôture de l'événement (fin signalée

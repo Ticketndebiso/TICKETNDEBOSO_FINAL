@@ -6,7 +6,7 @@ import {
   MessageCircle, Phone, QrCode, ScanLine, Send, ShieldCheck, Smartphone, Store, Ticket, Users, Wallet,
 } from 'lucide-react';
 import { api, ApiError, waNumber, type Brand, type PartnerLevel, type Plan, type PublicCatalog, type PublicEvent } from '../lib/api';
-import { usd } from './CheckoutModal';
+import { cdf, usd } from './CheckoutModal';
 
 export type PublicView = 'home' | 'events' | 'tarifs' | 'contact';
 
@@ -25,7 +25,7 @@ export const DEFAULT_PLANS: Plan[] = [
 ];
 
 /** Carte d'un événement : photo, catégorie, titre, date, lieu, prix, bouton d'achat. */
-export const EventCard: React.FC<{ ev: PublicEvent; onOpen: () => void }> = ({ ev, onOpen }) => {
+export const EventCard: React.FC<{ ev: PublicEvent; onOpen: () => void; cdfRate?: number }> = ({ ev, onOpen, cdfRate = 0 }) => {
   const minPrice = Math.min(...ev.tiers.map(t => t.priceUSD));
   const left = ev.tiers.reduce((n, t) => n + t.available, 0);
   return (
@@ -49,6 +49,7 @@ export const EventCard: React.FC<{ ev: PublicEvent; onOpen: () => void }> = ({ e
         <div>
           <p className="text-[11px] text-slate-500">{minPrice === 0 ? 'Entrée' : 'À partir de'}</p>
           <p className="font-mono text-base font-black text-rose-800">{minPrice === 0 ? 'Gratuit' : usd(minPrice)}</p>
+          {minPrice > 0 && cdfRate > 0 && <p className="font-mono text-[11px] font-semibold text-slate-500">≈ {cdf(minPrice, cdfRate)}</p>}
         </div>
         {left === 0
           ? <span className="rounded-lg border-2 border-slate-300 px-3 py-1.5 text-xs font-black text-slate-500">COMPLET</span>
@@ -250,7 +251,7 @@ export const HomeSection: React.FC<{
         {!catalog && <p className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" /> Chargement…</p>}
         {catalog && next.length === 0 && <p className="rounded-2xl border-2 border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">Aucun événement en vente pour le moment. Revenez bientôt !</p>}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {next.map(ev => <EventCard key={ev.id} ev={ev} onOpen={() => onOpenEvent(ev)} />)}
+          {next.map(ev => <EventCard key={ev.id} ev={ev} cdfRate={catalog?.rates.CDF} onOpen={() => onOpenEvent(ev)} />)}
         </div>
       </section>
 

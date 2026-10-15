@@ -158,6 +158,14 @@ try {
   let refused = false;
   try { const bad = await start(3306, { MYSQL_URL: URL1, DATA_DIR: dKey, TNB_DATA_KEY: 'mauvaise-cle-ci-2026-xxxxxxxx' }); await stop(bad); } catch (e) { refused = /TNB_DATA_KEY/.test(e.message); }
   ok(refused, 'MySQL chiffrée : démarrage refusé avec une mauvaise clé (message clair)');
+  // 2.9.0 — virements des commissions et dépôts d'espèces conservés dans MySQL (table tnb_transfers)
+  const { createMysqlStore } = await import('../store-mysql.mjs');
+  let st2 = await createMysqlStore(URL2);
+  await st2.write(d => { d.transfers = d.transfers || []; d.transfers.unshift({ id: 'trf-ci-1', kind: 'deposit', eventId: 'evt-ci', amountUSD: 12.5, at: new Date().toISOString(), reference: 'BORD-CI' }); });
+  await st2.close();
+  st2 = await createMysqlStore(URL2);
+  ok((st2.read().transfers || []).some(t => t.id === 'trf-ci-1' && t.amountUSD === 12.5), 'MySQL : virements et dépôts d\'espèces conservés après redémarrage');
+  await st2.close();
 } catch (e) {
   console.error(`✗ Erreur : ${e.stack || e.message}`);
   process.exit(1);

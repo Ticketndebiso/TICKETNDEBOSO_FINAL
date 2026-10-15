@@ -193,6 +193,11 @@ ok(r.json.events.length === 0, 'événement clôturé : retiré des portiques');
 
 r = await orga('POST', '/api/payouts', { eventId: ev.id, amountUSD: 10, destinationAccount: '+243 810000001', paymentRail: 'M-Pesa' });
 ok(r.status === 409, 'événement terminé par l\'organisateur mais pas déclaré clos par l\'administrateur : pas de reversement');
+// 2.9.0 : l'argent ne part que vers des coordonnées vérifiées par l'Admin financier
+r = await orga('PUT', '/api/organizer/payout', { method: 'mobile', operator: 'M-Pesa', accountNumber: '0810000001', accountName: 'Organisateur Un' });
+ok(r.status === 200, 'organisateur : coordonnées de transfert renseignées', r.json);
+r = await team.finance('POST', `/api/organizers/${r.json.user.id}/verify-payout`, {});
+ok(r.status === 200, 'Admin financier : coordonnées vérifiées');
 await closeForPayout(admin, orga, ev.id);
 r = await orga('POST', '/api/payouts', { eventId: ev.id, amountUSD: 10, destinationAccount: '+243 810000001', paymentRail: 'M-Pesa' });
 ok(r.status === 200 && r.json.result.status === 'pending' && r.json.result.availableAtRequestUSD === 45, 'reversement demandé (en attente, pas « payé » d\'office)');
@@ -201,6 +206,8 @@ r = await orga('PATCH', `/api/payouts/${payoutId}`, { status: 'completed', refer
 ok(r.status === 403, 'organisateur : ne valide pas son propre reversement');
 r = await admin('PATCH', `/api/payouts/${payoutId}`, { status: 'approved' });
 ok(r.status === 409, 'administrateur : sa validation finale vient après le Chef d\'entreprise et le Responsable commercial');
+r = await team.finance('POST', '/api/deposits', { eventId: ev.id, amountUSD: 50, reference: 'BORD-API-1' });
+ok(r.status === 200, 'espèces du guichet déposées en banque (condition du transfert, 2.9.0)', r.json);
 r = await approveAll(team, payoutId, 'MPESA-778899');
 ok(r.status === 200 && r.json.result.status === 'completed' && r.json.result.approvals.length === 4, 'reversement validé (Chef d\'entreprise, Responsable commercial, administrateur) puis payé par l\'Admin financier avec référence');
 

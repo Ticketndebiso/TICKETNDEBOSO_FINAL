@@ -141,7 +141,10 @@ export function checkSeal(name, rec) {
 export function sealMissing(db) {
   if (!hasDataKey()) return 0;
   for (const name of Object.keys(SEALED_FIELDS)) if ((db[name] || []).some(r => r.seal)) return 0;
+  // 2.9.0 : jamais de sceau posé sur de l'argent encore en mouvement (demande de reversement ouverte, commande
+  // en attente) : effacer tous les sceaux puis redémarrer ne doit pas « blanchir » une demande falsifiée.
+  const open = { payouts: r => ['pending', 'ceo_approved', 'commercial_approved', 'admin_approved'].includes(r.status), orders: r => r.status === 'pending' };
   let n = 0;
-  for (const name of Object.keys(SEALED_FIELDS)) for (const r of db[name] || []) if (!r.seal) { sealRecord(name, r); n++; }
+  for (const name of Object.keys(SEALED_FIELDS)) for (const r of db[name] || []) if (!r.seal && !open[name]?.(r)) { sealRecord(name, r); n++; }
   return n;
 }

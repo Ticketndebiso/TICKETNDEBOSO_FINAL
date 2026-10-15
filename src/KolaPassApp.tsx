@@ -13,11 +13,13 @@ import { ClientPortal } from './components/ClientPortal';
 import { SvgQrCode } from './components/SvgQrCode';
 import { OnlineOrdersView } from './components/OnlineOrdersView';
 import { DashboardView } from './components/DashboardView';
+import { TeamEventsView } from './components/TeamEventsView';
+import { CeoAnalyticsView } from './components/CeoAnalyticsView';
 import { FinanceView } from './components/FinanceView';
 import { DuesSection } from './components/DuesSection';
 import { formatMoney } from './utils/format';
 
-type Tab = SubTab | 'admin' | 'orders' | 'dashboard' | 'finance';
+type Tab = SubTab | 'admin' | 'orders' | 'dashboard' | 'finance' | 'team-events' | 'analytics';
 type StaffRole = Exclude<ServerUser['role'], 'client'>;
 
 const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de contrôle', ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', finance: 'Admin financier' } as const;
@@ -34,6 +36,8 @@ function tabsFor(role: StaffRole, counts: { batches: number; passes: number; log
     { id: 'logs', label: `Journal des scans (${counts.logs})`, roles: ['admin', 'organizer', 'agent'] },
     { id: 'organizers', label: 'Reversements', roles: ['admin', 'organizer'] },
     { id: 'finance', label: role === 'admin' ? 'Finance (reversements)' : 'Tableau de bord financier', roles: ['ceo', 'commercial', 'finance', 'admin'] },
+    { id: 'team-events', label: 'Événements en cours et passés', roles: ['ceo', 'commercial', 'finance'] },
+    { id: 'analytics', label: 'Analyse et objectifs', roles: ['ceo', 'admin'] },
     { id: 'monetization', label: 'Rentabilité', roles: ['admin'] },
     { id: 'admin', label: 'Administration', roles: ['admin'] },
   ];
@@ -214,7 +218,7 @@ export const KolaPassApp: React.FC = () => {
         </div>
         <div className="flex items-center gap-2">
           <select aria-label="Devise d'affichage" value={currency} onChange={e => setCurrency(e.target.value as CurrencyCode)} className="rounded-lg border-2 border-slate-300 bg-slate-100 px-2 py-1.5 text-xs font-mono font-bold">
-            <option value="USD">USD ($)</option><option value="CDF">CDF (FC)</option><option value="XOF">XOF</option><option value="EUR">EUR (€)</option>
+            <option value="USD">USD ($)</option><option value="CDF">CDF (FC)</option>
           </select>
           <div className="relative">
             <button type="button" onClick={() => setAccountOpen(o => !o)} className="rounded-lg border-2 border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:border-slate-800">
@@ -253,7 +257,11 @@ export const KolaPassApp: React.FC = () => {
             organizersCount={user.role === 'admin' ? { approved: state.users.filter(u => u.role === 'organizer' && u.active && (u.organizerStatus || 'approved') === 'approved').length, total: state.users.filter(u => u.role === 'organizer').length } : undefined}
           />
         ) : tab === 'finance' ? (
-          <FinanceView state={state} user={user} onChanged={() => refresh(true)} onNotify={notify} />
+          <FinanceView state={state} user={user} onChanged={() => refresh(true)} onNotify={notify} money={n => formatMoney(n, currency, state.settings.rates)} />
+        ) : tab === 'team-events' ? (
+          <TeamEventsView state={state} money={n => formatMoney(n, currency, state.settings.rates)} />
+        ) : tab === 'analytics' && state.analytics ? (
+          <CeoAnalyticsView analytics={state.analytics} canEdit={user.role === 'ceo'} money={n => formatMoney(n, currency, state.settings.rates)} onChanged={() => refresh(true)} onNotify={notify} />
         ) : tab === 'admin' ? (
           <div className="space-y-6">
             <AdminControl state={state} onChanged={() => refresh(true)} onNotify={notify} />

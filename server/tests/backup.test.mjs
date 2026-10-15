@@ -100,6 +100,7 @@ async function suite(label, store, dataDirForStore) {
   r = await admin('GET', '/api/state');
   ok(r.json.events.length === 2, `[${label}] annulation réussie : les 2 événements sont de retour`);
 
+
   // Fichier endommagé
   const bad = path.join(dir, first.name);
   const tampered = JSON.parse(zlib.gunzipSync(fs.readFileSync(bad)).toString()); tampered.events = [];
@@ -150,6 +151,17 @@ async function suite(label, store, dataDirForStore) {
     const onDisk = JSON.parse(fs.readFileSync(path.join(dataDirForStore, 'kolapass.json'), 'utf8'));
     ok(onDisk.events.length === 0, `[${label}] restauration écrite immédiatement sur le disque`);
   }
+  // 2.9.0 : une sauvegarde contenant une demande de reversement ouverte ne la ramène pas « à payer »
+  await store.write(d => { d.payouts.unshift({ id: 'pay-bk-1', eventId: 'evt-bk', amountUSD: 10, status: 'admin_approved', approvals: [], requestedAt: new Date().toISOString(), reference: 'REV-2026-09999' }); });
+  clock += 60_000;
+  r = await admin('POST', '/api/backups', { note: 'avec une demande ouverte' });
+  const withOpen = r.json.backup?.name || r.json.name || (await admin('GET', '/api/backups')).json.backups[0].name;
+  clock += 60_000;
+  r = await admin('POST', `/api/backups/${withOpen}/restore`);
+  ok(r.status === 200, `[${label}] restauration d'une sauvegarde contenant une demande ouverte`, r.json);
+  await admin.login('chef', 'Gombe-Kin-2026');
+  const pk = store.read().payouts.find(p => p.id === 'pay-bk-1');
+  ok(pk && pk.status === 'rejected' && /double paiement/.test(pk.rejectReason), `[${label}] demande ouverte refusée après restauration (pas de double paiement)`, pk);
   srv.close();
 }
 
