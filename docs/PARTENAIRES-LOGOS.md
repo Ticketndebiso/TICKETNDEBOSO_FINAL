@@ -12,6 +12,12 @@ publié, la section n'apparaît pas.
 > **Retirer** enlève un logo. La section « Ils nous font confiance » est toujours visible sur la page d'accueil ;
 > sans logo, elle invite les entreprises à devenir partenaires. La méthode par dossier ci-dessous reste valable.
 
+![Administration : ajout et retrait des logos](images/v270/admin-logos.png)
+
+| Sans logo | Avec logos |
+|---|---|
+| ![Accueil sans logo : invitation à devenir partenaire](images/v270/accueil-confiance-vide.png) | ![Accueil avec logos](images/v270/accueil-confiance.png) |
+
 ## 1. Où se trouve le dossier
 
 Le serveur lit le dossier **`partenaires`** à l'intérieur de son dossier de données (`DATA_DIR`). Il le crée au
