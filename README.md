@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.9.4
+
+- Rapports et impressions : la période proposée commence bien le 1er du mois (heure de Kinshasa) ; bouton « Tous les bons de la période » lisible ; le bilan d'un événement n'affiche plus les catégories sans places.
+
 ## Nouveautés 2.9.3 — scan en ligne uniquement, impressions et rapports
 
 - **Portique : scan uniquement avec connexion internet.** Le contrôle hors ligne est désactivé par défaut : sans réseau, l'application Android et le scanner web affichent « CONNEXION REQUISE — ne laissez pas entrer ». Hors ligne, deux portiques ne se voient pas : un même billet copié pourrait entrer une fois à chaque portique.

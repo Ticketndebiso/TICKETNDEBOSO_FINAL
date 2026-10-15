@@ -128,5 +128,6 @@ export function inWords(n: number): string {
 export function usdInWords(usd: number): string {
   const cents = Math.round((usd || 0) * 100);
   const d = Math.floor(cents / 100), c = cents % 100;
-  return `${inWords(d)} dollar${d > 1 ? 's' : ''} américain${d > 1 ? 's' : ''}${c ? ` et ${inWords(c)} cent${c > 1 ? 's' : ''}` : ''}`;
+  // « un million de dollars » : « de » après un million ou un milliard rond.
+  return `${inWords(d)}${d >= 1e6 && d % 1e6 === 0 ? ' de' : ''} dollar${d > 1 ? 's' : ''} américain${d > 1 ? 's' : ''}${c ? ` et ${inWords(c)} cent${c > 1 ? 's' : ''}` : ''}`;
 }
