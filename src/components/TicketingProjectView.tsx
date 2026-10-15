@@ -880,7 +880,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
               Portique Anti-Fraude & Billetterie Mobile Money (Orange, Airtel, M-Pesa)
             </h1>
             <p className="text-xs text-slate-500 max-w-3xl">
-              Billets à QR code signé (HMAC-SHA256), validés par le serveur au portique : une seule entrée par billet, même avec plusieurs portes. Mode hors-ligne avec synchronisation.
+              Billets à QR code signé (HMAC-SHA256), validés par le serveur au portique : une seule entrée par billet, même avec plusieurs portes. Scan uniquement en ligne ; hors ligne seulement si l'administrateur l'autorise pour l'événement.
             </p>
           </div>
 
