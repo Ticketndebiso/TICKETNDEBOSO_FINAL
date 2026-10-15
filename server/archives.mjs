@@ -30,7 +30,7 @@ export function archiveBlocker(db, ev, now = Date.now()) {
   if (!(age >= ARCHIVE_AFTER_DAYS)) return `événement de moins de ${ARCHIVE_AFTER_DAYS} jours`;
   if ((db.orders || []).some(o => o.eventId === ev.id && o.status === 'pending')) return 'paiement en ligne en cours';
   if ((db.orders || []).some(o => o.eventId === ev.id && o.status === 'refund_required')) return 'remboursement à faire';
-  if ((db.payouts || []).some(p => p.eventId === ev.id && ['pending', 'ceo_approved', 'commercial_approved'].includes(p.status))) return 'reversement en cours de validation';
+  if ((db.payouts || []).some(p => p.eventId === ev.id && ['pending', 'ceo_approved', 'commercial_approved', 'admin_approved'].includes(p.status))) return 'reversement en cours de validation';
   const bal = payoutBalance(db, ev.id);
   if (bal > 0.009) return `solde de ${bal} $ à reverser à l'organisateur`;
   return null;

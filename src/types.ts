@@ -298,6 +298,9 @@ export interface TicketingEvent {
   plan?: string;
   /** Propriétaire (organisateur). */
   ownerId?: string;
+  /** Clôture (2.8.0) : fin signalée par l'auteur, puis événement déclaré clos par l'administrateur. */
+  endSignaled?: { at: string; by: string; byId?: string };
+  closed?: { at: string; by: string; byId?: string };
   /** Validation par l'administrateur (absent : validé). */
   approval?: 'pending' | 'approved' | 'rejected';
   approvalReason?: string;
@@ -454,8 +457,14 @@ export interface OrganizerPayout {
   amountUSD: number;
   paymentRail: FintechRail;
   destinationAccount: string;
-  /** Circuit : pending (Chef d'entreprise) → ceo_approved (Responsable commercial) → commercial_approved (Admin financier) → completed. */
-  status: 'pending' | 'ceo_approved' | 'commercial_approved' | 'completed' | 'rejected';
+  /**
+   * Circuit (2.8.0) : pending (Chef d'entreprise) → ceo_approved (Responsable commercial) → commercial_approved
+   * (administrateur, validation finale) → admin_approved (Admin financier, transfert) → completed.
+   */
+  status: 'pending' | 'ceo_approved' | 'commercial_approved' | 'admin_approved' | 'completed' | 'rejected';
+  /** Qui a lancé la demande : l'organisateur / partenaire, ou l'Admin financier pour son compte. */
+  initiatedBy?: 'organizer' | 'finance';
+  beneficiaryId?: string;
   requestedAt: string;
   requestedBy?: string;
   /** Référence de la demande (REV-AAAA-NNNNN). */
@@ -464,7 +473,7 @@ export interface OrganizerPayout {
   transferReference?: string;
   rejectReason?: string;
   /** Validations successives (trois personnes distinctes). */
-  approvals?: Array<{ step: string; role: TeamRole; by: string; at: string; decision: 'approved' | 'completed' | 'rejected'; reason?: string }>;
+  approvals?: Array<{ step: string; role: TeamRole | 'admin'; by: string; at: string; decision: 'approved' | 'completed' | 'rejected'; reason?: string }>;
   /** Modifications faites par l'Admin financier (sur demande écrite), avant/après. */
   amendments?: Array<{ at: string; by: string; reason: string; before: { amountUSD: number; destinationAccount: string }; after: { amountUSD: number; destinationAccount: string } }>;
   financeNotified?: { at?: string; status: string };

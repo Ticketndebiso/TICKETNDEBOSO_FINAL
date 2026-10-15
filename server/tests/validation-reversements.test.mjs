@@ -14,7 +14,7 @@ import { createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
 import { setDataKey } from '../auth.mjs';
 import { DEFAULT_DOCUMENTS_VERSION } from '../kolapass.mjs';
-import { TEAM, approveAll, createOrganizer, relogin, teamClients } from './equipe.mjs';
+import { TEAM, approveAll, createOrganizer, relogin, teamClients, closeForPayout, secondFinance } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 700) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -47,7 +47,7 @@ ok(r.status === 400 && /Admin financier/.test(r.json.error), 'installation : e-m
 r = await admin('POST', '/api/setup', { ...base, team: TEAM });
 ok(r.status === 201 && r.json.team.length === 3 && r.json.team.every(t => t.temporaryPassword), 'installation : administrateur + Chef d\'entreprise + Responsable commercial + Admin financier', r.json.team?.map(t => t.role));
 ok(store.read().settings.financeEmail === TEAM.finance.email, 'installation : adresse du service financier reprise');
-const team = await teamClients(mk, r.json);
+const team = await teamClients(mk, r.json, admin);
 ok(!!team.ceo && !!team.commercial && !!team.finance, 'les trois membres se connectent et choisissent leur mot de passe');
 
 // --- Organisateurs et partenaires : pas d'inscription en ligne --------------------------------------------
@@ -105,7 +105,13 @@ r = await admin('GET', '/api/state');
 let t = r.json.treasury;
 ok(t.test.collectedUSD === 200 && t.collectedUSD === 0, 'trésorerie : paiement simulé (MODE TEST) affiché à part, jamais compté', t);
 r = await admin('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Guichet administration', quantity: 4 });
-await store.write(d => { d.events.find(e => e.id === ev.id).eventDate = new Date(Date.now() - 86400_000).toISOString(); }); // concert passé : tout le solde est reversable
+await store.write(d => { d.events.find(e => e.id === ev.id).eventDate = new Date(Date.now() - 86400_000).toISOString(); }); // concert passé
+// 2.8.0 : reversement seulement après la clôture (fin signalée par l'organisateur, déclarée close par l'administrateur)
+r = await orga.c('POST', '/api/payouts', { eventId: ev.id, amountUSD: 60 });
+ok(r.status === 409 && /clôture/.test(r.json.error), 'avant la clôture de l\'événement : aucune demande de reversement', r.json);
+await closeForPayout(admin, orga.c, ev.id);
+ok(mails.some(m => m.to === 'lumiere@ex.cd' && /clos/.test(m.subject)), 'événement clos : e-mail à l\'organisateur (reversement possible)');
+mails.length = 0;
 r = await admin('GET', '/api/state');
 t = r.json.treasury;
 ok(t.collectedUSD === 200 && t.cash.collectedUSD === 200 && t.commissionUSD === 20 && t.organizersShareUSD === 180 && t.commissionToTransferUSD === 20 && t.expectedCollectionBalanceUSD === 200, 'trésorerie : 200 $ encaissés (guichet administration), 20 $ de commission à virer, 180 $ dus à l\'organisateur', t);
@@ -124,9 +130,9 @@ for (const [m, url, b] of [['PATCH', `/api/payouts/${pay.id}`, { status: 'approv
 }
 ok(store.read().payouts[0].amountUSD === 60, 'la demande reste inchangée');
 
-// --- Circuit en trois étapes ---------------------------------------------------------------------------------
-r = await admin('PATCH', `/api/payouts/${pay.id}`, { status: 'completed', reference: 'ADMIN-1' });
-ok(r.status === 403, 'administrateur de la plateforme : ne valide aucun reversement');
+// --- Circuit : Chef d'entreprise → Responsable commercial → administrateur (validation finale) → Admin financier
+r = await admin('PATCH', `/api/payouts/${pay.id}`, { status: 'approved' });
+ok(r.status === 409 && /Chef d'entreprise/.test(r.json.error), 'administrateur avant les deux confirmations : refusé (sa validation est la dernière)', r.json);
 r = await team.commercial('PATCH', `/api/payouts/${pay.id}`, { status: 'approved' });
 ok(r.status === 409 && /Chef d'entreprise/.test(r.json.error), 'Responsable commercial avant le Chef d\'entreprise : refusé', r.json);
 r = await team.finance('PATCH', `/api/payouts/${pay.id}`, { status: 'completed', reference: 'TROP-TOT' });
@@ -139,11 +145,19 @@ r = await team.ceo('PATCH', `/api/payouts/${pay.id}`, { status: 'approved' });
 ok(r.status === 409, 'étape 1 : pas de double confirmation');
 r = await team.commercial('PATCH', `/api/payouts/${pay.id}`, { status: 'approved' });
 ok(r.status === 200 && r.json.result.status === 'commercial_approved', 'étape 2 : Responsable commercial confirme');
+r = await team.finance('PATCH', `/api/payouts/${pay.id}`, { status: 'completed', reference: 'TROP-TOT-2' });
+ok(r.status === 409 && /administrateur/.test(r.json.error), 'Admin financier avant la validation finale de l\'administrateur : refusé', r.json);
+r = await admin('PATCH', `/api/payouts/${pay.id}`, { status: 'completed', reference: 'ADMIN-1' });
+ok(r.status === 400, 'administrateur : valide, mais ne fait pas le transfert');
+mails.length = 0;
+r = await admin('PATCH', `/api/payouts/${pay.id}`, { status: 'approved' });
+ok(r.status === 200 && r.json.result.status === 'admin_approved', 'étape 3 : validation finale de l\'administrateur');
+ok(mails.some(m => m.to === TEAM.finance.email && /à payer/.test(m.subject)), 'e-mail aux Admins financiers : demande validée, transfert à effectuer', mails.map(m => m.subject));
 r = await team.finance('PATCH', `/api/payouts/${pay.id}`, { status: 'approved' });
-ok(r.status === 400, 'étape 3 : la référence du transfert est obligatoire');
+ok(r.status === 400, 'étape 4 : la référence du transfert est obligatoire');
 r = await team.finance('PATCH', `/api/payouts/${pay.id}`, { status: 'completed', reference: 'RAW-TRF-2026-0001' });
 let done = store.read().payouts.find(p => p.id === pay.id);
-ok(r.status === 200 && done.status === 'completed' && done.approvals.length === 3 && new Set(done.approvals.map(a => a.byId)).size === 3 && /Rawbank/.test(done.paidFrom), 'étape 3 : Admin financier transfère depuis le compte d\'encaissement ; trois personnes distinctes tracées', done.approvals.map(a => a.role));
+ok(r.status === 200 && done.status === 'completed' && done.approvals.length === 4 && new Set(done.approvals.map(a => a.byId)).size === 4 && done.approvals[2].role === 'admin' && /Rawbank/.test(done.paidFrom), 'étape 4 : Admin financier transfère depuis le compte d\'encaissement ; quatre personnes distinctes tracées', done.approvals.map(a => a.role));
 r = await team.finance('POST', `/api/payouts/${pay.id}/amend`, { amountUSD: 10, reason: 'Trop tard pour modifier' });
 ok(r.status === 409, 'reversement payé : plus modifiable');
 
@@ -171,7 +185,7 @@ r = await team.finance('POST', `/api/payouts/${pay3.id}/amend`, { amountUSD: 80,
 let p3 = store.read().payouts.find(p => p.id === pay3.id);
 ok(r.status === 200 && p3.amountUSD === 80 && p3.status === 'pending' && p3.approvals.length === 0 && p3.amendments[0].before.amountUSD === 100, 'Admin financier : montant corrigé (100 → 80 $), circuit relancé à l\'étape 1, avant/après conservés', p3.amendments);
 r = await approveAll(team, pay3.id, 'RAW-TRF-2026-0002');
-ok(r.status === 200 && store.read().payouts.find(p => p.id === pay3.id).status === 'completed', 'demande modifiée : de nouveau trois validations, puis payée');
+ok(r.status === 200 && store.read().payouts.find(p => p.id === pay3.id).status === 'completed', 'demande modifiée : de nouveau tout le circuit, puis payée');
 
 // --- Falsification directe de la base ----------------------------------------------------------------------
 r = await partner.c('GET', '/api/state');
@@ -221,16 +235,16 @@ await store.write(d => { d.users.find(x => x.id === ceoUser.id).role = 'ceo'; })
 // --- Chaîne des validations signée : étape sautée ou validateur remplacé dans la base ----------------------
 r = await orga.c('POST', '/api/payouts', { eventId: ev.id, amountUSD: 2 });
 const pay7 = r.json.result;
-await store.write(d => { Object.assign(d.payouts.find(p => p.id === pay7.id), { status: 'commercial_approved', approvals: [] }); });
+await store.write(d => { Object.assign(d.payouts.find(p => p.id === pay7.id), { status: 'admin_approved', approvals: [] }); });
 r = await team.finance('PATCH', `/api/payouts/${pay7.id}`, { status: 'completed', reference: 'FRAUDE-1' });
-ok(r.status === 409 && /validations précédentes/.test(r.json.error), 'étape sautée dans la base (directement « étape 3 ») : paiement bloqué', r.json);
+ok(r.status === 409 && /validations précédentes/.test(r.json.error), 'étapes sautées dans la base (directement « à payer ») : paiement bloqué', r.json);
 await store.write(d => { Object.assign(d.payouts.find(p => p.id === pay7.id), { status: 'pending' }); });
 await team.ceo('PATCH', `/api/payouts/${pay7.id}`, { status: 'approved' });
 await team.commercial('PATCH', `/api/payouts/${pay7.id}`, { status: 'approved' });
 await store.write(d => { d.payouts.find(p => p.id === pay7.id).approvals[1].by = 'Quelqu\'un d\'autre'; d.payouts.find(p => p.id === pay7.id).approvals[1].at = '2026-01-01T00:00:00Z'; });
-r = await team.finance('PATCH', `/api/payouts/${pay7.id}`, { status: 'completed', reference: 'FRAUDE-2' });
-ok(r.status === 409 && /sceau de la validation 2/.test(r.json.error), 'validation 2 falsifiée dans la base (date ou validateur) : paiement bloqué', r.json);
-r = await team.finance('PATCH', `/api/payouts/${pay7.id}`, { status: 'rejected', reason: 'Chaîne falsifiée' });
+r = await admin('PATCH', `/api/payouts/${pay7.id}`, { status: 'approved' });
+ok(r.status === 409 && /sceau de la validation 2/.test(r.json.error), 'validation 2 falsifiée dans la base (date ou validateur) : validation finale bloquée', r.json);
+r = await admin('PATCH', `/api/payouts/${pay7.id}`, { status: 'rejected', reason: 'Chaîne falsifiée' });
 ok(r.status === 200, 'demande à la chaîne falsifiée : refusée');
 
 // --- Configuration conditionnée à l'équipe -----------------------------------------------------------------
@@ -254,6 +268,27 @@ r = await fin2('GET', '/api/state');
 t = r.json.treasury;
 ok(t.commissionToTransferUSD === 0 && t.commissionTransferredUSD === 20 && t.paidOutUSD === 140 && t.expectedCollectionBalanceUSD === 40, 'trésorerie : 200 encaissés − 140 reversés − 20 de commissions virées = 40 $ attendus sur le compte d\'encaissement', t);
 
+// --- Demande lancée par l'Admin financier pour un organisateur (2.8.0) ---------------------------------------
+r = await fin2('POST', '/api/payouts', { eventId: ev.id, amountUSD: 15 });
+ok(r.status === 409 && /deuxième Admin financier/.test(r.json.error), 'Admin financier seul en service : ne lance pas de demande (il ne pourrait pas la payer)', r.json);
+r = await admin('POST', '/api/payouts', { eventId: ev.id, amountUSD: 15 });
+ok(r.status === 403, 'administrateur : ne lance pas de demande (il donne la validation finale)');
+const finB = await secondFinance(admin, mk, team);
+mails.length = 0;
+r = await fin2('POST', '/api/payouts', { eventId: ev.id, amountUSD: 15, destinationAccount: 'Orange Money +243899999999 — Pirate' });
+const payF = r.json.result;
+ok(r.status === 200 && payF.initiatedBy === 'finance' && payF.beneficiaryId === orga.id && /815550199/.test(payF.destinationAccount) && !/Pirate/.test(payF.destinationAccount), 'Admin financier : demande lancée pour l\'organisateur, vers ses coordonnées vérifiées (destination saisie ignorée)', payF);
+ok(mails.some(m => m.to === 'lumiere@ex.cd' && /lancée pour vous/.test(m.subject)), 'e-mail à l\'organisateur : une demande a été lancée pour lui', mails.map(m => [m.to, m.subject]));
+r = await orga.c('GET', '/api/state');
+ok(r.json.payouts.some(p => p.id === payF.id), 'l\'organisateur voit la demande lancée pour lui');
+const teamF = { ...team, finance: fin2 };
+r = await approveAll(teamF, payF.id, 'SELF-PAY');
+ok(r.status === 409 && /même personne|propre demande/.test(r.json.error), 'l\'Admin financier qui a lancé la demande ne la paie pas lui-même', r.json);
+mails.length = 0;
+r = await finB('PATCH', `/api/payouts/${payF.id}`, { status: 'completed', reference: 'RAW-TRF-2026-0099' });
+ok(r.status === 200 && r.json.result.status === 'completed', 'payée par un autre Admin financier');
+ok(mails.some(m => m.to === 'lumiere@ex.cd' && /payée/.test(m.subject)), 'e-mail au bénéficiaire (organisateur) : demande payée');
+
 // --- Vues de l'équipe --------------------------------------------------------------------------------------
 r = await team.commercial('GET', '/api/state');
 ok(r.json.passes.length === 0 && r.json.orders.length === 0 && r.json.payouts.every(p => !/815550199/.test(p.destinationAccount)), 'Responsable commercial : ni billets ni acheteurs, comptes de destination masqués');
@@ -263,4 +298,4 @@ r = await team.ceo('POST', '/api/events', { title: 'X', venue: 'Y', eventDate: n
 ok(r.status === 403, 'équipe : ne crée pas d\'événement');
 
 srv.close();
-console.log(`\n${passed} vérifications réussies (validation des reversements en trois étapes).`);
+console.log(`\n${passed} vérifications réussies (circuit des reversements).`);

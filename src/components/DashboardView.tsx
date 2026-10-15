@@ -131,10 +131,14 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
     };
   }, [events, passes, logs, orders, period, eventId]);
 
-  const pendingPayouts = payouts.filter(p => p.status === 'pending' || p.status === 'ceo_approved' || p.status === 'commercial_approved');
+  const pendingPayouts = payouts.filter(p => p.status === 'pending' || p.status === 'ceo_approved' || p.status === 'commercial_approved' || p.status === 'admin_approved');
+  const awaitingAdmin = payouts.filter(p => p.status === 'commercial_approved');
+  const toClose = events.filter(e => e.endSignaled && !e.closed);
   const alerts: Array<{ level: 'critical' | 'serious' | 'warning'; text: string; action?: () => void; actionLabel?: string }> = [];
   if (d.refund.length) alerts.push({ level: 'critical', text: `${d.refund.length} paiement(s) en ligne reçu(s) sans place disponible : à rembourser.`, action: () => onOpen('orders'), actionLabel: 'Voir' });
-  if (isAdmin && pendingPayouts.length) alerts.push({ level: 'serious', text: `${pendingPayouts.length} demande(s) de reversement en cours de validation (Chef d'entreprise → Responsable commercial → Admin financier).`, action: () => onOpen('finance'), actionLabel: 'Suivre' });
+  if (isAdmin && awaitingAdmin.length) alerts.push({ level: 'critical', text: `${awaitingAdmin.length} reversement(s) attendent votre validation finale.`, action: () => onOpen('finance'), actionLabel: 'Valider' });
+  if (isAdmin && toClose.length) alerts.push({ level: 'serious', text: `${toClose.length} événement(s) dont l'organisateur a signalé la fin : à déclarer clos (${toClose.slice(0, 2).map(e => e.title).join(', ')}${toClose.length > 2 ? '…' : ''}).`, action: () => onOpen('finance'), actionLabel: 'Clôturer' });
+  if (isAdmin && pendingPayouts.length > awaitingAdmin.length) alerts.push({ level: 'warning', text: `${pendingPayouts.length - awaitingAdmin.length} demande(s) de reversement en cours (Chef d'entreprise → Responsable commercial → administrateur → Admin financier).`, action: () => onOpen('finance'), actionLabel: 'Suivre' });
   for (const r of d.evRows.filter(x => x.upcoming && Date.parse(x.e.eventDate) - Date.now() < 3 * DAY && x.cap > 0 && x.sold / x.cap < 0.25).slice(0, 2)) {
     alerts.push({ level: 'warning', text: `« ${r.e.title} » a lieu dans moins de 3 jours et n'est rempli qu'à ${pct(r.sold, r.cap)} %.`, action: () => onOpen('events'), actionLabel: 'Promouvoir' });
   }

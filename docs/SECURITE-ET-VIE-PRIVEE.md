@@ -225,6 +225,19 @@ Compteur de visiteurs (2.4.2) relu : corps limité à 1 Ko, valeurs tronquées, 
 
 Risque résiduel : XAMPP n'est pas un serveur durci pour Internet. Il convient au test et à un pilote ; pour un public large, préférez le NAS Synology ou un VPS (guides fournis).
 
+### Version 2.8.0 (15 octobre 2026) : clôture obligatoire et validation finale de l'administrateur
+
+- **Pas d'argent avant la fin** : un reversement n'est possible qu'après la clôture de l'événement (fin signalée
+  par son auteur après la date, puis déclarée close par l'administrateur). Un organisateur ne peut ni avancer la
+  date d'un événement vendu, ni signaler sa fin avant qu'il ait lieu, ni le rouvrir une fois clos. Cela couvre les
+  remboursements éventuels aux acheteurs (événement annulé ou reporté).
+- **Quatre personnes distinctes** : deux confirmations (Chef d'entreprise, Responsable commercial), la validation
+  finale de l'administrateur, puis le transfert par l'Admin financier. Chaque décision est signée et chaînée.
+- **Demande lancée par l'Admin financier** : vers les coordonnées vérifiées de l'organisateur seulement (aucun
+  compte saisi à la main), organisateur prévenu par e-mail, et payée par un **autre** Admin financier.
+- Un administrateur piraté ne peut toujours pas, seul, faire sortir de l'argent : il lui faudrait aussi deux
+  confirmations de l'équipe et un Admin financier pour le transfert.
+
 ### Version 2.7.0 (15 octobre 2026) : analyse des fraudes possibles et corrections
 
 Failles à haute priorité relevées en relisant le circuit de l'argent, et ce qui a été corrigé :

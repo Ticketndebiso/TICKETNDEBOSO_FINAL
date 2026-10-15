@@ -155,8 +155,10 @@ r = await c2('POST', `/api/orders/${pendingIds[0]}/simulate`, { outcome: 'paid' 
 ok(r.status === 409, 'paiement après expiration refusé');
 
 // Passage en exploitation : billets « payés » en mode test refusés au portique, exclus des reversements
+r = await admin('GET', '/api/state');
+ok(r.json.balances[ev.id] === 0, 'ventes de test exclues du solde reversable (aucun reversement possible)', r.json.balances);
 r = await admin('POST', '/api/payouts', { eventId: ev.id, amountUSD: 1, destinationAccount: 'M-Pesa 0810000000' });
-ok(r.status === 409, 'reversement impossible sur des ventes de test');
+ok(r.status === 403, 'l\'administrateur ne lance pas de demande de reversement (il donne la validation finale)');
 const liveApp = await listen(createApp({ store: simStore, setupCode: 'code', payment: createPaymentProvider({ PAYMENT_PROVIDER: 'flexpay', FLEXPAY_ENV: 'live', FLEXPAY_MERCHANT: 'M', FLEXPAY_TOKEN: 'T', PUBLIC_URL: 'https://x.test' }) }));
 const liveAdmin = client(urlOf(liveApp));
 await liveAdmin('POST', '/api/auth/login', { login: 'chef', password: 'Gombe-Kin-2026' });

@@ -239,7 +239,8 @@ export const KolaPassApp: React.FC = () => {
         {tab === 'dashboard' && user.role === 'organizer' && state.dues && (
           <div className="mb-5">
             <DuesSection dues={state.dues} mode="organizer" financeEmail={state.settings.financeEmail} money={n => formatMoney(n, currency, state.settings.rates)}
-              onRequest={(eventId, amountUSD) => mutate(() => op('POST', '/api/payouts', { eventId, amountUSD }), 'Demande de reversement envoyée au service financier (validation en trois étapes).').catch(() => {})} />
+              onRequest={(eventId, amountUSD) => mutate(() => op('POST', '/api/payouts', { eventId, amountUSD }), 'Demande de reversement envoyée : Chef d\'entreprise, Responsable commercial, administrateur, puis transfert par l\'Admin financier.').catch(() => {})}
+              onSignalEnd={eventId => mutate(() => op('POST', `/api/events/${eventId}/end`), 'Fin de l\'événement signalée : l\'administrateur va le déclarer clos.').catch(() => {})} />
           </div>
         )}
         {tab === 'dashboard' ? (
@@ -299,7 +300,7 @@ export const KolaPassApp: React.FC = () => {
             onUpdateEvent={(id, data) => mutate(() => op('PATCH', `/api/events/${id}`, data), 'Événement modifié.')}
             onSetOnlineSale={(id, open) => { mutate(() => op('PATCH', `/api/events/${id}`, { onlineSale: open }), open ? 'Vente en ligne ouverte.' : 'Vente en ligne fermée.').catch(() => {}); }}
             onSetEventStatus={(id, status) => { mutate(() => op('PATCH', `/api/events/${id}`, { status }), status === 'completed' ? 'Événement clôturé.' : 'Événement rouvert.').catch(() => {}); }}
-            onRequestOrganizerPayout={payload => { mutate(() => op('POST', '/api/payouts', payload), 'Demande de reversement envoyée au service financier (validation en trois étapes). Elle n\'est plus modifiable : écrivez au service financier pour toute correction.').catch(() => {}); }}
+            onRequestOrganizerPayout={payload => { mutate(() => op('POST', '/api/payouts', payload), 'Demande de reversement envoyée (Chef d\'entreprise, Responsable commercial, administrateur, puis transfert). Elle n\'est plus modifiable : écrivez au service financier pour toute correction.').catch(() => {}); }}
             onBlacklistPass={(id, reason) => { mutate(() => op('POST', `/api/passes/${id}/blacklist`, { reason }), 'Billet bloqué.').catch(() => {}); }}
             onReactivatePass={id => { mutate(() => op('POST', `/api/passes/${id}/reactivate`, {}), 'Billet réactivé.').catch(() => {}); }}
             onSyncOfflineScans={async (scans: OfflineScanItem[]) => {

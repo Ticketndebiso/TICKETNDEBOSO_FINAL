@@ -2,8 +2,10 @@
 // billets vendus en ligne et au guichet de l'administration, ce qui est déjà validé au portique, reversé, en
 // cours de validation, et le reste dû. Affiché sur le tableau de bord des organisateurs et partenaires, et dans
 // l'onglet Finance de l'équipe (Chef d'entreprise, Responsable commercial, Admin financier) et de l'administrateur.
+// 2.8.0 : clôture de chaque événement (fin signalée par l'auteur, puis déclarée close par l'administrateur), seule
+// condition pour demander un reversement ; l'Admin financier peut lancer la demande pour l'organisateur.
 import React, { useMemo, useState } from 'react';
-import { Banknote, CheckCircle2, Clock, Info, Landmark, ScanLine, Send, Wallet } from 'lucide-react';
+import { Banknote, CheckCircle2, Clock, Flag, Info, Landmark, Lock, ScanLine, Send, Wallet } from 'lucide-react';
 import type { Dues, DuesRow } from '../lib/api';
 
 interface Props {
@@ -13,7 +15,12 @@ interface Props {
   mode: 'organizer' | 'team' | 'finance' | 'admin';
   financeEmail?: string;
   busy?: boolean;
+  /** Organisateur (sa demande) ou Admin financier (demande lancée pour l'organisateur). */
   onRequest?: (eventId: string, amountUSD: number) => Promise<unknown> | void;
+  /** Auteur de l'événement : signale la fin. */
+  onSignalEnd?: (eventId: string) => Promise<unknown> | void;
+  /** Administrateur : déclare l'événement clos. */
+  onClose?: (eventId: string) => Promise<unknown> | void;
   onDeposit?: (eventId: string, amountUSD: number, reference: string) => Promise<unknown> | void;
 }
 
@@ -49,7 +56,17 @@ const StackBar: React.FC<{ r: DuesRow; money: (n: number) => string }> = ({ r, m
   );
 };
 
-export const DuesSection: React.FC<Props> = ({ dues, money, mode, financeEmail, busy, onRequest, onDeposit }) => {
+const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
+
+/** État de clôture de l'événement : en cours → fin signalée → clos (reversements possibles). */
+const Closure: React.FC<{ r: DuesRow; forOrganizer: boolean }> = ({ r, forOrganizer }) => {
+  if (r.closedAt) return <p className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-900"><Lock className="h-3.5 w-3.5 shrink-0" /> Clos le {day(r.closedAt)} par {r.closedBy} : reversement possible.</p>;
+  if (r.endSignaledAt) return <p className="flex items-center gap-1.5 rounded-lg bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-900"><Flag className="h-3.5 w-3.5 shrink-0" /> Fin signalée le {day(r.endSignaledAt)} par {r.endSignaledBy} : en attente de clôture par l'administrateur.</p>;
+  const past = Date.parse(r.eventDate) <= Date.now();
+  return <p className="flex items-center gap-1.5 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-700"><Clock className="h-3.5 w-3.5 shrink-0" /> {past ? (r.needsAuthorSignal ? (forOrganizer ? 'Événement passé : signalez sa fin pour demander votre reversement.' : 'Événement passé : fin pas encore signalée par l\'organisateur.') : 'Événement passé : à déclarer clos par l\'administrateur.') : 'Événement à venir : reversement possible après sa clôture.'}</p>;
+};
+
+export const DuesSection: React.FC<Props> = ({ dues, money, mode, financeEmail, busy, onRequest, onDeposit, onSignalEnd, onClose }) => {
   const [ask, setAsk] = useState<{ eventId: string; amount: string } | null>(null);
   const [dep, setDep] = useState<{ eventId: string; amount: string; reference: string } | null>(null);
   const [filter, setFilter] = useState('');
@@ -76,7 +93,7 @@ export const DuesSection: React.FC<Props> = ({ dues, money, mode, financeEmail, 
         <Tile icon={<Banknote className="h-4 w-4" />} label="Part nette" value={money(t.netUSD)} sub="en ligne + guichet administration" color="#0f172a" />
         <Tile icon={<ScanLine className="h-4 w-4" />} label="Validée au portique" value={money(t.validatedNetUSD)} sub="billets entrés à l'événement" color="#475569" />
         <Tile icon={<CheckCircle2 className="h-4 w-4" />} label="Reversé" value={money(t.paidOutUSD)} sub={`${money(t.inProgressUSD)} en cours de validation`} color={COL.paid} />
-        <Tile icon={<Clock className="h-4 w-4" />} label="Reste dû" value={money(Math.max(0, t.remainingUSD))} sub={!forOrganizer && t.cashNotDepositedUSD > 0 ? `dont espèces à déposer : ${money(t.cashNotDepositedUSD)}` : 'disponible selon le contrat (art. 7.3)'} color={COL.remaining} />
+        <Tile icon={<Clock className="h-4 w-4" />} label="Reste dû" value={money(Math.max(0, t.remainingUSD))} sub={!forOrganizer && t.cashNotDepositedUSD > 0 ? `dont espèces à déposer : ${money(t.cashNotDepositedUSD)}` : 'reversable après la clôture de chaque événement'} color={COL.remaining} />
       </div>
 
       <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600" aria-hidden>
@@ -91,7 +108,10 @@ export const DuesSection: React.FC<Props> = ({ dues, money, mode, financeEmail, 
       ) : (
         <ul className="grid gap-3 md:grid-cols-2">
           {rows.map(r => {
-            const canAsk = forOrganizer && onRequest && r.remainingUSD > 0;
+            const canAsk = (forOrganizer || mode === 'finance') && onRequest && r.remainingUSD > 0 && r.payoutOpen;
+            const past = Date.parse(r.eventDate) <= Date.now();
+            const canSignal = forOrganizer && onSignalEnd && r.needsAuthorSignal && !r.endSignaledAt && past;
+            const canClose = mode === 'admin' && onClose && !r.closedAt && past && (r.endSignaledAt || !r.needsAuthorSignal);
             return (
               <li key={r.eventId} className="min-w-0 space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-3 sm:p-4">
                 <div className="flex items-start justify-between gap-2">
@@ -105,6 +125,7 @@ export const DuesSection: React.FC<Props> = ({ dues, money, mode, financeEmail, 
                   </div>
                 </div>
                 <StackBar r={r} money={money} />
+                <Closure r={r} forOrganizer={forOrganizer} />
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] sm:grid-cols-3">
                   <div><dt className="text-slate-500">En ligne</dt><dd className="font-semibold text-slate-800">{r.online.tickets} billet(s) · {money(r.online.netUSD)}</dd></div>
                   <div><dt className="text-slate-500">Guichet admin</dt><dd className="font-semibold text-slate-800">{r.adminCash.tickets} billet(s) · {money(r.adminCash.netUSD)}</dd></div>
@@ -129,11 +150,19 @@ export const DuesSection: React.FC<Props> = ({ dues, money, mode, financeEmail, 
                       <button disabled={busy} className="inline-flex items-center gap-1 rounded-lg border-2 border-rose-700 bg-rose-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"><Send className="h-3.5 w-3.5" /> Envoyer</button>
                       <button type="button" onClick={() => setAsk(null)} className="rounded-lg border-2 border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700">Annuler</button>
                     </div>
-                    <p className="text-[11px] text-amber-900">Une fois envoyée, la demande n'est plus modifiable : correction par e-mail au service financier{financeEmail ? ` (${financeEmail})` : ''}. Avant l'événement, une partie seulement du solde est reversable (contrat, art. 7.3).</p>
+                    <p className="text-[11px] text-amber-900">{forOrganizer
+                      ? <>Une fois envoyée, la demande n'est plus modifiable : correction par e-mail au service financier{financeEmail ? ` (${financeEmail})` : ''}. Circuit : Chef d'entreprise, Responsable commercial, administrateur, puis transfert par l'Admin financier.</>
+                      : <>Demande lancée pour {r.organizerName}, vers ses coordonnées vérifiées ; il en est prévenu par e-mail. Un autre Admin financier effectuera le transfert.</>}</p>
                   </form>
                 ) : (
-                  <button type="button" onClick={() => setAsk({ eventId: r.eventId, amount: String(Math.max(0, r.remainingUSD)) })} className="inline-flex items-center gap-1.5 rounded-lg border-2 border-slate-800 bg-slate-800 px-3 py-1.5 text-xs font-bold text-white"><Banknote className="h-3.5 w-3.5" /> Demander un reversement</button>
+                  <button type="button" onClick={() => setAsk({ eventId: r.eventId, amount: String(Math.max(0, r.remainingUSD)) })} className="inline-flex items-center gap-1.5 rounded-lg border-2 border-slate-800 bg-slate-800 px-3 py-1.5 text-xs font-bold text-white"><Banknote className="h-3.5 w-3.5" /> {forOrganizer ? 'Demander un reversement' : 'Lancer un reversement'}</button>
                 ))}
+                {canSignal && (
+                  <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Confirmez-vous que « ${r.title} » est terminé ? L'administrateur sera prévenu pour le déclarer clos.`)) onSignalEnd!(r.eventId); }} className="inline-flex items-center gap-1.5 rounded-lg border-2 border-sky-700 bg-white px-3 py-1.5 text-xs font-bold text-sky-800"><Flag className="h-3.5 w-3.5" /> Signaler la fin de l'événement</button>
+                )}
+                {canClose && (
+                  <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Déclarer « ${r.title} » clos ? La vente et le portique seront fermés ; les reversements deviendront possibles.`)) onClose!(r.eventId); }} className="inline-flex items-center gap-1.5 rounded-lg border-2 border-emerald-700 bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white"><Lock className="h-3.5 w-3.5" /> Déclarer l'événement clos</button>
+                )}
                 {mode === 'finance' && onDeposit && r.cashNotDepositedUSD > 0 && (dep?.eventId === r.eventId ? (
                   <form className="flex flex-wrap gap-2 rounded-xl border border-emerald-200 bg-white p-2.5" onSubmit={async e => {
                     e.preventDefault();

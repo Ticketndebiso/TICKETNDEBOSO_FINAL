@@ -1,6 +1,6 @@
 // Tests de l'API KolaPass sur un serveur démarré (base vierge).
 // Usage : BASE_URL=http://localhost:3000 SETUP_CODE=... node server/tests/api.test.mjs
-import { TEAM, approveAll, teamClients } from './equipe.mjs';
+import { TEAM, approveAll, closeForPayout, teamClients } from './equipe.mjs';
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
 const SETUP = process.env.SETUP_CODE || 'code-test';
 let passed = 0;
@@ -42,7 +42,7 @@ r = await admin('POST', '/api/setup', { setupCode: SETUP, name: 'Admin', login: 
 ok(r.status === 400, 'installation : mot de passe faible refusé');
 r = await admin('POST', '/api/setup', { setupCode: SETUP, name: 'Administrateur Test', login: 'chef', password: 'Gombe-Kin-2026', organizationName: 'KolaPass Test' , team: TEAM });
 ok(r.status === 201 && r.json.user.role === 'admin' && r.json.team.length === 3, 'installation : compte administrateur et équipe de validation des reversements créés');
-const team = await teamClients(() => client(), r.json);
+const team = await teamClients(() => client(), r.json, admin);
 r = await client()('POST', '/api/setup', { setupCode: SETUP, name: 'X', login: 'pirate', password: 'Gombe-Kin-2026' , team: TEAM });
 ok(r.status === 409, 'installation : impossible une deuxième fois');
 
@@ -178,14 +178,31 @@ ok(r.status === 200, 'administrateur : vend un billet (encaissé par la platefor
 r = await orga('GET', '/api/state');
 ok(r.json.balances[ev.id] === 45, 'solde reversable = net de la vente encaissée par la plateforme (50 $ − 10 %)', r.json.balances);
 r = await orga('POST', '/api/payouts', { eventId: ev.id, amountUSD: 10, destinationAccount: '+243 810000001', paymentRail: 'M-Pesa' });
+ok(r.status === 409 && /clôture/.test(r.json.error), 'reversement impossible avant la clôture de l\'événement (2.8.0)');
+// Clôture d'un événement
+r = await agent('PATCH', `/api/events/${ev.id}`, { status: 'completed' });
+ok(r.status === 403, 'agent : ne clôture pas un événement');
+r = await orga('PATCH', `/api/events/${ev.id}`, { status: 'completed' });
+ok(r.status === 200 && r.json.result.status === 'completed', 'organisateur : clôture son événement');
+r = await admin('POST', '/api/scan', { code: batchPasses[2].passCode });
+ok(r.json.result.outcome === 'not_found' && r.json.result.eventClosed, 'événement clôturé : entrée refusée');
+r = await orga('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Tard' });
+ok(r.status === 400, 'événement clôturé : vente fermée');
+r = await agent('GET', '/api/state');
+ok(r.json.events.length === 0, 'événement clôturé : retiré des portiques');
+
+r = await orga('POST', '/api/payouts', { eventId: ev.id, amountUSD: 10, destinationAccount: '+243 810000001', paymentRail: 'M-Pesa' });
+ok(r.status === 409, 'événement terminé par l\'organisateur mais pas déclaré clos par l\'administrateur : pas de reversement');
+await closeForPayout(admin, orga, ev.id);
+r = await orga('POST', '/api/payouts', { eventId: ev.id, amountUSD: 10, destinationAccount: '+243 810000001', paymentRail: 'M-Pesa' });
 ok(r.status === 200 && r.json.result.status === 'pending' && r.json.result.availableAtRequestUSD === 45, 'reversement demandé (en attente, pas « payé » d\'office)');
 const payoutId = r.json.result.id;
 r = await orga('PATCH', `/api/payouts/${payoutId}`, { status: 'completed', reference: 'X' });
 ok(r.status === 403, 'organisateur : ne valide pas son propre reversement');
-r = await admin('PATCH', `/api/payouts/${payoutId}`, { status: 'completed', reference: 'MPESA-778899' });
-ok(r.status === 403, 'administrateur : ne valide pas les reversements');
+r = await admin('PATCH', `/api/payouts/${payoutId}`, { status: 'approved' });
+ok(r.status === 409, 'administrateur : sa validation finale vient après le Chef d\'entreprise et le Responsable commercial');
 r = await approveAll(team, payoutId, 'MPESA-778899');
-ok(r.status === 200 && r.json.result.status === 'completed' && r.json.result.approvals.length === 3, 'reversement validé en trois étapes (Chef d\'entreprise, Responsable commercial, Admin financier) avec référence');
+ok(r.status === 200 && r.json.result.status === 'completed' && r.json.result.approvals.length === 4, 'reversement validé (Chef d\'entreprise, Responsable commercial, administrateur) puis payé par l\'Admin financier avec référence');
 
 // Connexion : blocage après 5 erreurs
 const pirate = client();
@@ -215,18 +232,6 @@ ok(r.status === 409, 'dernier administrateur : désactivation refusée');
 }
 r = await orga('GET', '/api/backup');
 ok(r.status === 403, 'sauvegarde réservée à l\'administrateur');
-
-// Clôture d'un événement
-r = await agent('PATCH', `/api/events/${ev.id}`, { status: 'completed' });
-ok(r.status === 403, 'agent : ne clôture pas un événement');
-r = await orga('PATCH', `/api/events/${ev.id}`, { status: 'completed' });
-ok(r.status === 200 && r.json.result.status === 'completed', 'organisateur : clôture son événement');
-r = await admin('POST', '/api/scan', { code: batchPasses[2].passCode });
-ok(r.json.result.outcome === 'not_found' && r.json.result.eventClosed, 'événement clôturé : entrée refusée');
-r = await orga('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Tard' });
-ok(r.status === 400, 'événement clôturé : vente fermée');
-r = await agent('GET', '/api/state');
-ok(r.json.events.length === 0, 'événement clôturé : retiré des portiques');
 
 r = await admin('GET', '/api/state');
 ok(r.json.logs.length >= 7 && r.json.audit.length > 5, 'journal des scans et journal d\'administration remplis');

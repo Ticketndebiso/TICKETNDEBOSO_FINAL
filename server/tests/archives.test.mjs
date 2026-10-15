@@ -11,7 +11,7 @@ import { createBackupManager } from '../backups.mjs';
 import { createFileStore, createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
 import { decryptBuffer, isEncryptedBuffer, setDataKey } from '../auth.mjs';
-import { TEAM, approveAll, teamClients } from './equipe.mjs';
+import { TEAM, approveAll, closeForPayout, secondFinance, teamClients } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -33,7 +33,7 @@ async function suite(label, store, dataDir) {
   const B = `http://127.0.0.1:${srv.address().port}`;
   const admin = client(B);
   const setup = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
-  const team = await teamClients(() => client(B), setup.json);
+  const team = await teamClients(() => client(B), setup.json, admin);
   const orgaPw = (await admin('POST', '/api/users', { name: 'Orga', login: 'orga', role: 'organizer' , documents: ['RCCM'] })).json.temporaryPassword;
   const orga = client(B);
   await orga('POST', '/api/auth/login', { login: 'orga', password: orgaPw });
@@ -60,9 +60,20 @@ async function suite(label, store, dataDir) {
   ok(r.status === 409 && /moins de 30 jours/.test(r.json.error), `[${label}] événement de moins de 30 jours : archivage refusé`);
 
   // Solde reversé : archivage possible.
-  const pay = (await admin('POST', '/api/payouts', { eventId: old.id, amountUSD: 27, destinationAccount: '0810000002' })).json.result;
-  r = await approveAll(team, pay.id, 'MPESA-1');
-  ok(r.status === 200, `[${label}] reversement validé en trois étapes (Chef d'entreprise, Responsable commercial, Admin financier)`, r.json);
+  // 2.8.0 : coordonnées vérifiées, fin signalée par l'organisateur, événement déclaré clos par l'administrateur ;
+  // la demande est lancée par l'Admin financier pour l'organisateur et payée par un autre Admin financier.
+  const finance2 = await secondFinance(admin, () => client(B), team, `finance2.${label.replace(/\W/g, '').toLowerCase()}`);
+  r = await team.finance('POST', '/api/payouts', { eventId: old.id, amountUSD: 1 });
+  ok(r.status === 409 && /clôture/.test(r.json.error), `[${label}] pas de reversement avant la clôture`, r.json);
+  r = await orga('PUT', '/api/organizer/payout', { method: 'mobile', operator: 'M-Pesa', accountNumber: '0810000002', accountName: 'Orga' });
+  ok(r.status === 200, `[${label}] coordonnées de transfert de l'organisateur`, r.json);
+  await team.finance('POST', `/api/organizers/${r.json.user.id}/verify-payout`, {});
+  await closeForPayout(admin, orga, old.id);
+  const payR = await team.finance('POST', '/api/payouts', { eventId: old.id, amountUSD: 27, destinationAccount: '0810000002' });
+  ok(payR.status === 201 || payR.status === 200, `[${label}] demande lancée par l'Admin financier`, payR.json);
+  const pay = payR.json.result;
+  r = await approveAll(team, pay.id, 'MPESA-1', finance2);
+  ok(r.status === 200, `[${label}] reversement validé (Chef d'entreprise, Responsable commercial, administrateur) puis payé par un autre Admin financier`, r.json);
   r = await admin('GET', '/api/archives');
   ok(r.json.archivable.some(e => e.id === old.id && e.passes === 3), `[${label}] solde reversé : événement archivable (3 billets)`);
   const filesBefore = fs.existsSync(path.join(dir, 'archives')) ? fs.readdirSync(path.join(dir, 'archives')).length : 0;
@@ -83,7 +94,7 @@ async function suite(label, store, dataDir) {
   r = await admin('POST', '/api/scan', { code: JSON.stringify({ code: passCodes[1], sig: 'x' }), gate: 'A' });
   ok(r.json.result.outcome === 'not_found', `[${label}] billet d'un événement archivé : inconnu au portique`);
   for (const [m, u, b] of [['POST', '/api/passes/sell', { eventId: old.id, tierName: 'Standard', holderName: 'X' }], ['PATCH', `/api/events/${old.id}`, { status: 'upcoming' }], ['POST', '/api/payouts', { eventId: old.id, amountUSD: 1, destinationAccount: 'x' }]]) {
-    r = await admin(m, u, b);
+    r = await (u === '/api/payouts' ? team.finance : admin)(m, u, b);
     ok(r.status === 409 && /archivé/.test(r.json.error), `[${label}] ${m} ${u.split('/').slice(0, 3).join('/')} refusé : événement archivé`);
   }
 
@@ -108,7 +119,7 @@ async function suite(label, store, dataDir) {
   const back = st2.passes.filter(p => p.eventId === old.id);
   ok(back.length === 3 && back.every(p => p.holderName === 'Anonyme') && back.filter(p => p.status === 'used').length === 1 && st2.payouts.some(p => p.id === pay.id), `[${label}] billets, entrée et reversement revenus (noms anonymisés)`);
   r = await admin('POST', '/api/scan', { code: JSON.stringify({ code: p0.passCode, sig: p0.qrSignature.replace('HMAC-SHA256:', '') }), gate: 'A' });
-  ok(r.json.result.outcome === 'fraud_duplicate', `[${label}] billet déjà entré : toujours refusé après restauration`);
+  ok(['fraud_duplicate', 'not_found'].includes(r.json.result.outcome), `[${label}] billet déjà entré (événement clos) : toujours refusé après restauration`);
   srv.close();
 }
 

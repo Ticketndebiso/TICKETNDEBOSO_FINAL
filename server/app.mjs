@@ -14,7 +14,7 @@ import {
   scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
   setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
-  TEAM_ROLES, TEAM_LABEL, amendPayout, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
+  TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
 } from './kolapass.mjs';
 import { PaymentError, createPaymentProvider, normalizePhone } from './payments.mjs';
 import { BackupError, validBackupData } from './backups.mjs';
@@ -274,10 +274,11 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (!p || !['completed', 'rejected', 'pending'].includes(p.status)) return;
     if (p.status === 'pending' && !p.amendments?.length) return;
     const db = store.read();
-    const u = db.users.find(x => x.id === p.requestedById);
+    // Le bénéficiaire (organisateur, partenaire) est toujours prévenu, même quand l'Admin financier a lancé la demande.
+    const u = db.users.find(x => x.id === (p.beneficiaryId || p.requestedById));
     if (!u?.email) return;
     const brand = brandOf(db.settings).brandName;
-    const what = p.status === 'completed' ? `payée (référence du transfert : ${p.transferReference})` : p.status === 'rejected' ? `refusée — motif : ${p.rejectReason}` : `modifiée par le service financier (${p.amendments.at(-1).before.amountUSD} $ → ${p.amountUSD} $ ; motif : ${p.amendments.at(-1).reason}) et soumise de nouveau aux trois validations`;
+    const what = p.status === 'completed' ? `payée (référence du transfert : ${p.transferReference})` : p.status === 'rejected' ? `refusée — motif : ${p.rejectReason}` : `modifiée par le service financier (${p.amendments.at(-1).before.amountUSD} $ → ${p.amountUSD} $ ; motif : ${p.amendments.at(-1).reason}) et soumise de nouveau au circuit de validation`;
     await mailTo(u.email, `[${brand}] Votre demande de reversement ${p.reference} : ${p.status === 'completed' ? 'payée' : p.status === 'rejected' ? 'refusée' : 'modifiée'}`,
       `Bonjour ${u.name},\n\nVotre demande ${p.reference} (${p.amountUSD} $, ${p.eventTitle}) a été ${what}.\nCompte de destination : ${maskAccount(p.destinationAccount)}.\n\nSi quelque chose vous semble anormal, écrivez au service financier : ${db.settings.financeEmail || ''}.`);
   }
@@ -298,7 +299,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         `Montant : ${p.amountUSD} $ — canal : ${p.paymentRail}`,
         `Compte de destination : ${maskAccount(p.destinationAccount)}`,
         '',
-        'Circuit : 1. Chef d\'entreprise  2. Responsable commercial  3. Admin financier (transfert).',
+        ...(p.initiatedBy === 'finance' ? [`Demande lancée par l'Admin financier ${p.requestedBy} pour le compte de ${p.organizerName || 'l\'organisateur'} : un autre Admin financier effectuera le transfert.`] : []),
+        'Circuit : 1. Chef d\'entreprise  2. Responsable commercial  3. Administrateur (validation finale)  4. Admin financier (transfert).',
         'La demande n\'est pas modifiable par le demandeur : toute modification demandée par écrit est faite par l\'Admin financier.',
       ].join('\n');
       try {
@@ -308,6 +310,38 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     }
     await store.quiet(d => { const x = d.payouts.find(y => y.id === p.id); if (x) { x.financeNotified = { at: new Date().toISOString(), status }; } });
     p.financeNotified = { status };
+    // Demande lancée par l'Admin financier : l'organisateur / le partenaire en est informé aussitôt.
+    if (p.initiatedBy === 'finance' && p.beneficiaryId) {
+      const b = db.users.find(x => x.id === p.beneficiaryId);
+      if (b?.email) await mailTo(b.email, `[${brandOf(db.settings).brandName}] Demande de reversement ${p.reference} lancée pour vous`,
+        `Bonjour ${b.name},\n\nLe service financier (${p.requestedBy}) a lancé pour vous la demande de reversement ${p.reference} : ${p.amountUSD} $, ${p.eventTitle}.\nCompte de destination : ${maskAccount(p.destinationAccount)} (vos coordonnées vérifiées).\n\nElle sera payée après validation par le Chef d'entreprise, le Responsable commercial et l'administrateur. Si vous n'êtes pas au courant, écrivez au service financier : ${db.settings.financeEmail || ''}.`);
+    }
+  }
+
+  /** Clôture : fin signalée → e-mail aux administrateurs ; événement clos → e-mail à l'auteur (reversement possible). */
+  async function notifyClosure(ev, what) {
+    const db = store.read();
+    const brand = brandOf(db.settings).brandName;
+    if (what === 'end') {
+      for (const a of db.users.filter(u => u.role === 'admin' && u.active !== false && u.email)) await mailTo(a.email, `[${brand}] Fin signalée : ${ev.code} ${ev.title}`,
+        `${ev.endSignaled?.by} a signalé la fin de l'événement ${ev.code} ${ev.title}.\nVérifiez puis déclarez-le clos (Administration ou onglet financier) : les reversements deviendront possibles.`);
+    } else {
+      const author = db.users.find(u => u.id === ev.ownerId && u.role === 'organizer');
+      if (author?.email) await mailTo(author.email, `[${brand}] Événement clos : ${ev.code} ${ev.title}`,
+        `Bonjour ${author.name},\n\nL'événement ${ev.code} ${ev.title} est déclaré clos. Vous pouvez demander le reversement de ce que ${brand} vous doit depuis votre tableau de bord.`);
+    }
+  }
+
+  /** Étape suivante du circuit : e-mail à l'administrateur (validation finale) puis aux Admins financiers (transfert). */
+  async function notifyNextStep(p) {
+    if (!p || !['commercial_approved', 'admin_approved'].includes(p.status)) return;
+    const db = store.read();
+    const role = p.status === 'commercial_approved' ? 'admin' : 'finance';
+    const to = [...new Set(db.users.filter(u => u.role === role && u.active !== false && u.id !== p.requestedById && u.email).map(u => u.email.toLowerCase()))];
+    const brand = brandOf(db.settings).brandName;
+    const what = role === 'admin' ? 'attend votre validation finale (étape 3/4)' : 'est validée par l\'administrateur : transfert à effectuer (étape 4/4)';
+    for (const t of to) await mailTo(t, `[${brand}] Reversement ${p.reference} — ${p.amountUSD} $ : ${role === 'admin' ? 'validation finale' : 'à payer'}`,
+      `La demande ${p.reference} (${p.amountUSD} $, ${p.eventTitle}, ${p.organizerName || ''}) ${what}.\nCompte de destination : ${maskAccount(p.destinationAccount)}.\n\nConnectez-vous à l'onglet financier pour la traiter.`);
   }
 
   function requireConfirmed(s) {
@@ -1135,6 +1169,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     // Opérations métier
     const routes = [
       ['POST', /^\/api\/events\/([\w-]+)\/approval$/, (d, u, b, id) => decideEvent(d, u, id, b)],
+      ['POST', /^\/api\/events\/([\w-]+)\/end$/, (d, u, b, id) => signalEventEnd(d, u, id), ev => notifyClosure(ev, 'end')],
+      ['POST', /^\/api\/events\/([\w-]+)\/close$/, (d, u, b, id) => closeEvent(d, u, id), ev => notifyClosure(ev, 'closed')],
       ['PATCH', /^\/api\/messages\/([\w-]+)$/, (d, u, b, id) => setMessageHandled(d, u, id, b.handled)],
       ['POST', /^\/api\/events$/, (d, u, b) => createEvent(d, u, b)],
       ['PATCH', /^\/api\/events\/([\w-]+)$/, (d, u, b, id) => updateEvent(d, u, id, b)],
@@ -1147,7 +1183,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       ['POST', /^\/api\/passes\/([\w-]+)\/reactivate$/, (d, u, b, id) => setPassBlacklist(d, u, id, false)],
       ['POST', /^\/api\/payouts$/, (d, u, b) => requestPayout(d, u, b), r => notifyFinance(r)],
       // Circuit de validation : Chef d'entreprise → Responsable commercial → Admin financier.
-      ['PATCH', /^\/api\/payouts\/([\w-]+)$/, (d, u, b, id) => decidePayout(d, u, id, b), r => notifyRequester(r)],
+      ['PATCH', /^\/api\/payouts\/([\w-]+)$/, (d, u, b, id) => decidePayout(d, u, id, b), async r => { await notifyRequester(r); await notifyNextStep(r); }],
       // Modification d'une demande : Admin financier seulement (sur demande écrite de l'organisateur).
       ['POST', /^\/api\/payouts\/([\w-]+)\/amend$/, (d, u, b, id) => amendPayout(d, u, id, b), r => notifyRequester(r)],
       ['POST', /^\/api\/transfers$/, (d, u, b) => recordCommissionTransfer(d, u, b)],
