@@ -31,6 +31,26 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.7.0 — sommes dues par événement, anti-fraude renforcé, logos depuis l'administration
+
+- **Sommes dues** : chaque tableau de bord (Chef d'entreprise, Admin financier, Responsable commercial,
+  organisateur, partenaire) affiche, **événement par événement**, ce que Ticket Nde Biso doit : billets vendus en
+  ligne et au guichet de l'administration, commission, part nette, billets **validés au portique**, déjà reversé,
+  en cours de validation, reste à reverser, et espèces pas encore déposées en banque.
+- **Demande de reversement depuis la section « Sommes dues »**, limitée au reste disponible ; 10 demandes au
+  plus par 24 h ; e-mail à l'organisateur quand sa demande est payée, refusée ou modifiée ; e-mail quand ses
+  coordonnées de transfert changent ou que son mot de passe est réinitialisé.
+- **Anti-fraude** : chaque validation est signée et chaînée (une validation insérée dans la base est détectée) ;
+  un compte d'équipe créé par l'administrateur doit être **confirmé par un autre membre de l'équipe** ;
+  l'administrateur ne peut plus réinitialiser le mot de passe, la double authentification ni changer le rôle
+  d'un membre de l'équipe ; les coordonnées de transfert sont vérifiées par l'**Admin financier** seulement.
+- **Dépôts des espèces** du guichet enregistrés par l'Admin financier (référence de bordereau, scellés).
+- **Page d'accueil** : section « Ils nous font confiance » toujours visible ; logos ajoutés ou retirés depuis
+  **Administration › Personnalisation** (plus besoin de toucher au serveur).
+- **Interface** : fonds retravaillés, graphiques avec moyenne et détail au toucher, meilleur affichage mobile.
+- Guides mis à jour : [docs/VALIDATION-REVERSEMENTS.md](docs/VALIDATION-REVERSEMENTS.md),
+  [docs/PARTENAIRES-LOGOS.md](docs/PARTENAIRES-LOGOS.md), [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
+
 ## Nouveautés 2.6.0 — reversements validés en trois étapes, deux comptes bancaires
 
 - **Équipe de validation créée à l'installation** : Chef d'entreprise, Responsable commercial (région), Admin

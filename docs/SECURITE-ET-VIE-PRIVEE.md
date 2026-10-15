@@ -225,6 +225,30 @@ Compteur de visiteurs (2.4.2) relu : corps limité à 1 Ko, valeurs tronquées, 
 
 Risque résiduel : XAMPP n'est pas un serveur durci pour Internet. Il convient au test et à un pilote ; pour un public large, préférez le NAS Synology ou un VPS (guides fournis).
 
+### Version 2.7.0 (15 octobre 2026) : analyse des fraudes possibles et corrections
+
+Failles à haute priorité relevées en relisant le circuit de l'argent, et ce qui a été corrigé :
+
+| Scénario de fraude | Avant | Correction 2.7.0 |
+|---|---|---|
+| Un administrateur piraté crée trois faux membres d'équipe et valide seul un reversement | possible | tout compte d'équipe créé ou changé de rôle par l'administrateur reste **« à confirmer »** tant qu'un **autre** membre de l'équipe ne l'a pas confirmé ; un compte à confirmer ne valide rien |
+| L'administrateur réinitialise le mot de passe ou la double authentification d'un membre de l'équipe pour prendre sa place | possible | interdit ; seul un autre membre de l'équipe peut le faire, avec session confirmée |
+| L'administrateur change les coordonnées de transfert d'un organisateur puis les « vérifie » | possible | la vérification des coordonnées est réservée à l'**Admin financier** ; l'organisateur reçoit un e-mail à chaque changement |
+| Une validation est ajoutée directement dans la base pour sauter une étape | détectée par le sceau de la demande seulement | chaque validation porte une **signature chaînée** (personne, rôle, étape, montant, compte) ; une chaîne cassée bloque la demande |
+| L'organisateur inonde le service financier de demandes | possible | 10 demandes au plus par 24 h et par compte |
+| Les espèces du guichet ne sont jamais déposées en banque | invisible | « espèces non déposées » par événement ; dépôts enregistrés et scellés par l'Admin financier |
+| Un organisateur ne sait pas qu'une demande a été modifiée ou payée | possible | e-mail à chaque décision (payée, refusée, modifiée) |
+
+Autres durcissements : en-têtes `Permissions-Policy`, `X-Permitted-Cross-Domain-Policies`,
+`Origin-Agent-Cluster` ; changement de mot de passe autorisé pendant la vérification de l'e-mail ; logos des
+partenaires ajoutés par l'administrateur avec contrôle du contenu de l'image. Vérifié par
+`server/tests/finalisation.test.mjs` et `server/tests/validation-reversements.test.mjs`.
+
+**Risques qui restent hors du logiciel** (à traiter avant l'ouverture au grand public) : cadre légal pour
+l'encaissement de fonds de tiers (BCC, contrat FlexPay), audit indépendant, discipline de l'équipe (ne jamais
+partager un compte, double authentification activée), SMTP configuré pour que les e-mails partent vraiment,
+copie de `TNB_DATA_KEY` hors du serveur.
+
 ### Version 2.6.0 (14 octobre 2026) : séparation des tâches sur l'argent qui sort
 
 - **Quatre personnes** dès l'installation : l'administrateur de la plateforme (technique) et l'équipe de

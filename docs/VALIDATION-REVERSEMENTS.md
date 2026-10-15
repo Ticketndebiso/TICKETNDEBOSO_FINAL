@@ -1,4 +1,4 @@
-# Reversements validés en trois étapes et comptes de l'entreprise (version 2.6.0)
+# Reversements validés en trois étapes et comptes de l'entreprise (versions 2.6.0 et 2.7.0)
 
 Depuis la version 2.6.0, l'argent qui sort de Ticket Nde Biso vers un organisateur ou un partenaire n'est payé
 qu'après **trois validations, par trois personnes distinctes, dans cet ordre** :
@@ -90,4 +90,42 @@ Captures réelles de la version 2.6.0 publiée, avec des données d'essai (noms 
 - Montant ou compte de destination modifié directement dans la base : le sceau d'intégrité ne correspond plus, le
   circuit est bloqué dès l'étape 1 (seul le refus reste possible).
 - Toutes les règles ci-dessus sont vérifiées à chaque version par `server/tests/validation-reversements.test.mjs`
-  (63 vérifications).
+  (75 vérifications) et `server/tests/finalisation.test.mjs` (36 vérifications).
+
+## 6. Nouveautés 2.7.0
+
+### Sommes dues, événement par événement
+
+Le tableau de bord de chaque organisateur et partenaire, et l'onglet **Finance** de l'équipe, affichent la section
+**« Sommes dues par Ticket Nde Biso »**. Pour chaque événement :
+
+- billets vendus **en ligne** et **au guichet de l'administration** (montant brut, commission, part nette) ;
+- billets **validés au portique** (preuve que l'événement a eu lieu) ;
+- **déjà reversé**, **en cours de validation**, **reste à reverser** ;
+- espèces du guichet **pas encore déposées** en banque.
+
+Les ventes faites par l'organisateur lui-même (guichet, plages) sont affichées à part : l'argent est déjà chez lui.
+L'organisateur demande un reversement directement depuis la carte de l'événement, dans la limite du reste.
+
+### Confirmation des membres de l'équipe
+
+Un compte d'équipe créé (ou passé à un rôle d'équipe) par l'administrateur est **« à confirmer »** : il ne peut
+rien valider tant qu'un **autre membre de l'équipe** ne l'a pas confirmé dans **Finance › Équipe**. Seul un membre
+de l'équipe peut réinitialiser le mot de passe ou la double authentification d'un autre membre ; l'administrateur
+ne le peut plus.
+
+### Coordonnées de transfert et e-mails
+
+Les coordonnées de transfert des organisateurs sont vérifiées par l'**Admin financier** (Finance › Coordonnées à
+vérifier). L'organisateur reçoit un e-mail quand elles changent, quand son mot de passe est réinitialisé, et quand
+sa demande est payée, refusée ou modifiée. Au plus 10 demandes par 24 h.
+
+### Dépôt des espèces
+
+L'Admin financier enregistre chaque dépôt en banque des espèces encaissées au guichet (événement, montant,
+référence du bordereau). Le montant ne peut pas dépasser les espèces non déposées.
+
+### Validations signées
+
+Chaque validation est signée et liée à la précédente. Une validation ajoutée ou modifiée directement dans la base
+casse la chaîne : la demande est bloquée et un avertissement s'affiche sur la carte.
