@@ -24,6 +24,14 @@
 > Ces règles sont vérifiées à chaque version par `server/tests/validation-reversements.test.mjs`,
 > `finalisation.test.mjs`, `audit-final.test.mjs` et `attaques.test.mjs`.
 
+![Organisateur : un événement à venir (reversement après clôture) et un événement clos (bouton « Demander un reversement »)](images/v280/organisateur-cloture-sommes-dues.png)
+
+![Administrateur, onglet Finance : « Déclarer l'événement clos » après la fin signalée, et « Validation finale » à l'étape 3](images/v280/admin-validation-finale-cloture.png)
+
+![Admin financier : demande lancée par lui pour l'organisateur, payée par un autre Admin financier](images/v280/admin-financier-demande-lancee.png)
+
+Captures réelles de la version 2.8.0 publiée, avec des données d'essai (noms, comptes et montants fictifs).
+
 
 Depuis la version 2.6.0, l'argent qui sort de Ticket Nde Biso vers un organisateur ou un partenaire n'est payé
 qu'après **trois validations, par trois personnes distinctes, dans cet ordre** :
