@@ -268,7 +268,7 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
       </div>
 
       {/* Tendances */}
-      <div className="grid gap-3 lg:grid-cols-[1.6fr_1fr]">
+      <div className="grid gap-3 [&>*]:min-w-0 lg:grid-cols-[1.6fr_1fr]">
         <section className={card} aria-label="Recettes par jour">
           <ChartHeader title="Recettes par jour" sub={`${periodLabel} · survolez une colonne pour le détail`} right={<span className="text-sm font-black tabular-nums text-slate-950">{money(d.revenue)}</span>} />
           <ColumnChart
@@ -311,7 +311,7 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
         </div>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-3 [&>*]:min-w-0 lg:grid-cols-2">
         <section className={card} aria-label="Entrées par heure">
           <ChartHeader title="Entrées par heure" sub={d.lastScan ? `24 h jusqu'au dernier scan (${new Date(d.lastScan).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })})` : 'Aucune entrée enregistrée pour le moment'} />
           <ColumnChart data={d.hours.map(h => ({ label: h.label, value: h.n, detail: `${h.n} entrée(s) entre ${h.label} et ${String((new Date(h.t).getHours() + 1) % 24).padStart(2, '0')} h` }))} format={v => compact(v)} />
@@ -349,7 +349,7 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
       </section>
 
       {/* Activité récente */}
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-3 [&>*]:min-w-0 lg:grid-cols-2">
         <section className={card} aria-label="Derniers scans">
           <ChartHeader title="Derniers passages au portique" right={<button type="button" onClick={() => onOpen('logs')} className="text-xs font-bold text-sky-800 underline">Journal</button>} />
           {d.recentLogs.length ? (
@@ -357,7 +357,7 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
               {d.recentLogs.map(l => (
                 <li key={l.id} className="flex items-center gap-2.5 py-2">
                   <StatusIcon level={l.result === 'granted' ? 'good' : l.result === 'duplicate_denied' ? 'serious' : 'critical'} />
-                  <span className="flex-1 truncate"><span className="font-semibold text-slate-900">{l.holderName}</span> <span className="text-slate-500">· {l.gate} · {l.result === 'granted' ? 'entrée' : l.result === 'duplicate_denied' ? 'déjà entré' : 'refusé'}</span></span>
+                  <span className="min-w-0 flex-1 truncate"><span className="font-semibold text-slate-900">{l.holderName}</span> <span className="text-slate-500">· {l.gate} · {l.result === 'granted' ? 'entrée' : l.result === 'duplicate_denied' ? 'déjà entré' : 'refusé'}</span></span>
                   <span className="rounded-md bg-slate-100 px-1.5 py-0.5 tabular-nums text-slate-600">{new Date(l.timestamp).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
                 </li>
               ))}
@@ -371,7 +371,7 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
               {d.recentOrders.map(o => (
                 <li key={o.id} className="flex items-center gap-2.5 py-2">
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-50 text-[10px] font-black text-sky-800">{initials(o.userName)}</span>
-                  <span className="flex-1 truncate"><span className="font-semibold text-slate-900">{o.userName}</span> <span className="text-slate-500">· {o.quantity} × {o.tierName} · {o.eventTitle}</span></span>
+                  <span className="min-w-0 flex-1 truncate"><span className="font-semibold text-slate-900">{o.userName}</span> <span className="text-slate-500">· {o.quantity} × {o.tierName} · {o.eventTitle}</span></span>
                   <OrderPill status={o.status} />
                   <span className="w-20 text-right font-bold tabular-nums text-slate-900">{money(o.totalUSD)}</span>
                 </li>

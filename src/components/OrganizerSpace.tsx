@@ -57,7 +57,7 @@ export const PayoutForm: React.FC<{ current?: PayoutInfo; onSaved: (u: ServerUse
       <label className="block text-xs font-bold text-slate-700">Nom du titulaire du compte
         <input required value={f.accountName} onChange={set('accountName')} className={input} placeholder="Exactement comme chez l'opérateur ou la banque" />
       </label>
-      <p className="text-[11px] text-slate-500">Vos reversements partent uniquement vers ces coordonnées. Toute modification est revérifiée par l'administrateur avant le prochain reversement{current ? ' et vous demande de confirmer votre identité' : ''}.</p>
+      <p className="text-[11px] text-slate-500">Vos reversements partent uniquement vers ces coordonnées. Toute modification est revérifiée par l'Admin financier avant le prochain reversement{current ? ' et vous demande de confirmer votre identité' : ''}.</p>
       {error && <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{error}</p>}
       <div className="flex gap-2">
         {onCancel && <button type="button" onClick={onCancel} className="flex-1 rounded-xl border-2 border-slate-300 py-2 text-sm font-bold text-slate-700">Annuler</button>}
@@ -243,8 +243,8 @@ export const OrganizerAccountPanel: React.FC<{ user: ServerUser; onUserChange: (
         ) : (
           <>
             <p className="font-mono text-sm text-slate-800">{payoutLabel(user.payoutInfo) || 'Pas encore renseignées.'}</p>
-            {!user.payoutInfo ? <p className="text-xs text-slate-500">Une fois renseignées et vérifiées par l'administrateur, vos reversements partiront uniquement vers ces coordonnées.</p> : user.payoutInfo.verifiedAt
-              ? <p className="flex items-center gap-1 text-xs font-bold text-emerald-700"><BadgeCheck className="h-4 w-4" /> Vérifiées par l'administrateur le {fmt(user.payoutInfo.verifiedAt)}</p>
+            {!user.payoutInfo ? <p className="text-xs text-slate-500">Une fois renseignées et vérifiées par l'Admin financier, vos reversements partiront uniquement vers ces coordonnées.</p> : user.payoutInfo.verifiedAt
+              ? <p className="flex items-center gap-1 text-xs font-bold text-emerald-700"><BadgeCheck className="h-4 w-4" /> Vérifiées par l'Admin financier le {fmt(user.payoutInfo.verifiedAt)}</p>
               : <p className="flex items-center gap-1 text-xs font-bold text-amber-800"><Clock className="h-4 w-4" /> En attente de vérification : reversements possibles après vérification.</p>}
             <button type="button" onClick={() => setEditing(true)} className="rounded-xl border-2 border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-800 hover:border-slate-800">{user.payoutInfo ? 'Modifier' : 'Renseigner'}</button>
           </>

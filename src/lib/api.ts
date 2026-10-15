@@ -36,7 +36,7 @@ export interface ServerUser {
   /** Contrat de billetterie et accord de partenariat acceptés (version, date). */
   contractVersion?: string;
   contractAcceptedAt?: string;
-  /** Coordonnées de transfert des reversements (vérifiées par l'administrateur). */
+  /** Coordonnées de transfert des reversements (vérifiées par l'Admin financier). */
   payoutInfo?: PayoutInfo;
   /** Écran d'accueil obligatoire de l'organisateur. */
   onboarding?: { documentsAccepted: boolean; payoutInfo: boolean; done: boolean; version: string } | null;
