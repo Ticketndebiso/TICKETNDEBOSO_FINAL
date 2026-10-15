@@ -153,7 +153,7 @@ export const CeoAnalyticsView: React.FC<Props> = ({ analytics: a, money, canEdit
                 <dl className="space-y-0.5 text-[11px]">
                   <div className="flex justify-between gap-2"><dt className="text-slate-500">Prévu en fin de période</dt><dd className="font-mono font-bold text-sky-800">{fmt(m.k, proj)}</dd></div>
                   <div className="flex justify-between gap-2"><dt className="text-slate-500">Objectif</dt><dd className="font-mono font-bold text-slate-900">{tgt ? fmt(m.k, tgt) : 'à définir'}</dd></div>
-                  {need > 0 && m.k !== 'organizers' && <div className="flex justify-between gap-2"><dt className="text-slate-500">Rythme nécessaire</dt><dd className="font-mono font-semibold text-slate-700">{fmt(m.k, need)} / jour</dd></div>}
+                  {need > 0 && m.k !== 'organizers' && <div className="flex justify-between gap-2"><dt className="text-slate-500">Rythme nécessaire</dt><dd className="font-mono font-semibold text-slate-700">{m.money ? `${fmt(m.k, need)} / jour` : need >= 1 ? `${need.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} / jour` : `1 tous les ${Math.max(1, Math.round(1 / need))} j`}</dd></div>}
                 </dl>
                 {st ? <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${st.cls}`}>{st.icon} {st.label}</span> : <span className="text-[10px] text-slate-500">{m.hint}</span>}
               </article>

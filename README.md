@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.9.1
+
+- Analyse et objectifs : rythme nécessaire lisible pour les petits nombres (« 1 tous les 3 j » au lieu de « 0 / jour »).
+
 ## Nouveautés 2.9.0 — événements de l'équipe, analyse prédictive et objectifs, devises CDF et $
 
 - **Événements en cours et passés** pour le Chef d'entreprise, le Responsable commercial et l'Admin financier :
