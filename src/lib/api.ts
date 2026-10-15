@@ -56,6 +56,8 @@ export interface ServerUser {
   /** Pièces vérifiées par l'administrateur avant l'ouverture du compte. */
   documentsVerified?: { list: string[]; at: string; by: string; note?: string };
   controlled?: boolean;
+  /** Membre de l'équipe ajouté après l'installation, en attente de confirmation par un autre membre. */
+  teamPending?: { by: string; at: string };
 }
 
 export const TEAM_ROLES = ['ceo', 'commercial', 'finance'] as const;
@@ -66,10 +68,19 @@ export interface Treasury {
   online: TreasuryPart; cash: TreasuryPart; test: TreasuryPart;
   collectedUSD: number; commissionUSD: number; organizersShareUSD: number; paidOutUSD: number; inProgressUSD: number; inProgress: number;
   commissionTransferredUSD: number; commissionToTransferUSD: number; expectedCollectionBalanceUSD: number; owedToOrganizersUSD: number;
+  cashDepositedUSD?: number; cashNotDepositedUSD?: number;
   accounts: { collection: string; commission: string };
 }
-export interface Transfer { id: string; kind: 'commission'; amountUSD: number; reference: string; fromAccount: string; toAccount: string; at: string; by: string; note?: string }
-export type TeamStatus = Record<'ceo' | 'commercial' | 'finance', Array<{ id: string; name: string; login: string; region?: string }>>;
+export interface Transfer { id: string; kind: 'commission' | 'deposit'; eventId?: string; amountUSD: number; reference: string; fromAccount: string; toAccount: string; at: string; by: string; note?: string }
+/** Sommes dues par événement (2.7.0). */
+export interface DuesPart { tickets: number; grossUSD: number; commissionUSD: number; netUSD: number }
+export interface DuesRow {
+  eventId: string; code: string; title: string; eventDate: string; organizerName: string; ownerId: string; status: string; commissionRatePercent: number;
+  online: DuesPart; adminCash: DuesPart; organizerSales: { tickets: number; grossUSD: number }; validated: { tickets: number; netUSD: number };
+  paidOutUSD: number; inProgressUSD: number; inProgress: number; cashDepositedUSD: number; netUSD: number; remainingUSD: number; cashNotDepositedUSD: number;
+}
+export interface Dues { events: DuesRow[]; totals: { netUSD: number; validatedNetUSD: number; paidOutUSD: number; inProgressUSD: number; remainingUSD: number; cashNotDepositedUSD: number } }
+export type TeamStatus = Record<'ceo' | 'commercial' | 'finance', Array<{ id: string; name: string; login: string; region?: string; pending?: boolean; createdBy?: string }>>;
 /** Étapes du circuit de validation d'un reversement. */
 export const PAYOUT_STEPS = [
   { status: 'pending', role: 'ceo', label: 'Chef d\'entreprise' },
@@ -189,6 +200,8 @@ export interface ServerState {
   treasury?: Treasury;
   transfers?: Transfer[];
   team?: TeamStatus;
+  /** Sommes dues par événement (organisateur : les siennes ; équipe et administrateur : toutes). */
+  dues?: Dues;
 }
 
 /**

@@ -14,7 +14,7 @@ import { createPaymentProvider } from '../payments.mjs';
 import { setDataKey } from '../auth.mjs';
 import { DEFAULT_DOCUMENTS_VERSION, decidePayout, issueOrder } from '../kolapass.mjs';
 import { checkSeal, decodeRecord, encodeRecord, sealMissing } from '../fieldcrypto.mjs';
-import { TEAM, createOrganizer } from './equipe.mjs';
+import { TEAM, createOrganizer, teamClients } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -50,14 +50,15 @@ let store = createFileStore(dir, { verify: true });
 let srv = await new Promise(r => { const s = http.createServer(createApp({ store, setupCode: 'code', trustProxy: true, payment: createPaymentProvider({}) })); s.listen(0, '127.0.0.1', () => r(s)); });
 const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B);
-await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
+const setupR = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
+const team = await teamClients(() => client(B), setupR.json);
 // Organisateur ouvert par l'administrateur (2.6.0 : plus d'inscription en ligne des organisateurs).
 const { c: orga, id: orgaId } = await createOrganizer(admin, () => client(B), { name: 'Orga Secret', organizationName: 'Secret SARL', phone: '0815550101', email: 'secret@ex.cd' });
 let r;
 await orga('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: true });
 await orga('PUT', '/api/organizer/payout', { method: 'mobile', operator: 'M-Pesa', accountNumber: '0815550199', accountName: 'Titulaire Confidentiel' });
 await admin('PATCH', `/api/organizers/${orgaId}`, { status: 'approved', plan: 'online' });
-await admin('POST', `/api/organizers/${orgaId}/verify-payout`, {});
+await team.finance('POST', `/api/organizers/${orgaId}/verify-payout`, {});
 r = await orga('POST', '/api/events', { title: 'Concert Chiffré', venue: 'Stade', eventDate: new Date(Date.now() + 30 * 86400_000).toISOString(), standardPriceUSD: 20, standardCap: 100 });
 const ev = r.json.result;
 await admin('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Acheteur Discret', holderPhone: '0817770777', quantity: 2 });

@@ -107,14 +107,29 @@ export const VisitorCounter: React.FC = () => {
 // voir docs/PARTENAIRES-LOGOS.md). Section masquée tant qu'aucun logo n'est publié.
 // ---------------------------------------------------------------------------
 type Partner = { name: string; url?: string; logo: string };
-export const PartnersStrip: React.FC = () => {
+export const PartnersStrip: React.FC<{ onBecomePartner?: () => void }> = ({ onBecomePartner }) => {
   const [data, setData] = useState<{ title: string; partners: Partner[] } | null>(null);
   useEffect(() => {
     let on = true;
     api<{ title: string; partners: Partner[] }>('GET', '/api/public/partners').then(r => { if (on) setData(r); }).catch(() => {});
     return () => { on = false; };
   }, []);
-  if (!data?.partners.length) return null;
+  if (!data) return null;
+  // Aucun logo publié : la section reste visible et invite à devenir partenaire.
+  if (!data.partners.length) {
+    return (
+      <section aria-labelledby="partenaires" className={`${card} flex flex-col items-start gap-3 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6`}>
+        <div className="flex items-center gap-3">
+          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700"><Handshake className="h-6 w-6" /></span>
+          <div>
+            <h2 id="partenaires" className="text-xl font-black text-slate-950">Ils nous font confiance</h2>
+            <p className="text-sm text-slate-600">Salles, médias, sponsors, revendeurs : rejoignez les premiers partenaires de la billetterie et affichez votre logo ici.</p>
+          </div>
+        </div>
+        {onBecomePartner && <button type="button" onClick={onBecomePartner} className={btnPrimary}>Devenir partenaire</button>}
+      </section>
+    );
+  }
   return (
     <section aria-labelledby="partenaires" className={`${card} space-y-4 p-5 sm:p-6`}>
       <div className="flex flex-wrap items-end justify-between gap-2">
@@ -239,7 +254,7 @@ export const HomeSection: React.FC<{
         </div>
       </section>
 
-      <PartnersStrip />
+      <PartnersStrip onBecomePartner={onRegisterOrganizer} />
     </div>
   );
 };

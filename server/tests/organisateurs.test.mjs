@@ -6,7 +6,7 @@ import { createApp } from '../app.mjs';
 import { createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
 import { applyRetention, DEFAULT_DOCUMENTS_VERSION } from '../kolapass.mjs';
-import { TEAM, createOrganizer } from './equipe.mjs';
+import { TEAM, createOrganizer, teamClients } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -35,6 +35,7 @@ const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B);
 let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
 ok(r.status === 201, 'administrateur créé');
+const team = await teamClients(() => client(B), r.json);
 const visitor = client(B);
 
 // ----- Tarifs et documents publics -----
@@ -163,7 +164,9 @@ await store.write(d => { d.passes.filter(p => p.eventId === ev.id).forEach(p => 
 r = await orga('POST', '/api/payouts', { eventId: ev.id, amountUSD: 5, destinationAccount: 'COMPTE-PIRATE' });
 ok(r.status === 409 && /vérification/.test(r.json.error), 'reversement refusé tant que les coordonnées ne sont pas vérifiées');
 r = await admin('POST', `/api/organizers/${orgaId}/verify-payout`, {});
-ok(r.status === 200 && r.json.user.payoutInfo.verifiedAt, 'admin : coordonnées de transfert vérifiées');
+ok(r.status === 403, 'administrateur : ne vérifie plus les coordonnées de transfert (Admin financier seulement)');
+r = await team.finance('POST', `/api/organizers/${orgaId}/verify-payout`, {});
+ok(r.status === 200 && r.json.user.payoutInfo.verifiedAt, 'Admin financier : coordonnées de transfert vérifiées');
 r = await orga('POST', '/api/payouts', { eventId: ev.id, amountUSD: 5, destinationAccount: 'COMPTE-PIRATE', paymentRail: 'Wave' });
 ok(r.status === 200 && r.json.result.destinationAccount === 'M-Pesa +243812000001 — Patrick Mbala' && r.json.result.paymentRail === 'M-Pesa', 'reversement envoyé vers les coordonnées vérifiées (destination saisie ignorée)', r.json.result);
 await store.write(d => { for (const s of d.sessions) s.confirmedAt = 0; });

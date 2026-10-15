@@ -11,7 +11,7 @@ import { createFileStore, createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
 import { setDataKey } from '../auth.mjs';
 import { applyRetention, DEFAULT_DOCUMENTS_VERSION, MAX_EVENTS_BEFORE_APPROVAL, stripJpegMetadata } from '../kolapass.mjs';
-import { TEAM, createOrganizer } from './equipe.mjs';
+import { TEAM, createOrganizer, teamClients } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -35,7 +35,8 @@ const store = createMemoryStore();
 const srv = await listen(createApp({ store, setupCode: 'code', secureCookies: true, trustProxy: true, payment: createPaymentProvider({}) }));
 const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B);
-await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
+const setupR = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
+const team = await teamClients(() => client(B), setupR.json);
 
 // Organisateur ouvert par l'administrateur (documents vérifiés), remis « en attente » pour tester les limites
 const { c: orga, id: orgaId } = await createOrganizer(admin, () => client(B), { name: 'Grace Ilunga', organizationName: 'Ndako Prod', phone: '0821000001', email: 'grace@ndako.cd' });
@@ -81,7 +82,7 @@ r = await admin('GET', '/api/state');
 ok(r.json.orders.find(o => o.id === order.id).payPhone === '243899111222', 'administrateur : numéro de paiement visible (rapprochement des paiements)');
 
 // ----- Reversements avant l'événement : plafond du contrat (article 7.3) -----
-await admin('POST', `/api/organizers/${orgaId}/verify-payout`, {});
+await team.finance('POST', `/api/organizers/${orgaId}/verify-payout`, {});
 const balance = (await orga('GET', '/api/state')).json.balances[ids[0]];
 ok(balance === 90, 'solde reversable : 10 billets × 10 $ − 10 % de commission = 90 $', balance);
 r = await orga('POST', '/api/payouts', { eventId: ids[0], amountUSD: 60 });

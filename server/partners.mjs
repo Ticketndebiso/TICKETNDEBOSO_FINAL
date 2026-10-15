@@ -104,7 +104,62 @@ export function createPartners(dir) {
     return cache;
   }
 
+  // ----- Gestion depuis l'administration (2.7.0) : ajout et retrait, sans éditeur de texte -----
+  const jsonPath = () => path.join(root, 'partenaires.json');
+  function readList() {
+    try {
+      const raw = JSON.parse(fs.readFileSync(jsonPath(), 'utf8').replace(/^\uFEFF/, ''));
+      return { titre: raw.titre, partenaires: Array.isArray(raw) ? raw : Array.isArray(raw.partenaires) ? raw.partenaires : [] };
+    } catch {
+      // Pas encore de liste : on part des images déjà présentes (comportement sans partenaires.json).
+      const files = fs.existsSync(root) ? fs.readdirSync(root).filter(f => PARTNER_FILE_RE.test(f)).sort((a, b) => a.localeCompare(b, 'fr')) : [];
+      return { titre: 'Ils nous font confiance', partenaires: files.map(f => ({ nom: nameFromFile(f), logo: f })) };
+    }
+  }
+  function writeList(list) {
+    fs.mkdirSync(root, { recursive: true });
+    const tmp = `${jsonPath()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(list, null, 2));
+    fs.renameSync(tmp, jsonPath());
+  }
+  /** Ajoute un logo (image envoyée en data URL) et sa ligne dans partenaires.json. */
+  function add({ name, url, dataUrl }) {
+    const m = /^data:image\/(png|jpeg|webp|svg\+xml);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+    if (!m) throw Object.assign(new Error('Image attendue : PNG, JPEG, WebP ou SVG.'), { status: 400 });
+    const ext = { png: 'png', jpeg: 'jpg', webp: 'webp', 'svg+xml': 'svg' }[m[1]];
+    const body = Buffer.from(m[2], 'base64');
+    if (!body.length || body.length > MAX_BYTES) throw Object.assign(new Error('Logo trop lourd : 1 Mo au plus.'), { status: 400 });
+    if (!contentMatches(body, ext)) throw Object.assign(new Error(ext === 'svg' ? 'SVG refusé (script ou contenu non conforme).' : 'Ce fichier n\'est pas une vraie image.'), { status: 400 });
+    const nom = clean(name, 60);
+    if (nom.length < 2) throw Object.assign(new Error('Nom du partenaire obligatoire.'), { status: 400 });
+    let lien = clean(url, 300);
+    if (lien && !/^https?:\/\/[^\s"'`]+$/i.test(lien)) throw Object.assign(new Error('Le lien doit commencer par https://'), { status: 400 });
+    const list = readList();
+    if (list.partenaires.length >= MAX_PARTNERS) throw Object.assign(new Error(`${MAX_PARTNERS} partenaires au plus.`), { status: 409 });
+    const slug = nom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'partenaire';
+    const file = `${slug}-${Date.now().toString(36)}.${ext}`;
+    fs.mkdirSync(root, { recursive: true });
+    fs.writeFileSync(path.join(root, file), body);
+    list.partenaires.push({ nom, logo: file, ...(lien ? { lien } : {}) });
+    writeList(list);
+    refresh(true);
+    return file;
+  }
+  /** Retire un partenaire de la liste (et son image, si elle n'est plus utilisée). */
+  function remove(file) {
+    if (!PARTNER_FILE_RE.test(String(file))) throw Object.assign(new Error('Nom de fichier invalide.'), { status: 400 });
+    const list = readList();
+    const before = list.partenaires.length;
+    list.partenaires = list.partenaires.filter(x => x.logo !== file);
+    if (list.partenaires.length === before) throw Object.assign(new Error('Partenaire introuvable.'), { status: 404 });
+    writeList(list);
+    const p = logoPath(file);
+    if (p) fs.unlinkSync(p);
+    refresh(true);
+  }
+
   return {
+    add, remove,
     dir: root,
     /** Liste publique (titre + partenaires). */
     list: () => refresh().data,

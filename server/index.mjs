@@ -38,7 +38,7 @@ import { createFileStore, loadFileDb, DataFileError } from './store.mjs';
 import { createBackupManager } from './backups.mjs';
 import { hasDataKey, hashPassword, openSecret, sealDatabaseSecrets, temporaryPassword } from './auth.mjs';
 import { sealMissing } from './fieldcrypto.mjs';
-import { TEAM_LABEL, TEAM_ROLES, teamComplete } from './kolapass.mjs';
+import { TEAM_LABEL, TEAM_ROLES, isTeamMemberActive, teamComplete } from './kolapass.mjs';
 import { createPartners } from './partners.mjs';
 
 const env = process.env;
@@ -268,7 +268,7 @@ server.listen(PORT, HOST, () => {
   if (notifier.mode === 'off') console.warn('⚠ Vérification des comptes DÉSACTIVÉE (VERIFICATION=off) : numéros et e-mails non vérifiés.');
   for (const pb of notifier.problems) console.warn(`⚠ Vérification des comptes : ${pb}`);
   if (store.read().users.length > 0 && !teamComplete(store.read())) {
-    const missing = TEAM_ROLES.filter(r => !store.read().users.some(u => u.role === r && u.active !== false)).map(r => TEAM_LABEL[r]);
+    const missing = TEAM_ROLES.filter(r => !store.read().users.some(u => u.role === r && isTeamMemberActive(u))).map(r => TEAM_LABEL[r]);
     console.warn(`⚠ Équipe de validation des reversements incomplète (manque : ${missing.join(', ')}) : aucun reversement ni nouvel organisateur possible. Administration → Comptes.`);
   }
   if (store.read().users.length === 0) {

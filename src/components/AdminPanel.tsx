@@ -71,6 +71,24 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
   type PartnersCheck = { dir: string | null; title: string; partners: Array<{ name: string; url?: string; logo: string }>; problems: string[] };
   const [partners, setPartners] = useState<PartnersCheck | null>(null);
   const loadPartners = () => api<PartnersCheck>('GET', '/api/partners/check').then(setPartners).catch(() => setPartners(null));
+  const [newPartner, setNewPartner] = useState<{ name: string; url: string; dataUrl: string; fileName: string }>({ name: '', url: '', dataUrl: '', fileName: '' });
+  const pickLogo = (f?: File | null) => {
+    if (!f) return;
+    if (f.size > 1024 * 1024) { onNotify('error', 'Logo trop lourd : 1 Mo au plus.'); return; }
+    const reader = new FileReader();
+    reader.onload = () => setNewPartner(np => ({ ...np, dataUrl: String(reader.result || ''), fileName: f.name }));
+    reader.readAsDataURL(f);
+  };
+  const addPartner = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPartner.dataUrl) { onNotify('error', 'Choisissez l\'image du logo (PNG, JPEG, WebP ou SVG).'); return; }
+    run(async () => { await api('POST', '/api/partners/logo', { name: newPartner.name, url: newPartner.url || undefined, dataUrl: newPartner.dataUrl }); setNewPartner({ name: '', url: '', dataUrl: '', fileName: '' }); await loadPartners(); }, 'Logo ajouté : visible sur l\'accueil.');
+  };
+  const removePartner = (logo: string, name: string) => {
+    if (!window.confirm(`Retirer le logo de ${name} de l'accueil ?`)) return;
+    const file = decodeURIComponent(logo.split('/').pop()!.split('?')[0]);
+    run(async () => { await api('DELETE', `/api/partners/logo/${encodeURIComponent(file)}`); await loadPartners(); }, 'Logo retiré.');
+  };
   useEffect(() => { loadPartners(); }, []);
   const saveBrand = (e: React.FormEvent) => {
     e.preventDefault();
@@ -344,13 +362,27 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
         {partners && (
           <div className="space-y-2 rounded-xl border-2 border-emerald-100 bg-emerald-50/40 p-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-bold text-slate-800">Logos des partenaires (accueil) : {partners.partners.length ? `${partners.partners.length} affiché(s)` : 'section masquée (aucun logo)'}</p>
+              <p className="font-bold text-slate-800">« Ils nous font confiance » (accueil) : {partners.partners.length ? `${partners.partners.length} logo(s) affiché(s)` : 'aucun logo — l\'accueil invite à devenir partenaire'}</p>
               <button type="button" onClick={loadPartners} className={`${btn} border-slate-300 bg-white text-slate-800`}>Revérifier le dossier</button>
             </div>
-            <p className="text-slate-600">Ajout et retrait à la main, sans redémarrage : dossier <code className="rounded bg-white px-1 font-mono text-[11px]">{partners.dir || 'non configuré'}</code>, fichier <code className="rounded bg-white px-1 font-mono text-[11px]">partenaires.json</code> (guide : docs/PARTENAIRES-LOGOS.md).</p>
+            <form onSubmit={addPartner} className="flex flex-wrap items-end gap-2 rounded-lg border border-emerald-200 bg-white p-2">
+              <input aria-label="Nom du partenaire" required placeholder="Nom du partenaire" value={newPartner.name} onChange={e => setNewPartner({ ...newPartner, name: e.target.value })} className={`${input} w-44`} />
+              <input aria-label="Site du partenaire" placeholder="https://… (facultatif)" value={newPartner.url} onChange={e => setNewPartner({ ...newPartner, url: e.target.value })} className={`${input} w-52`} />
+              <label className={`${btn} cursor-pointer border-slate-300 bg-white text-slate-800`}>
+                {newPartner.fileName ? `Logo : ${newPartner.fileName.slice(0, 24)}` : 'Choisir le logo'}
+                <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" className="sr-only" onChange={e => pickLogo(e.target.files?.[0])} />
+              </label>
+              <button disabled={busy} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}><Plus className="h-3.5 w-3.5" /> Ajouter</button>
+            </form>
+            <p className="text-slate-600">Ou à la main, sans redémarrage : dossier <code className="rounded bg-white px-1 font-mono text-[11px]">{partners.dir || 'non configuré'}</code>, fichier <code className="rounded bg-white px-1 font-mono text-[11px]">partenaires.json</code> (guide : docs/PARTENAIRES-LOGOS.md).</p>
             {partners.partners.length > 0 && (
               <div className="flex flex-wrap gap-2">
-                {partners.partners.map(pt => <img key={pt.logo} src={pt.logo} alt={pt.name} title={pt.name} className="h-10 w-20 rounded-lg border border-slate-200 bg-white object-contain p-1" />)}
+                {partners.partners.map(pt => (
+                  <span key={pt.logo} className="relative inline-flex flex-col items-center gap-0.5">
+                    <img src={pt.logo} alt={pt.name} title={pt.name} className="h-10 w-20 rounded-lg border border-slate-200 bg-white object-contain p-1" />
+                    <button type="button" disabled={busy} onClick={() => removePartner(pt.logo, pt.name)} className="text-[10px] font-bold text-rose-700 underline">Retirer</button>
+                  </span>
+                ))}
               </div>
             )}
             {partners.problems.length > 0 && (

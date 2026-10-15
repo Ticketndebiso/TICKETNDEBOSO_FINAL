@@ -160,10 +160,7 @@ const OrganizersSection: React.FC<SectionProps> = ({ state, busy, run }) => {
                     {u.payoutInfo.verifiedAt
                       ? <p className="flex items-center gap-1 text-emerald-800"><BadgeCheck className="h-3.5 w-3.5" /> Vérifiées le {fmt(u.payoutInfo.verifiedAt)} par {u.payoutInfo.verifiedBy}</p>
                       : (
-                        <div className="mt-1 flex flex-wrap items-center gap-2">
-                          <span className="text-amber-800">À vérifier (saisies le {fmt(u.payoutInfo.updatedAt)}) : appelez le titulaire avant de valider.</span>
-                          <button type="button" disabled={!!busy} onClick={() => run(`${u.id}-pay`, () => api('POST', `/api/organizers/${u.id}/verify-payout`, {}), 'Coordonnées de transfert vérifiées.')} className={`${btn} border-slate-800 bg-slate-800 text-white`}>Marquer comme vérifiées</button>
-                        </div>
+                        <p className="mt-1 text-amber-800">À vérifier par l'<strong>Admin financier</strong> (onglet Finance) — saisies le {fmt(u.payoutInfo.updatedAt)}. Séparation des tâches : celui qui paie vérifie où part l'argent.</p>
                       )}
                   </>
                 ) : <p className="text-amber-800">Pas encore renseignées.</p>}

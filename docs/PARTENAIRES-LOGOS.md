@@ -1,4 +1,4 @@
-# Logos des partenaires de confiance sur la page d'accueil (version 2.5.0)
+# Logos des partenaires de confiance sur la page d'accueil (versions 2.5.0 et 2.7.0)
 
 La page d'accueil peut afficher une section **« Ils nous font confiance »** : les logos de vos partenaires
 (salles, radios, sponsors, opérateurs…), cliquables vers leur site. Vous la gérez **à la main, avec Visual
@@ -6,6 +6,11 @@ Studio Code** (ou tout éditeur de texte) : pas de formulaire, pas de redémarra
 publié, la section n'apparaît pas.
 
 ![Section « Ils nous font confiance » sur la page d'accueil](images/partenaires/accueil-partenaires.png)
+
+> **Depuis la 2.7.0, le plus simple** : **Administration › Personnalisation › Partenaires** → nom, lien
+> `https://` facultatif, image (PNG, JPEG, WebP ou SVG sans script, 1 Mo au plus) → **Ajouter**. Le bouton
+> **Retirer** enlève un logo. La section « Ils nous font confiance » est toujours visible sur la page d'accueil ;
+> sans logo, elle invite les entreprises à devenir partenaires. La méthode par dossier ci-dessous reste valable.
 
 ## 1. Où se trouve le dossier
 

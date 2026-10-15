@@ -2,8 +2,9 @@
 // étapes (Chef d'entreprise → Responsable commercial → Admin financier), trésorerie des deux comptes bancaires,
 // virements des commissions. Visible de l'équipe de validation ; en lecture seule pour l'administrateur.
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Banknote, CheckCircle2, CircleDot, Landmark, Mail, PencilLine, ShieldCheck, Users, Wallet, XCircle } from 'lucide-react';
-import { ApiError, PAYOUT_STATUS_LABEL, PAYOUT_STEPS, TEAM_LABEL, isPayoutOpen, op, type ServerState, type ServerUser, type Treasury } from '../lib/api';
+import { AlertTriangle, ArrowRight, BadgeCheck, Banknote, CheckCircle2, CircleDot, KeyRound, Landmark, Mail, PencilLine, ShieldCheck, UserCheck, Users, Wallet, XCircle } from 'lucide-react';
+import { DuesSection } from './DuesSection';
+import { ApiError, PAYOUT_STATUS_LABEL, PAYOUT_STEPS, TEAM_LABEL, api, isPayoutOpen, op, payoutLabel, type ServerState, type ServerUser, type Treasury } from '../lib/api';
 import type { OrganizerPayout } from '../types';
 
 interface Props {
@@ -20,7 +21,7 @@ const usd = (n: number) => `${(Math.round(n * 100) / 100).toLocaleString('fr-FR'
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 
 /** Les trois étapes d'une demande, avec qui a validé quoi. */
-const Steps: React.FC<{ p: OrganizerPayout }> = ({ p }) => {
+export const Steps: React.FC<{ p: OrganizerPayout }> = ({ p }) => {
   const done = new Map((p.approvals || []).map(a => [a.role, a]));
   const currentIdx = PAYOUT_STEPS.findIndex(s => s.status === p.status);
   return (
@@ -59,6 +60,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify 
   const [amend, setAmend] = useState<{ id: string; amountUSD: string; destinationAccount: string; reason: string } | null>(null);
   const [transfer, setTransfer] = useState({ amountUSD: '', reference: '', note: '' });
   const [filter, setFilter] = useState<'open' | 'all' | 'completed' | 'rejected'>('open');
+  const [teamTemp, setTeamTemp] = useState<{ name: string; password: string } | null>(null);
   const t: Treasury | undefined = state.treasury;
   const role = user.role;
   const isFinance = role === 'finance';
@@ -73,6 +75,10 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify 
 
   const payouts = state.payouts as OrganizerPayout[];
   const mine = useMemo(() => payouts.filter(p => PAYOUT_STEPS.find(s => s.status === p.status)?.role === role), [payouts, role]);
+  const toVerify = (state.users || []).filter(u => u.role === 'organizer' && u.payoutInfo && !u.payoutInfo.verifiedAt);
+  const pendingMembers = state.team ? (['ceo', 'commercial', 'finance'] as const).flatMap(r => state.team![r].filter(m => m.pending).map(m => ({ ...m, role: r }))) : [];
+  const dueOf = (eventId: string) => state.dues?.events.find(r => r.eventId === eventId);
+  const ownerOf = (eventId: string) => (state.users || []).find(u => u.id === state.events.find(e => e.id === eventId)?.ownerId);
   const shown = payouts.filter(p => filter === 'all' || (filter === 'open' ? isPayoutOpen(p.status) : p.status === filter));
   const eventCode = (id: string) => state.events.find(e => e.id === id)?.code || '';
 
@@ -111,6 +117,44 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify 
         )}
       </section>
 
+      {/* Sommes dues par événement */}
+      {state.dues && (
+        <DuesSection dues={state.dues} money={usd} mode={isFinance ? 'finance' : readOnly ? 'admin' : 'team'} busy={busy}
+          onDeposit={isFinance ? (eventId, amountUSD, reference) => run(() => op('POST', '/api/deposits', { eventId, amountUSD, reference }), 'Dépôt des espèces enregistré.') : undefined} />
+      )}
+
+      {/* Admin financier : coordonnées de transfert à vérifier (celui qui paie vérifie où part l'argent) */}
+      {isFinance && toVerify.length > 0 && (
+        <section className={box}>
+          <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><BadgeCheck className="h-4 w-4 text-amber-600" /> Coordonnées de transfert à vérifier ({toVerify.length})</h2>
+          <p className="text-xs text-slate-600">Appelez le titulaire au numéro connu (pas celui du message), comparez avec sa pièce d'identité, puis validez. Sans cette vérification, aucun reversement n'est possible.</p>
+          <ul className="divide-y divide-slate-100 text-xs">
+            {toVerify.map(o => (
+              <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span><strong>{o.name}</strong>{o.organizationName ? ` (${o.organizationName})` : ''} — <span className="font-mono">{payoutLabel(o.payoutInfo)}</span> <span className="text-slate-500">saisies le {when(o.payoutInfo?.updatedAt)}</span></span>
+                <button type="button" disabled={busy} onClick={() => run(() => api('POST', `/api/organizers/${o.id}/verify-payout`, {}), 'Coordonnées vérifiées.')} className={`${btn} border-slate-800 bg-slate-800 text-white`}><BadgeCheck className="h-3.5 w-3.5" /> Vérifiées</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* Équipe : membres à confirmer */}
+      {!readOnly && pendingMembers.length > 0 && (
+        <section className={box}>
+          <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><UserCheck className="h-4 w-4 text-amber-600" /> Membres de l'équipe à confirmer ({pendingMembers.length})</h2>
+          <p className="text-xs text-slate-600">Ajoutés par l'administrateur : ils ne peuvent rien valider tant qu'un autre membre ne les a pas confirmés. Vérifiez auprès de la personne avant de confirmer.</p>
+          <ul className="divide-y divide-slate-100 text-xs">
+            {pendingMembers.map(m => (
+              <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span><strong>{m.name}</strong> ({m.login}) — {TEAM_LABEL[m.role]} · ajouté par {m.createdBy}</span>
+                {m.id !== user.id && <button type="button" disabled={busy} onClick={() => run(() => api('POST', `/api/team/${m.id}`, { action: 'approve' }), `${m.name} confirmé.`)} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}><UserCheck className="h-3.5 w-3.5" /> Confirmer</button>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* À traiter */}
       {!readOnly && (
         <section className={box}>
@@ -129,6 +173,15 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify 
                 </div>
                 <p className="rounded-lg bg-white px-2 py-1.5"><span className="font-bold text-slate-700">Vers :</span> {p.paymentRail} — <span className="font-mono">{p.destinationAccount}</span></p>
                 <Steps p={p} />
+                {(() => {
+                  const due = dueOf(p.eventId); const owner = ownerOf(p.eventId); const info = owner?.payoutInfo;
+                  const recent = info?.verifiedAt && Date.now() - Date.parse(info.verifiedAt) < 3 * 86400_000;
+                  const warn: string[] = [];
+                  if (due && due.cashNotDepositedUSD > 0) warn.push(`${usd(due.cashNotDepositedUSD)} d'espèces du guichet administration pas encore déposés pour cet événement`);
+                  if (recent) warn.push(`coordonnées de transfert vérifiées récemment (${when(info!.verifiedAt)} par ${info!.verifiedBy})`);
+                  if (due && p.amountUSD > due.validated.netUSD && new Date(due.eventDate).getTime() < Date.now()) warn.push(`montant supérieur à la part validée au portique (${usd(due.validated.netUSD)})`);
+                  return warn.length ? <p className="flex items-start gap-1.5 rounded-lg bg-amber-100/70 px-2 py-1.5 text-[11px] font-semibold text-amber-950"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> À contrôler : {warn.join(' ; ')}.</p> : null;
+                })()}
                 {p.amendments?.length ? <p className="text-[11px] text-amber-900">Modifiée par l'Admin financier : {p.amendments.map(a => `${usd(a.before.amountUSD)} → ${usd(a.after.amountUSD)} (${a.reason})`).join(' ; ')}</p> : null}
                 <div className="flex flex-wrap items-center gap-2">
                   {isFinance ? (
@@ -235,10 +288,19 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify 
             {(['ceo', 'commercial', 'finance'] as const).map(r => (
               <div key={r} className="rounded-xl border-2 border-slate-100 p-3 text-xs">
                 <p className="font-bold text-slate-800">{TEAM_LABEL[r]}</p>
-                {state.team![r].length ? state.team![r].map(m => <p key={m.id} className="text-slate-600">{m.name} <span className="font-mono text-slate-400">({m.login}{m.region ? ` — ${m.region}` : ''})</span></p>) : <p className="font-bold text-rose-700">Manquant</p>}
+                {state.team![r].length ? state.team![r].map(m => (
+                  <div key={m.id} className="flex flex-wrap items-center justify-between gap-1 py-0.5">
+                    <p className="text-slate-600">{m.name} <span className="font-mono text-slate-400">({m.login}{m.region ? ` — ${m.region}` : ''})</span>{m.pending && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-900">à confirmer</span>}</p>
+                    {!readOnly && m.id !== user.id && (
+                      <button type="button" disabled={busy} title="Mot de passe oublié : nouveau mot de passe provisoire" onClick={() => { if (window.confirm(`Réinitialiser le mot de passe de ${m.name} ?`)) run(async () => { const r2 = await api<{ temporaryPassword: string }>('POST', `/api/team/${m.id}`, { action: 'resetPassword' }); setTeamTemp({ name: m.name, password: r2.temporaryPassword }); }, 'Mot de passe réinitialisé.'); }} className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-600 underline"><KeyRound className="h-3 w-3" /> Réinitialiser</button>
+                    )}
+                  </div>
+                )) : <p className="font-bold text-rose-700">Manquant</p>}
               </div>
             ))}
           </div>
+          {teamTemp && <p role="alert" className="rounded-xl border-2 border-emerald-400 bg-emerald-50 px-3 py-2 text-xs text-emerald-950">Mot de passe provisoire de {teamTemp.name} (à remettre en main propre, affiché une seule fois) : <strong className="font-mono">{teamTemp.password}</strong> <button type="button" className="ml-2 underline" onClick={() => setTeamTemp(null)}>Noté</button></p>}
+          <p className="text-[11px] text-slate-500">Mots de passe et double authentification des membres : réinitialisés par un autre membre de l'équipe, jamais par l'administrateur.</p>
           {state.settings.financeEmail && <p className="flex items-center gap-1.5 text-xs text-slate-600"><Mail className="h-3.5 w-3.5" /> Service financier : {state.settings.financeEmail}</p>}
         </section>
       )}

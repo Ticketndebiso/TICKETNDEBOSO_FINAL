@@ -14,7 +14,7 @@ import {
   scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
   setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
-  TEAM_ROLES, TEAM_LABEL, amendPayout, isTeam, maskAccount, recordCommissionTransfer, requireTeam, teamMemberInput,
+  TEAM_ROLES, TEAM_LABEL, amendPayout, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
 } from './kolapass.mjs';
 import { PaymentError, createPaymentProvider, normalizePhone } from './payments.mjs';
 import { BackupError, validBackupData } from './backups.mjs';
@@ -40,9 +40,11 @@ const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
-  'Permissions-Policy': 'geolocation=(), microphone=(), camera=(self)',
+  'Permissions-Policy': 'geolocation=(), microphone=(), camera=(self), payment=(), usb=(), serial=(), bluetooth=(), browsing-topics=()',
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Resource-Policy': 'same-origin',
+  'X-Permitted-Cross-Domain-Policies': 'none',
+  'Origin-Agent-Cluster': '?1',
 };
 const CSP = "default-src 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
@@ -259,6 +261,27 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
    * Admins financiers). La demande n'est pas modifiable par l'organisateur : toute modification se demande par
    * écrit à cette adresse. Un échec d'envoi n'annule pas la demande ; il est noté sur la demande.
    */
+  /** E-mail de service (sans bloquer l'opération si la messagerie est absente ou en panne). */
+  async function mailTo(to, subject, text) {
+    if (!to || !notifier?.mail || !(notifier.mailReady ?? notifier.mode !== 'off')) return 'messagerie non configurée';
+    try { await notifier.mail(to, subject, text); return 'envoyé'; } catch (e) { return `échec d'envoi (${String(e.message || e).slice(0, 80)})`; }
+  }
+  /**
+   * Le demandeur (organisateur, partenaire) est prévenu par e-mail quand sa demande est payée, refusée ou
+   * modifiée par le service financier : un détournement ne peut pas passer inaperçu.
+   */
+  async function notifyRequester(p) {
+    if (!p || !['completed', 'rejected', 'pending'].includes(p.status)) return;
+    if (p.status === 'pending' && !p.amendments?.length) return;
+    const db = store.read();
+    const u = db.users.find(x => x.id === p.requestedById);
+    if (!u?.email) return;
+    const brand = brandOf(db.settings).brandName;
+    const what = p.status === 'completed' ? `payée (référence du transfert : ${p.transferReference})` : p.status === 'rejected' ? `refusée — motif : ${p.rejectReason}` : `modifiée par le service financier (${p.amendments.at(-1).before.amountUSD} $ → ${p.amountUSD} $ ; motif : ${p.amendments.at(-1).reason}) et soumise de nouveau aux trois validations`;
+    await mailTo(u.email, `[${brand}] Votre demande de reversement ${p.reference} : ${p.status === 'completed' ? 'payée' : p.status === 'rejected' ? 'refusée' : 'modifiée'}`,
+      `Bonjour ${u.name},\n\nVotre demande ${p.reference} (${p.amountUSD} $, ${p.eventTitle}) a été ${what}.\nCompte de destination : ${maskAccount(p.destinationAccount)}.\n\nSi quelque chose vous semble anormal, écrivez au service financier : ${db.settings.financeEmail || ''}.`);
+  }
+
   async function notifyFinance(p) {
     const db = store.read();
     const to = [db.settings.financeEmail, ...db.users.filter(u => u.role === 'finance' && u.active !== false).map(u => u.email)].filter(Boolean);
@@ -597,6 +620,27 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       res.writeHead(200, { 'Content-Type': logo.type, 'Content-Length': logo.body.length, 'Cache-Control': 'public, max-age=86400', ...SECURITY_HEADERS, 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
       return res.end(logo.body);
     }
+    // Administrateur : ajout / retrait d'un logo de partenaire depuis l'écran (2.7.0).
+    if (p === '/api/partners/logo' && m === 'POST') {
+      const s = await requireUser(req);
+      if (s.user.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
+      if (!partners) throw new HttpError(503, 'Dossier des partenaires non configuré.');
+      const body = await readBody(req, 1.5 * 1024 * 1024);
+      try { partners.add(body); } catch (e) { throw new HttpError(e.status || 400, e.message); }
+      await store.write(d => audit(d, d.users.find(x => x.id === s.user.id), 'Partenaire ajouté (logo)', String(body.name || '').slice(0, 60)));
+      return send(res, 201, { ...partners.list(), problems: partners.problems() });
+    }
+    const delLogo = /^\/api\/partners\/logo\/([^/]{1,100})$/.exec(p);
+    if (delLogo && m === 'DELETE') {
+      const s = await requireUser(req);
+      if (s.user.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
+      if (!partners) throw new HttpError(503, 'Dossier des partenaires non configuré.');
+      let file = '';
+      try { file = decodeURIComponent(delLogo[1]); } catch { throw new HttpError(400, 'Nom de fichier invalide.'); }
+      try { partners.remove(file); } catch (e) { throw new HttpError(e.status || 400, e.message); }
+      await store.write(d => audit(d, d.users.find(x => x.id === s.user.id), 'Partenaire retiré (logo)', file));
+      return send(res, 200, { ...partners.list(), problems: partners.problems() });
+    }
     // Administrateur : problèmes relevés dans le dossier des partenaires (fichier mal écrit, logo trop lourd…).
     if (p === '/api/partners/check' && m === 'GET') {
       const s = await sessionUser(req);
@@ -931,6 +975,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         // confirmée par un code à la première connexion.
         if (organizerSpec?.email && verificationOn) u.verifyRequired = ['email'];
         if (teamSpec && !teamSpec.phone) u.phone = String(body.phone ?? '').slice(0, 40);
+        // Nouveau membre de l'équipe : à confirmer par un autre membre avant de pouvoir valider (2.7.0).
+        if (teamSpec) u.teamPending = { by: user.name, byId: user.id, at: new Date().toISOString() };
         d.users.push(u);
         audit(d, user, 'Compte créé', `${login} (${TEAM_LABEL[body.role] || body.role})${organizerSpec ? ` — documents vérifiés : ${organizerSpec.documentsVerified.list.join(', ')}` : ''}`);
         return u;
@@ -950,6 +996,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (body.resetPassword || body.resetTotp || body.anonymize || body.active === false
         || (body.role !== undefined && body.role !== target?.role)) requireConfirmed(s);
       let temp = null;
+      let resetNotice = null;
       const tempHash = body.resetPassword ? await hashPassword((temp = temporaryPassword())) : null;
       const updated = await store.write(d => {
         const x = d.users.find(y => y.id === id);
@@ -958,6 +1005,15 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const wouldRemoveLastAdmin = x.role === 'admin' && admins.length === 1 && (body.active === false || (body.role && body.role !== 'admin'));
         if (wouldRemoveLastAdmin) throw new HttpError(409, 'Impossible : c\'est le dernier administrateur actif.');
         if (body.role !== undefined && !ROLES.includes(body.role)) throw new HttpError(400, 'Rôle invalide.');
+        // Équipe de validation : l'administrateur ne peut ni réinitialiser le mot de passe ou la double
+        // authentification d'un membre, ni changer son rôle (sinon il pourrait se connecter à sa place). Il peut
+        // seulement le désactiver ou le débloquer. Ces actions passent par un autre membre de l'équipe.
+        if (isTeam(x) && (body.resetPassword || body.resetTotp || (body.role !== undefined && body.role !== x.role))) throw new HttpError(403, 'Membre de l\'équipe de validation : mot de passe, double authentification et rôle se gèrent par un autre membre de l\'équipe (onglet Finance).');
+        if (body.role !== undefined && TEAM_ROLES.includes(body.role) && body.role !== x.role) {
+          requireConfirmed(s);
+          x.teamPending = { by: user.name, byId: user.id, at: new Date().toISOString() };
+          if (body.role === 'commercial' && !x.region) x.region = String(body.region ?? '').trim().slice(0, 60) || undefined;
+        }
         if (body.name !== undefined) x.name = String(body.name).trim().slice(0, 120) || x.name;
         if (body.phone !== undefined) x.phone = String(body.phone).slice(0, 40);
         if (body.role !== undefined) { if (!ROLES.includes(body.role)) throw new HttpError(400, 'Rôle invalide.'); x.role = body.role; }
@@ -978,11 +1034,47 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         if (tempHash) {
           x.passwordHash = tempHash; x.mustChangePassword = true; x.lockedUntil = undefined; x.failedAttempts = 0;
           d.sessions = d.sessions.filter(s => s.userId !== x.id);
+          if (x.role === 'organizer') resetNotice = x; // l'organisateur est prévenu par e-mail (prise de contrôle ?)
         }
         audit(d, user, 'Compte modifié', `${x.login} : ${Object.keys(body).join(', ')}`);
         return x;
       });
+      if (resetNotice) await mailTo(resetNotice.email, `[${brandOf(store.read().settings).brandName}] Mot de passe de votre compte réinitialisé`, `Bonjour ${resetNotice.name},\n\nL'administrateur a réinitialisé le mot de passe de votre compte (${resetNotice.login}). Si vous ne l'avez pas demandé, contactez immédiatement le service financier : ${store.read().settings.financeEmail || ''}.`);
       return send(res, 200, { user: publicUser(updated), temporaryPassword: temp });
+    }
+
+    // ----- Équipe de validation : confirmation d'un nouveau membre, réinitialisations (par un AUTRE membre) -----
+    const teamMatch = /^\/api\/team\/([\w-]+)$/.exec(p);
+    if (teamMatch && m === 'POST') {
+      const s = await requireUser(req);
+      if (!isTeamMemberActive(s.user)) throw new HttpError(403, 'Réservé aux membres confirmés de l\'équipe de validation.');
+      requireConfirmed(s);
+      const body = await readBody(req, 4096);
+      if (teamMatch[1] === s.user.id) throw new HttpError(409, 'Un membre ne peut pas agir sur son propre compte.');
+      let temp = null;
+      const tempHash = body.action === 'resetPassword' ? await hashPassword((temp = temporaryPassword())) : null;
+      const x = await store.write(d => {
+        const t = d.users.find(y => y.id === teamMatch[1]);
+        if (!t || !isTeam(t)) throw new HttpError(404, 'Membre de l\'équipe introuvable.');
+        const me = d.users.find(y => y.id === s.user.id);
+        if (body.action === 'approve') {
+          if (!t.teamPending) throw new HttpError(409, 'Ce membre est déjà confirmé.');
+          if (t.teamPending.byId && t.teamPending.byId === me.id) throw new HttpError(409, 'Celui qui a créé le compte ne peut pas le confirmer.');
+          t.teamApproved = { by: me.name, byId: me.id, at: new Date().toISOString(), createdBy: t.teamPending.by };
+          t.teamPending = undefined;
+          audit(d, me, 'Équipe : membre confirmé', `${t.login} (${TEAM_LABEL[t.role]}) — ajouté par ${t.teamApproved.createdBy}`);
+        } else if (body.action === 'resetPassword') {
+          Object.assign(t, { passwordHash: tempHash, mustChangePassword: true, lockedUntil: undefined, failedAttempts: 0 });
+          d.sessions = d.sessions.filter(z => z.userId !== t.id);
+          audit(d, me, 'Équipe : mot de passe réinitialisé', t.login);
+        } else if (body.action === 'resetTotp') {
+          Object.assign(t, { totpSecret: undefined, totpPending: undefined, totpEnabled: false });
+          d.sessions = d.sessions.filter(z => z.userId !== t.id);
+          audit(d, me, 'Équipe : double authentification réinitialisée', t.login);
+        } else throw new HttpError(400, 'Action inconnue.');
+        return t;
+      });
+      return send(res, 200, { user: publicUser(x), temporaryPassword: temp });
     }
 
     // ----- Contrat de billetterie et accord de partenariat : PAS publics. Réservés aux organisateurs connectés
@@ -1006,7 +1098,10 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       // Changer des coordonnées déjà enregistrées (là où part l'argent) : identité confirmée.
       if (s.user.payoutInfo) requireConfirmed(s);
       const body = await readBody(req);
+      const hadInfo = !!s.user.payoutInfo;
       const u = await store.write(d => setPayoutInfo(d, d.users.find(x => x.id === s.user.id), body));
+      // Changement des coordonnées de transfert : le titulaire est prévenu (prise de contrôle du compte ?).
+      if (hadInfo) await mailTo(u.email, `[${brandOf(store.read().settings).brandName}] Coordonnées de transfert modifiées`, `Bonjour ${u.name},\n\nLes coordonnées de transfert de votre compte ont été modifiées. Elles seront revérifiées par l'Admin financier avant tout reversement.\nSi vous n'êtes pas à l'origine de ce changement, contactez immédiatement le service financier : ${store.read().settings.financeEmail || ''}.`);
       return send(res, 200, { user: selfView(u) });
     }
 
@@ -1014,7 +1109,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     const orgMatch = /^\/api\/organizers\/([\w-]+)(\/verify-payout)?$/.exec(p);
     if (orgMatch && (m === 'PATCH' || m === 'POST')) {
       const s = await requireUser(req);
-      if (s.user.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
+      // Coordonnées de transfert : vérifiées par l'Admin financier (celui qui paie) ; compte : par l'administrateur.
+      if (orgMatch[2] ? s.user.role !== 'finance' : s.user.role !== 'admin') throw new HttpError(403, orgMatch[2] ? 'Les coordonnées de transfert sont vérifiées par l\'Admin financier (onglet Finance).' : 'Réservé à l\'administrateur.');
       requireConfirmed(s); // valider un organisateur ou ses coordonnées de paiement : identité confirmée
       const body = await readBody(req);
       const u = await store.write(d => (orgMatch[2] ? verifyPayoutInfo(d, d.users.find(x => x.id === s.user.id), orgMatch[1]) : decideOrganizer(d, d.users.find(x => x.id === s.user.id), orgMatch[1], body)));
@@ -1051,10 +1147,11 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       ['POST', /^\/api\/passes\/([\w-]+)\/reactivate$/, (d, u, b, id) => setPassBlacklist(d, u, id, false)],
       ['POST', /^\/api\/payouts$/, (d, u, b) => requestPayout(d, u, b), r => notifyFinance(r)],
       // Circuit de validation : Chef d'entreprise → Responsable commercial → Admin financier.
-      ['PATCH', /^\/api\/payouts\/([\w-]+)$/, (d, u, b, id) => decidePayout(d, u, id, b)],
+      ['PATCH', /^\/api\/payouts\/([\w-]+)$/, (d, u, b, id) => decidePayout(d, u, id, b), r => notifyRequester(r)],
       // Modification d'une demande : Admin financier seulement (sur demande écrite de l'organisateur).
-      ['POST', /^\/api\/payouts\/([\w-]+)\/amend$/, (d, u, b, id) => amendPayout(d, u, id, b)],
+      ['POST', /^\/api\/payouts\/([\w-]+)\/amend$/, (d, u, b, id) => amendPayout(d, u, id, b), r => notifyRequester(r)],
       ['POST', /^\/api\/transfers$/, (d, u, b) => recordCommissionTransfer(d, u, b)],
+      ['POST', /^\/api\/deposits$/, (d, u, b) => recordCashDeposit(d, u, b)],
       ['PUT', /^\/api\/settings$/, (d, u, b) => updateSettings(d, u, b)],
     ];
     for (const [method, re, fn, after] of routes) {
@@ -1064,7 +1161,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const { user } = s;
         const body = await readBody(req);
         // Décision d'un reversement (argent), ou levée de la double authentification obligatoire.
-        if (/^\/api\/(payouts\/|transfers)/.test(p) || (p === '/api/settings' && (body.require2fa === false || body.bankAccounts))) requireConfirmed(s);
+        if (/^\/api\/(payouts\/|transfers|deposits)/.test(p) || (p === '/api/settings' && (body.require2fa === false || body.bankAccounts || body.financeEmail !== undefined))) requireConfirmed(s);
         let result = await store.write(d => fn(d, d.users.find(x => x.id === user.id), body, match[1]));
         if (after) await after(result);
         if (user.role === 'agent') result = redactForAgent(result);

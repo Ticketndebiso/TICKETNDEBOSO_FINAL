@@ -12,6 +12,7 @@ import { findBy, unwrap } from './tracking.mjs';
 import { amountIn, normalizePhone } from './payments.mjs';
 import { filterOrder, filterPayoutDecision, filterPayoutInfo, filterPayoutRequest, filterSale } from './filters.mjs';
 import { checkSeal, sealRecord } from './fieldcrypto.mjs';
+import { integrityTag } from './auth.mjs';
 
 export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -210,12 +211,12 @@ export function stateFor(db, u) {
     };
   };
   if (isAdmin(u)) {
-    return { ...staffView(null), users: db.users.map(publicUser), audit: db.audit.slice(0, 500), messages: (db.messages || []).slice(0, 500), documents: documentsOf(db), treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db) };
+    return { ...staffView(null), users: db.users.map(publicUser), audit: db.audit.slice(0, 500), messages: (db.messages || []).slice(0, 500), documents: documentsOf(db), treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db) };
   }
   if (u.role === 'organizer') {
     const mine = new Set(db.events.filter(e => e.ownerId === u.id).map(e => e.id));
     const { bankAccounts, ...orgSettings } = settings; // comptes bancaires de l'entreprise : réservés à l'équipe
-    return { ...staffView(mine), settings: orgSettings, users: [], audit: [] };
+    return { ...staffView(mine), settings: orgSettings, users: [], audit: [], dues: duesOf(db, mine) };
   }
   if (isTeam(u)) {
     // Équipe de validation : reversements, trésorerie, événements et organisateurs concernés. Ni billets, ni
@@ -229,7 +230,7 @@ export function stateFor(db, u) {
       version: db.version, settings, events, batches: [], passes: [], logs: [], orders: [], audit: [],
       payouts: db.payouts.map(p => (u.role === 'finance' ? p : { ...p, destinationAccount: maskAccount(p.destinationAccount) })),
       users: organizers, balances: payoutBalances(db, db.events.map(e => e.id)),
-      treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db),
+      treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db),
     };
   }
   if (u.role === CLIENT) {
@@ -958,6 +959,9 @@ export function requestPayout(db, u, input) {
   requireRole(u, 'admin', 'organizer');
   requireTeam(db); // pas de reversement tant que l'équipe de validation n'existe pas
   const body = filterPayoutRequest(input, RAILS);
+  // Anti-inondation : au plus 10 demandes par compte et par 24 h.
+  const dayAgo = Date.now() - 86400_000;
+  if (db.payouts.filter(x => x.requestedById === u.id && Date.parse(x.requestedAt) > dayAgo).length >= 10) throw new HttpError(429, 'Au plus 10 demandes de reversement par 24 h : regroupez vos demandes.');
   const ev = findEvent(db, body.eventId);
   notArchived(ev);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Reversement réservé à l\'organisateur de l\'événement.');
@@ -991,6 +995,7 @@ export function requestPayout(db, u, input) {
     // Étape 1 du circuit : confirmation du Chef d'entreprise. La demande n'est plus modifiable par le demandeur.
     status: 'pending', approvals: [], requestedAt: nowIso(), requestedBy: u.name, requestedById: u.id,
     reference: nextReference('REV', db.payouts.map(x => x.reference), 5),
+    chain: 2, // validations signées (2.7.0)
   };
   sealRecord('payouts', p); // sceau d'intégrité : montant, canal et compte de destination
   db.payouts.unshift(p);
@@ -1022,14 +1027,20 @@ export const isTeam = u => TEAM_ROLES.includes(u?.role);
 /** Membres actifs de l'équipe de validation, par rôle. */
 export function teamStatus(db) {
   const out = {};
-  for (const r of TEAM_ROLES) out[r] = db.users.filter(u => u.role === r && u.active !== false).map(u => ({ id: u.id, name: u.name, login: u.login, region: u.region }));
+  for (const r of TEAM_ROLES) out[r] = db.users.filter(u => u.role === r && u.active !== false).map(u => ({ id: u.id, name: u.name, login: u.login, region: u.region, pending: !!u.teamPending, createdBy: u.teamPending?.by }));
   return out;
 }
-export const teamComplete = db => TEAM_ROLES.every(r => db.users.some(u => u.role === r && u.active !== false));
+/**
+ * Membre de l'équipe en service : actif ET confirmé. Un membre ajouté (ou promu) par l'administrateur après
+ * l'installation reste « à confirmer » tant qu'un autre membre de l'équipe ne l'a pas confirmé (2.7.0) :
+ * l'administrateur ne peut donc pas se fabriquer seul une équipe complète.
+ */
+export const isTeamMemberActive = u => isTeam(u) && u.active !== false && !u.teamPending;
+export const teamComplete = db => TEAM_ROLES.every(r => db.users.some(u => u.role === r && isTeamMemberActive(u)));
 /** Configuration de la plateforme conditionnée à l'existence des trois personnes. */
 export function requireTeam(db) {
   if (teamComplete(db)) return;
-  const missing = TEAM_ROLES.filter(r => !db.users.some(u => u.role === r && u.active !== false)).map(r => TEAM_LABEL[r]);
+  const missing = TEAM_ROLES.filter(r => !db.users.some(u => u.role === r && isTeamMemberActive(u))).map(r => TEAM_LABEL[r]);
   throw new HttpError(409, `Configuration incomplète : créez d'abord l'équipe de validation des reversements (manque : ${missing.join(', ')}). Administration → Comptes.`);
 }
 
@@ -1053,6 +1064,37 @@ export function teamMemberInput(role, body = {}) {
 export const payoutStepOf = p => PAYOUT_STEPS.find(x => x.status === p.status) || null;
 
 /**
+ * Chaîne des validations signée (2.7.0) : chaque validation porte un sceau HMAC qui inclut le sceau de la
+ * précédente. Passer une demande à « étape 3 » directement dans la base (sans les deux confirmations), ou
+ * remplacer le nom d'un validateur, casse la chaîne : la demande est bloquée.
+ */
+const approvalPayload = (p, prev, a) => `appr|${p.id}|${prev || ''}|${a.step}|${a.role}|${a.byId}|${a.decision}|${a.at}`;
+export function signApproval(p, a) {
+  const prev = (p.approvals || []).at(-1)?.sig;
+  const sig = integrityTag(approvalPayload(p, prev, a));
+  return sig ? { ...a, sig } : a;
+}
+/** Vérifie que les validations déjà faites correspondent exactement à l'étape où se trouve la demande. */
+export function approvalChainProblem(db, p) {
+  const step = payoutStepOf(p);
+  const expected = step ? PAYOUT_STEPS.indexOf(step) : null;
+  const approvals = p.approvals || [];
+  if (expected !== null && approvals.length !== expected) return 'nombre de validations incohérent avec l\'étape';
+  const ids = new Set();
+  let prev;
+  for (const [i, a] of approvals.entries()) {
+    if (a.role !== PAYOUT_STEPS[i]?.role || a.step !== PAYOUT_STEPS[i]?.status || a.decision !== 'approved') return `validation ${i + 1} incohérente`;
+    if (ids.has(a.byId)) return 'même personne sur deux étapes';
+    ids.add(a.byId);
+    if (!db.users.some(u => u.id === a.byId)) return `validateur ${i + 1} inconnu`;
+    // Demandes créées en 2.7.0 et après (chain 2) : chaque validation doit porter un sceau exact.
+    if (p.chain === 2 && integrityTag('x') !== null && a.sig !== integrityTag(approvalPayload(p, prev, a))) return `sceau de la validation ${i + 1} invalide`;
+    prev = a.sig;
+  }
+  return null;
+}
+
+/**
  * Décision d'un membre de l'équipe sur un reversement.
  *   { status: 'approved' }                      Chef d'entreprise ou Responsable commercial : confirme son étape
  *   { status: 'completed', reference }          Admin financier : transfert effectué (dernière étape)
@@ -1060,6 +1102,7 @@ export const payoutStepOf = p => PAYOUT_STEPS.find(x => x.status === p.status) |
  */
 export function decidePayout(db, u, id, input) {
   if (!isTeam(u)) throw new HttpError(403, 'Les reversements sont validés par le Chef d\'entreprise, puis le Responsable commercial, puis l\'Admin financier.');
+  if (u.teamPending) throw new HttpError(403, 'Votre compte d\'équipe doit d\'abord être confirmé par un autre membre de l\'équipe.');
   requireTeam(db);
   const body = filterPayoutDecision(input);
   const p = db.payouts.find(x => x.id === id);
@@ -1069,6 +1112,12 @@ export function decidePayout(db, u, id, input) {
   if (step.role !== u.role) throw new HttpError(409, `Ce reversement attend : ${step.label}.`);
   const approvals = p.approvals || [];
   if (approvals.some(a => a.byId === u.id) || p.requestedById === u.id) throw new HttpError(409, 'Une même personne ne peut pas valider deux étapes, ni sa propre demande.');
+  // Validations précédentes falsifiées (étape sautée, validateur remplacé) : circuit bloqué (rejet seul possible).
+  const chainProblem = approvalChainProblem(db, p);
+  if (body.status !== 'rejected' && chainProblem) {
+    console.error(`INTÉGRITÉ : chaîne de validation du reversement ${p.reference || p.id} invalide (${chainProblem}).`);
+    throw new HttpError(409, `Contrôle d'intégrité échoué : les validations précédentes de ce reversement ne sont pas valables (${chainProblem}). Ne payez pas ; rejetez-le et vérifiez la base.`);
+  }
   // Montant ou compte de destination modifié directement dans la base : circuit bloqué (rejet seul possible).
   if (body.status !== 'rejected' && !checkSeal('payouts', p)) {
     console.error(`INTÉGRITÉ : le reversement ${p.reference || p.id} a été modifié hors de l'application — validation bloquée.`);
@@ -1078,15 +1127,15 @@ export function decidePayout(db, u, id, input) {
   if (body.status === 'rejected') {
     const reason = str(body.reason, 200);
     if (!reason) throw new HttpError(400, 'Motif du refus obligatoire (il est communiqué au demandeur).');
-    approvals.push({ step: step.status, role: u.role, byId: u.id, by: u.name, at, decision: 'rejected', reason });
+    approvals.push(signApproval(p, { step: step.status, role: u.role, byId: u.id, by: u.name, at, decision: 'rejected', reason }));
     Object.assign(p, { approvals, status: 'rejected', completedAt: at, rejectReason: reason, decidedBy: u.name });
   } else if (u.role === 'finance') {
     if (body.status !== 'completed') throw new HttpError(400, 'Admin financier : indiquez la référence du transfert effectué pour valider.');
-    approvals.push({ step: step.status, role: u.role, byId: u.id, by: u.name, at, decision: 'completed' });
+    approvals.push(signApproval(p, { step: step.status, role: u.role, byId: u.id, by: u.name, at, decision: 'completed' }));
     Object.assign(p, { approvals, status: 'completed', completedAt: at, transferReference: body.reference, decidedBy: u.name, paidFrom: accountLabel(db.settings.bankAccounts?.collection) || undefined });
   } else {
     if (body.status !== 'approved') throw new HttpError(400, `${TEAM_LABEL[u.role]} : confirmez (ou refusez) ; le transfert est fait par l'Admin financier.`);
-    approvals.push({ step: step.status, role: u.role, byId: u.id, by: u.name, at, decision: 'approved' });
+    approvals.push(signApproval(p, { step: step.status, role: u.role, byId: u.id, by: u.name, at, decision: 'approved' }));
     Object.assign(p, { approvals, status: step.next });
   }
   audit(db, u, 'Reversement', `${p.reference || p.id} — ${step.label} → ${p.status}`);
@@ -1099,6 +1148,7 @@ export function decidePayout(db, u, id, input) {
  */
 export function amendPayout(db, u, id, input = {}) {
   requireRole(u, 'finance');
+  if (u.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
   const p = db.payouts.find(x => x.id === id);
   if (!p) throw new HttpError(404, 'Reversement introuvable.');
   if (!PAYOUT_OPEN.has(p.status)) throw new HttpError(409, 'Reversement déjà traité : il ne peut plus être modifié.');
@@ -1122,7 +1172,7 @@ export function amendPayout(db, u, id, input = {}) {
   if (after.amountUSD === before.amountUSD && after.destinationAccount === before.destinationAccount) throw new HttpError(400, 'Aucune modification.');
   const amendments = p.amendments || [];
   amendments.push({ at: nowIso(), byId: u.id, by: u.name, reason, before, after });
-  Object.assign(p, after, { amendments, approvals: [], status: 'pending' });
+  Object.assign(p, after, { amendments, approvals: [], status: 'pending', chain: 2 });
   sealRecord('payouts', p);
   audit(db, u, 'Reversement modifié', `${p.reference || p.id} — ${before.amountUSD} $ → ${after.amountUSD} $${after.destinationAccount !== before.destinationAccount ? ' — destination changée' : ''} — ${reason} (circuit relancé)`);
   return p;
@@ -1176,6 +1226,7 @@ export function treasuryOf(db) {
     else if (PAYOUT_OPEN.has(p.status)) { inProgressUSD += p.amountUSD; inProgress++; }
   }
   const commissionTransferredUSD = (db.transfers || []).filter(t => t.kind === 'commission').reduce((n, t) => n + t.amountUSD, 0);
+  const cashDepositedUSD = (db.transfers || []).filter(t => t.kind === 'deposit').reduce((n, t) => n + t.amountUSD, 0);
   const commissionUSD = online.commissionUSD + cash.commissionUSD;
   const r2 = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k.endsWith('USD') ? round2(v) : v]));
   return {
@@ -1187,15 +1238,96 @@ export function treasuryOf(db) {
       // Solde attendu sur le compte d'encaissement (espèces du guichet déposées) : encaissé − reversé − commissions virées.
       expectedCollectionBalanceUSD: online.collectedUSD + cash.collectedUSD - paidOutUSD - commissionTransferredUSD,
       owedToOrganizersUSD: online.organizersShareUSD + cash.organizersShareUSD - paidOutUSD,
+      cashDepositedUSD, cashNotDepositedUSD: Math.max(0, cash.collectedUSD - cashDepositedUSD),
     }),
     inProgress,
     accounts: { collection: accountLabel(db.settings.bankAccounts?.collection), commission: accountLabel(db.settings.bankAccounts?.commission) },
   };
 }
 
+/**
+ * Sommes dues par événement (2.7.0) : ce que Ticket Nde Biso doit à chaque organisateur ou partenaire.
+ *   en ligne        billets payés en ligne (paiements réels), arrivés sur le compte d'encaissement ;
+ *   guichet admin   billets vendus par l'administration (espèces à déposer sur le compte d'encaissement) ;
+ *   au portique     billets de ces deux sources déjà validés à l'entrée (l'événement a bien eu lieu) ;
+ *   reste dû        part nette − reversements payés − reversements en cours de validation.
+ * Les ventes faites par l'organisateur lui-même (espèces qu'il garde) ne sont pas dues : affichées pour info.
+ */
+export function duesOf(db, eventIds = null) {
+  const admins = new Set(db.users.filter(isAdmin).map(x => x.id));
+  const events = eventIds ? db.events.filter(e => eventIds.has(e.id)) : db.events;
+  const byEvent = new Map(events.map(e => [e.id, {
+    eventId: e.id, code: e.code, title: e.title, eventDate: e.eventDate, organizerName: e.organizerName, ownerId: e.ownerId, status: e.status,
+    commissionRatePercent: e.commissionRatePercent,
+    online: { tickets: 0, grossUSD: 0, commissionUSD: 0, netUSD: 0 },
+    adminCash: { tickets: 0, grossUSD: 0, commissionUSD: 0, netUSD: 0 },
+    organizerSales: { tickets: 0, grossUSD: 0 },
+    validated: { tickets: 0, netUSD: 0 },
+    paidOutUSD: 0, inProgressUSD: 0, inProgress: 0, cashDepositedUSD: 0,
+  }]));
+  for (const p of db.passes) {
+    const d = byEvent.get(p.eventId);
+    if (!d || p.status === 'cancelled' || p.testPayment) continue;
+    const platform = p.onlineSale ? d.online : !p.isBatchTicket && admins.has(p.soldById) ? d.adminCash : null;
+    if (!platform) {
+      if (!p.isBatchTicket) { d.organizerSales.tickets++; d.organizerSales.grossUSD += p.pricePaidUSD || 0; }
+      continue;
+    }
+    platform.tickets++; platform.grossUSD += p.pricePaidUSD || 0; platform.commissionUSD += p.platformFeeUSD || 0; platform.netUSD += p.netOrganizerUSD || 0;
+    if (p.checkedInAt) { d.validated.tickets++; d.validated.netUSD += p.netOrganizerUSD || 0; }
+  }
+  for (const p of db.payouts) {
+    const d = byEvent.get(p.eventId);
+    if (!d) continue;
+    if (p.status === 'completed') d.paidOutUSD += p.amountUSD;
+    else if (PAYOUT_OPEN.has(p.status)) { d.inProgressUSD += p.amountUSD; d.inProgress++; }
+  }
+  for (const t of db.transfers || []) if (t.kind === 'deposit' && byEvent.has(t.eventId)) byEvent.get(t.eventId).cashDepositedUSD += t.amountUSD;
+  const r2 = x => Math.round((x + Number.EPSILON) * 100) / 100;
+  const rows = [...byEvent.values()].map(d => {
+    for (const k of ['online', 'adminCash', 'organizerSales', 'validated']) for (const f of Object.keys(d[k])) if (f.endsWith('USD')) d[k][f] = r2(d[k][f]);
+    const netUSD = r2(d.online.netUSD + d.adminCash.netUSD);
+    return {
+      ...d, paidOutUSD: r2(d.paidOutUSD), inProgressUSD: r2(d.inProgressUSD), cashDepositedUSD: r2(d.cashDepositedUSD),
+      netUSD, remainingUSD: r2(netUSD - d.paidOutUSD - d.inProgressUSD),
+      // Espèces du guichet de l'administration pas encore déposées en banque (à contrôler avant de payer).
+      cashNotDepositedUSD: r2(Math.max(0, d.adminCash.grossUSD - d.cashDepositedUSD)),
+    };
+  }).filter(d => d.netUSD > 0 || d.paidOutUSD > 0 || d.inProgressUSD > 0 || d.organizerSales.tickets > 0)
+    .sort((a, b) => b.remainingUSD - a.remainingUSD || String(b.eventDate).localeCompare(String(a.eventDate)));
+  const sum = f => r2(rows.reduce((n, d) => n + f(d), 0));
+  return {
+    events: rows,
+    totals: {
+      netUSD: sum(d => d.netUSD), validatedNetUSD: sum(d => d.validated.netUSD), paidOutUSD: sum(d => d.paidOutUSD),
+      inProgressUSD: sum(d => d.inProgressUSD), remainingUSD: sum(d => d.remainingUSD), cashNotDepositedUSD: sum(d => d.cashNotDepositedUSD),
+    },
+  };
+}
+
+/** Admin financier : dépôt en banque des espèces encaissées au guichet de l'administration pour un événement. */
+export function recordCashDeposit(db, u, input = {}) {
+  requireRole(u, 'finance');
+  if (u.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
+  const ev = findEvent(db, str(input.eventId, 80));
+  const amount = round2(num(input.amountUSD));
+  if (!(amount > 0) || !/^\d{1,9}(\.\d{1,2})?$/.test(String(input.amountUSD ?? '').replace(',', '.'))) throw new HttpError(400, 'Montant invalide.');
+  const due = duesOf(db, new Set([ev.id])).events[0]?.cashNotDepositedUSD || 0;
+  if (amount > due) throw new HttpError(409, `Montant supérieur aux espèces du guichet restant à déposer pour cet événement (${due} $).`);
+  const reference = str(input.reference, 80).replace(/[<>]/g, '');
+  if (reference.length < 3) throw new HttpError(400, 'Référence du bordereau de dépôt obligatoire.');
+  db.transfers ||= [];
+  const t = { id: newId('dep'), kind: 'deposit', eventId: ev.id, amountUSD: amount, reference, fromAccount: 'Espèces du guichet (administration)', toAccount: accountLabel(db.settings.bankAccounts?.collection) || 'Compte d\'encaissement', at: nowIso(), by: u.name, byId: u.id };
+  sealRecord('transfers', t);
+  db.transfers.unshift(t);
+  audit(db, u, 'Dépôt des espèces du guichet', `${ev.code} — ${amount} $ — ${reference}`);
+  return t;
+}
+
 /** Admin financier : virement des commissions du compte d'encaissement vers le compte des commissions. */
 export function recordCommissionTransfer(db, u, input = {}) {
   requireRole(u, 'finance');
+  if (u.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
   requireTeam(db);
   const accounts = db.settings.bankAccounts || {};
   if (!accounts.collection || !accounts.commission) throw new HttpError(409, 'Renseignez d\'abord les deux comptes bancaires (Administration → Paramètres).');
@@ -1563,7 +1695,10 @@ export function decideOrganizer(db, admin, id, body) {
 
 /** Administrateur : coordonnées de transfert vérifiées (appel au titulaire, pièce d'identité…). */
 export function verifyPayoutInfo(db, admin, id) {
-  requireRole(admin, 'admin');
+  // 2.7.0 : séparation des tâches — celui qui paie (Admin financier) vérifie aussi là où part l'argent.
+  // L'administrateur de la plateforme ne peut plus valider des coordonnées de transfert.
+  requireRole(admin, 'finance');
+  if (admin.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
   const x = db.users.find(y => y.id === id && y.role === 'organizer');
   if (!x?.payoutInfo) throw new HttpError(404, 'Aucune coordonnée de transfert à vérifier.');
   x.payoutInfo = { ...x.payoutInfo, verifiedAt: nowIso(), verifiedBy: admin.name };
