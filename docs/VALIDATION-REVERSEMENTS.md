@@ -107,6 +107,14 @@ Le tableau de bord de chaque organisateur et partenaire, et l'onglet **Finance**
 Les ventes faites par l'organisateur lui-même (guichet, plages) sont affichées à part : l'argent est déjà chez lui.
 L'organisateur demande un reversement directement depuis la carte de l'événement, dans la limite du reste.
 
+![Tableau de bord de l'organisateur : « Ce que Ticket Nde Biso vous doit », par événement](images/v270/organisateur-sommes-dues.png)
+
+![Onglet financier de l'Admin financier : sommes dues, espèces à déposer, membre à confirmer, trésorerie](images/v270/finance-admin-financier.png)
+
+Sur téléphone, les cartes passent en une colonne :
+
+<img src="images/v270/organisateur-mobile.png" alt="Sommes dues sur téléphone (organisateur)" width="260"> <img src="images/v270/finance-mobile.png" alt="Onglet financier sur téléphone" width="260">
+
 ### Confirmation des membres de l'équipe
 
 Un compte d'équipe créé (ou passé à un rôle d'équipe) par l'administrateur est **« à confirmer »** : il ne peut
@@ -129,3 +137,5 @@ référence du bordereau). Le montant ne peut pas dépasser les espèces non dé
 
 Chaque validation est signée et liée à la précédente. Une validation ajoutée ou modifiée directement dans la base
 casse la chaîne : la demande est bloquée et un avertissement s'affiche sur la carte.
+
+Captures réelles de la version 2.7.1 publiée, avec des données d'essai (noms, comptes et montants fictifs).
