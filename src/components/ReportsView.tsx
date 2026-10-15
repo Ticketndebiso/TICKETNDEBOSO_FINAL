@@ -2,11 +2,11 @@
 // imprimables ou enregistrables en PDF, en dollars, en francs congolais ou les deux. Chacun ne voit que ses
 // données (mêmes droits qu'à l'écran) : l'organisateur ses événements, l'équipe sans billets ni acheteurs.
 import React, { useMemo, useState } from 'react';
-import { BarChart3, FileText, Landmark, Printer, Receipt, ScrollText, Ticket, Wallet } from 'lucide-react';
+import { BarChart3, DoorOpen, FileText, Landmark, Printer, Receipt, ScrollText, Ticket, Wallet } from 'lucide-react';
 import { PAYOUT_STATUS_LABEL, type ServerState, type ServerUser } from '../lib/api';
 import type { AccessLogEntry, OrganizerPayout } from '../types';
 import type { PrintCtx } from '../utils/print';
-import { printAccessLogReport, printAnalyticsReport, printDuesReport, printEventReport, printPayoutVoucher, printPayoutVouchers, printPayoutsReport, printTreasuryReport } from '../utils/reports';
+import { printGateAssignment, printAccessLogReport, printAnalyticsReport, printDuesReport, printEventReport, printPayoutVoucher, printPayoutVouchers, printPayoutsReport, printTreasuryReport } from '../utils/reports';
 
 interface Props {
   state: ServerState;
@@ -128,6 +128,14 @@ export const ReportsView: React.FC<Props> = ({ state, user, roleLabel, currency 
             <button type="button" className={btn} onClick={() => printEventReport(ev, { passes: state.passes, logs: state.logs as AccessLogEntry[], due: state.dues?.events.find(r => r.eventId === ev.id), payouts }, ctx)}><Printer className="h-3.5 w-3.5" /> Bilan de {ev.code}</button>
           ) : <p className="text-xs font-semibold text-amber-800">Choisissez un événement en haut de la page.</p>}
         </section>
+
+        {hasLogs && ev?.offlineScan?.gates?.length ? (
+          <section className={card}>
+            <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><DoorOpen className="h-4 w-4 text-amber-700" /> Répartition des portiques</h2>
+            <p className="text-xs text-slate-600">Contrôle hors ligne autorisé pour {ev.code} : portique de chaque lot (plages des revendeurs, commandes en ligne, ventes au guichet), à remettre aux agents et aux revendeurs.</p>
+            <button type="button" className={btn} onClick={() => printGateAssignment(ev, state.passes, state.batches, ctx)}><Printer className="h-3.5 w-3.5" /> Imprimer la répartition</button>
+          </section>
+        ) : null}
 
         {hasLogs && (
           <section className={card}>

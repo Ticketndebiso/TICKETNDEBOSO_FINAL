@@ -249,10 +249,10 @@ export function stateFor(db, u) {
   // pour contrôler (même hors ligne) : ni téléphone, ni montant, ni signature, ni acheteur.
   const active = new Set(db.events.filter(e => e.status !== 'completed').map(e => e.id));
   // Empreintes de contrôle hors ligne : seulement pour les événements où l'administrateur l'a autorisé (2.9.3).
-  const offlineOk = new Set(db.events.filter(e => e.offlineScan).map(e => e.id));
+  const offlineOk = new Set(db.events.filter(e => e.offlineScan?.gates?.length).map(e => e.id));
   return {
     version: db.version,
-    settings: { ...brandOf(settings), gates: settings.gates, rates: settings.rates },
+    settings: { ...brandOf(settings), gates: [...new Set([...(settings.gates || []), ...db.events.filter(e => active.has(e.id) && e.offlineScan?.gates).flatMap(e => e.offlineScan.gates)])], rates: settings.rates },
     events: db.events.filter(e => active.has(e.id)).map(agentEventView),
     batches: [],
     passes: db.passes.filter(p => active.has(p.eventId)).map(p => agentPassView(p, offlineOk.has(p.eventId))),
@@ -286,6 +286,7 @@ export function agentPassView(p, offlineAllowed = true) {
     tierName: p.tierName, holderName: p.holderName, status: p.status, checkedInAt: p.checkedInAt, checkedInGate: p.checkedInGate,
     checkedInBy: p.checkedInBy, blacklistReason: p.blacklistReason, rangeIndex: p.rangeIndex, batchNumber: p.batchNumber,
     isBatchTicket: p.isBatchTicket, testPayment: p.testPayment, scanAttempts: p.scanAttempts,
+    offlineGate: offlineAllowed ? p.offlineGate : undefined,
     qrSignature: '', holderPhone: '', pricePaidUSD: 0,
   };
 }
@@ -294,7 +295,7 @@ export function agentEventView(e) {
   return {
     id: e.id, code: e.code, title: e.title, category: e.category, organizerName: e.organizerName, venue: e.venue, city: e.city,
     eventDate: e.eventDate, status: e.status, onlineSale: e.onlineSale, description: '', organizerPhone: '', ownerId: '',
-    offlineScan: e.offlineScan ? { at: e.offlineScan.at, by: e.offlineScan.by } : undefined,
+    offlineScan: e.offlineScan ? { at: e.offlineScan.at, by: e.offlineScan.by, gates: e.offlineScan.gates } : undefined,
     commissionRatePercent: 0, tiers: (e.tiers || []).map(t => ({ id: t.id, name: t.name, capacity: t.capacity, sold: t.sold, priceUSD: 0 })),
   };
 }
@@ -429,8 +430,17 @@ export function updateEvent(db, u, id, body) {
     // 2.9.3 : le contrôle hors ligne est désactivé par défaut. Hors ligne, deux portiques ne se voient pas :
     // un même billet copié peut entrer deux fois. Seul l'administrateur l'autorise, événement par événement.
     if (!isAdmin(u)) throw new HttpError(403, 'Seul l\'administrateur autorise le contrôle hors ligne.');
-    ev.offlineScan = body.offlineScan ? { at: nowIso(), by: u.name, byId: u.id } : undefined;
-    changes.push(body.offlineScan ? 'contrôle hors ligne AUTORISÉ' : 'contrôle hors ligne désactivé');
+    if (body.offlineScan) {
+      // 2.9.5 : chaque lot de billets passe par UN seul portique. L'administrateur définit d'abord les portiques.
+      const gates = offlineGatesInput(body.offlineGates);
+      ev.offlineScan = { at: nowIso(), by: u.name, byId: u.id, gates };
+      const counts = assignOfflineGates(db, ev);
+      changes.push(`contrôle hors ligne AUTORISÉ — ${gates.length} portique(s) : ${gates.map(g => `${g} (${counts[g]} billet(s))`).join(', ')}`);
+    } else {
+      ev.offlineScan = undefined;
+      for (const p of db.passes) if (p.eventId === ev.id && p.offlineGate) p.offlineGate = undefined;
+      changes.push('contrôle hors ligne désactivé (portiques des lots retirés)');
+    }
   }
   if (Object.keys(next).length) {
     Object.assign(ev, next);
@@ -450,6 +460,58 @@ export function updateEvent(db, u, id, body) {
   return ev;
 }
 export const updateEventStatus = (db, u, id, status) => updateEvent(db, u, id, { status });
+
+// ---------------------------------------------------------------------------
+// Contrôle hors ligne : un portique par lot de billets (2.9.5)
+// ---------------------------------------------------------------------------
+/** Portiques autorisés pour le hors ligne : 1 à 20 noms distincts. */
+export const MAX_OFFLINE_GATES = 20;
+function offlineGatesInput(list) {
+  const gates = [];
+  for (const g of Array.isArray(list) ? list : []) {
+    const name = str(g, 60);
+    if (name && !gates.some(x => x.toLowerCase() === name.toLowerCase())) gates.push(name);
+  }
+  if (!gates.length) throw new HttpError(400, 'Définissez d\'abord les portiques de l\'événement (nombre et noms) : chaque lot de billets sera rattaché à un seul portique.');
+  if (gates.length > MAX_OFFLINE_GATES) throw new HttpError(400, `${MAX_OFFLINE_GATES} portiques au plus.`);
+  return gates;
+}
+/**
+ * Lot de billets : une plage (billets imprimés pour un revendeur), une commande en ligne, ou une vente au guichet
+ * (même référence de vente). Les billets d'un même lot passent par le même portique : une famille entre ensemble.
+ */
+export const lotOf = p => (p.batchId ? `plage:${p.batchId}` : p.orderId ? `cmd:${p.orderId}` : p.transactionReference ? `vente:${p.transactionReference}` : `billet:${p.id}`);
+/**
+ * Rattache chaque lot sans portique au portique le moins chargé (les plus gros lots d'abord). Un billet copié a le
+ * même code, donc le même portique : présenté une seconde fois, il est refusé par le téléphone de ce portique,
+ * même sans réseau. Renvoie le nombre de billets par portique.
+ */
+export function assignOfflineGates(db, ev) {
+  const gates = ev.offlineScan?.gates || [];
+  const counts = Object.fromEntries(gates.map(g => [g, 0]));
+  if (!gates.length) return counts;
+  const lots = new Map();
+  for (const p of db.passes) {
+    if (p.eventId !== ev.id) continue;
+    if (p.offlineGate && !(p.offlineGate in counts)) p.offlineGate = undefined;
+    if (p.offlineGate) { counts[p.offlineGate]++; continue; }
+    const k = lotOf(p);
+    if (!lots.has(k)) lots.set(k, []);
+    lots.get(k).push(p);
+  }
+  // Un lot dont une partie a déjà un portique garde ce portique.
+  const known = new Map();
+  for (const p of db.passes) if (p.eventId === ev.id && p.offlineGate) known.set(lotOf(p), p.offlineGate);
+  const pending = [...lots.entries()].sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1));
+  for (const [k, list] of pending) {
+    const gate = known.get(k) || gates.reduce((best, g) => (counts[g] < counts[best] ? g : best), gates[0]);
+    for (const p of list) p.offlineGate = gate;
+    counts[gate] += list.length;
+  }
+  return counts;
+}
+/** Billets créés pour un événement en contrôle hors ligne : leur lot reçoit aussitôt un portique. */
+function gateNewPasses(db, ev) { if (ev?.offlineScan?.gates?.length) assignOfflineGates(db, ev); }
 
 /** Places réservées par des paiements en ligne en cours, par « événement|catégorie ». */
 function reservedMap(db, now = Date.now()) {
@@ -570,6 +632,7 @@ export function sellPasses(db, u, input) {
   }
   tier.sold += qty;
   db.passes.unshift(...created);
+  gateNewPasses(db, ev);
   audit(db, u, 'Vente billets', `${qty} × ${tier.name} — ${ev.code} — ${holderName} — ${txRef}`);
   return created;
 }
@@ -624,6 +687,7 @@ export function generateBatch(db, u, body) {
   tier.sold += quantity;
   db.passes.unshift(...passes);
   db.batches.unshift(batch);
+  gateNewPasses(db, ev);
   audit(db, u, 'Génération plage', `${batchNumber} — ${quantity} × ${tier.name} — ${ev.code}`);
   return { batch, passes };
 }
@@ -726,10 +790,18 @@ export function scan(db, u, body, opts = {}) {
   }
   // Scan fait hors ligne alors que l'administrateur ne l'avait pas autorisé (ancienne application, téléphone
   // modifié) : le billet est quand même marqué utilisé (pas de seconde entrée), mais l'anomalie est tracée.
-  const offlineUnauthorized = !!opts.offline && !passEvent?.offlineScan;
+  // Autorisation 2.9.3 sans portiques définis (avant la 2.9.5) : ne vaut plus autorisation.
+  const offlineUnauthorized = !!opts.offline && !passEvent?.offlineScan?.gates?.length;
   if (offlineUnauthorized) {
     const g = log;
     log = (result, notes, p) => { const e = g(result, `${notes} — SCAN HORS LIGNE NON AUTORISÉ`, p); e.offlineUnauthorized = true; return e; };
+  }
+  // 2.9.5 : contrôle hors ligne autorisé → chaque lot passe par son seul portique (en ligne comme hors ligne).
+  // L'administrateur, au bureau, n'est pas limité.
+  if (passEvent?.offlineScan?.gates?.length && pass.offlineGate && !isAdmin(u)
+      && pass.offlineGate.toLowerCase() !== gate.toLowerCase() && pass.status === 'valid') {
+    log('invalid_unknown', `Mauvais portique : ce billet passe par « ${pass.offlineGate} »`, pass);
+    return { outcome: 'not_found', pass, wrongGate: true, expectedGate: pass.offlineGate, offlineUnauthorized: offlineUnauthorized || undefined };
   }
   pass.scanAttempts = (pass.scanAttempts || 0) + 1;
   if (pass.status === 'blacklisted' || pass.status === 'cancelled') {
@@ -928,6 +1000,7 @@ export function issueOrder(db, order, note) {
   }, used));
   tier.sold += passes.length;
   db.passes.unshift(...passes);
+  gateNewPasses(db, ev);
   // Trace comptable : l'argent arrive sur le compte d'encaissement ; la part de la commission est à virer sur le
   // compte des commissions, le reste revient à l'organisateur (reversement après clôture de l'événement, circuit de validation en quatre décisions).
   const commissionUSD = round2(fee * passes.length);

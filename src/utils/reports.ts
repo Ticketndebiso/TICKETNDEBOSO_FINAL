@@ -2,7 +2,7 @@
 // sommes dues par événement, trésorerie et virements, bilan d'un événement, journal des accès, analyse et objectifs.
 // Chaque rapport n'utilise que les données que la personne voit déjà à l'écran (mêmes droits, mêmes masquages).
 import { PAYOUT_STATUS_LABEL, PAYOUT_STEPS, type Analytics, type Dues, type DuesRow, type Transfer, type Treasury } from '../lib/api';
-import type { AccessLogEntry, EventTicketPass, OrganizerPayout, TicketingEvent } from '../types';
+import type { AccessLogEntry, EventTicketPass, OrganizerPayout, TicketBatchRange, TicketingEvent } from '../types';
 import { amount, cdfOnly, dayOf, esc, openPrint, rateNote, usdInWords, usdOnly, when, type PrintCtx } from './print';
 
 const sum = <T,>(list: T[], f: (x: T) => number) => list.reduce((n, x) => n + (f(x) || 0), 0);
@@ -243,4 +243,30 @@ ${a.events.map(e => `<tr><td>${esc(e.code)} ${esc(e.title)}<br><span class="sub"
 </tbody></table>` : ''}
 ${note(ctx)}`;
   openPrint(ctx, { title: 'Analyse et objectifs', body });
+}
+
+// ---------------------------------------------------------------------------
+// Répartition des portiques (contrôle hors ligne, 2.9.5)
+// ---------------------------------------------------------------------------
+export function printGateAssignment(ev: TicketingEvent, passes: EventTicketPass[], batches: TicketBatchRange[], ctx: PrintCtx) {
+  const gates = ev.offlineScan?.gates || [];
+  const mine = passes.filter(p => p.eventId === ev.id && p.status !== 'cancelled' && !p.testPayment);
+  const rows = gates.map(g => {
+    const ps = mine.filter(p => p.offlineGate === g);
+    const plages = batches.filter(b => b.eventId === ev.id && ps.some(p => p.batchId === b.id));
+    const orders = new Set(ps.filter(p => p.orderId).map(p => p.orderId)).size;
+    const sales = new Set(ps.filter(p => !p.batchId && !p.orderId).map(p => p.transactionReference || p.id)).size;
+    return { g, n: ps.length, plages, orders, sales, used: ps.filter(p => p.status === 'used').length };
+  });
+  const none = mine.filter(p => !p.offlineGate).length;
+  const body = `
+<h1>Répartition des portiques — ${esc(ev.code)} ${esc(ev.title)}</h1>
+<p class="muted">${esc(dayOf(ev.eventDate))} · ${esc(ev.venue)} · contrôle hors ligne autorisé par ${esc(ev.offlineScan?.by || '—')} le ${esc(dayOf(ev.offlineScan?.at))}. Chaque lot de billets (plage, commande en ligne, vente au guichet) passe par un seul portique ; un billet présenté ailleurs est refusé (« Mauvais portique »). Un seul téléphone par portique.</p>
+<table><thead><tr><th>Portique</th><th class="n">Billets</th><th class="n">Déjà entrés</th><th class="n">Commandes en ligne</th><th class="n">Ventes au guichet</th><th>Plages (revendeurs)</th></tr></thead><tbody>
+${rows.map(r => `<tr><td><b>${esc(r.g)}</b></td><td class="n">${int(r.n)}</td><td class="n">${int(r.used)}</td><td class="n">${int(r.orders)}</td><td class="n">${int(r.sales)}</td><td>${r.plages.map(b => `${esc(b.batchNumber)} — ${esc(b.name)}${b.distributorName ? ` (${esc(b.distributorName)})` : ''}, N° ${b.startNumber} à ${b.endNumber}`).join('<br>') || '—'}</td></tr>`).join('')}
+</tbody><tfoot><tr><td>Total</td><td class="n">${int(sum(rows, r => r.n))}</td><td class="n">${int(sum(rows, r => r.used))}</td><td class="n">${int(sum(rows, r => r.orders))}</td><td class="n">${int(sum(rows, r => r.sales))}</td><td></td></tr></tfoot></table>
+${none ? `<p class="muted"><b>${int(none)} billet(s) sans portique</b> : rechargez la page ; s'il en reste, retirez puis autorisez de nouveau le contrôle hors ligne.</p>` : ''}
+<h2>À communiquer</h2>
+<p>Aux revendeurs : le portique de chacune de leurs plages. Aux agents : leur portique, à choisir sur le téléphone. Aux acheteurs en ligne : le portique figure sur leur billet (« Entrée par : … »).</p>`;
+  openPrint(ctx, { title: 'Répartition des portiques', reference: ev.code, body });
 }

@@ -311,7 +311,7 @@ export const KolaPassApp: React.FC = () => {
             }}
             onUpdateEvent={(id, data) => mutate(() => op('PATCH', `/api/events/${id}`, data), 'Événement modifié.')}
             onSetOnlineSale={(id, open) => { mutate(() => op('PATCH', `/api/events/${id}`, { onlineSale: open }), open ? 'Vente en ligne ouverte.' : 'Vente en ligne fermée.').catch(() => {}); }}
-            onSetOfflineScan={(id, allowed) => { mutate(() => op('PATCH', `/api/events/${id}`, { offlineScan: allowed }), allowed ? 'Contrôle hors ligne autorisé pour cet événement.' : 'Contrôle hors ligne retiré : scan uniquement en ligne.').catch(() => {}); }}
+            onSetOfflineScan={(id, allowed, gates) => { mutate(() => op('PATCH', `/api/events/${id}`, { offlineScan: allowed, offlineGates: gates }), allowed ? 'Contrôle hors ligne autorisé : chaque lot de billets est rattaché à un portique.' : 'Contrôle hors ligne retiré : scan uniquement en ligne.').catch(() => {}); }}
             onSetEventStatus={(id, status) => { mutate(() => op('PATCH', `/api/events/${id}`, { status }), status === 'completed' ? 'Événement clôturé.' : 'Événement rouvert.').catch(() => {}); }}
             onRequestOrganizerPayout={payload => { mutate(() => op('POST', '/api/payouts', payload), 'Demande de reversement envoyée (Chef d\'entreprise, Responsable commercial, administrateur, puis transfert). Elle n\'est plus modifiable : écrivez au service financier pour toute correction.').catch(() => {}); }}
             onBlacklistPass={(id, reason) => { mutate(() => op('POST', `/api/passes/${id}/blacklist`, { reason }), 'Billet bloqué.').catch(() => {}); }}

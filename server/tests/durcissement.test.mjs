@@ -62,7 +62,7 @@ ok(sold.every(p => !st.includes(p.passCode)), 'point 1 : aucun code de billet co
 const agentPass = r.json.passes.find(p => p.id === sold[0].id);
 ok(/^E[^-]*-•+[A-Z2-9]{3}$/.test(agentPass.passCode), 'point 1 : l\'agent voit un code abrégé (affichage)', agentPass.passCode);
 ok(agentPass.offlineKey === '' && !st.includes(sold[0].qrSignature.replace('HMAC-SHA256:', '')), 'point 1 (2.9.3) : sans autorisation de l\'administrateur, aucune empreinte hors ligne ; signature absente');
-r = await admin('PATCH', `/api/events/${ev.id}`, { offlineScan: true });
+r = await admin('PATCH', `/api/events/${ev.id}`, { offlineScan: true, offlineGates: ['Porte A'] });
 ok(r.status === 200 && r.json.result.offlineScan?.by, 'point 1 (2.9.3) : l\'administrateur autorise le contrôle hors ligne');
 r = await agent('GET', '/api/state');
 ok(r.json.passes.find(p => p.id === sold[0].id).offlineKey === offlineKeyOf(sold[0].qrSignature) && r.json.events.find(e => e.id === ev.id).offlineScan, 'point 1 : empreinte hors ligne présente une fois autorisé');

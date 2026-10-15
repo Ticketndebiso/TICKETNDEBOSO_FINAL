@@ -225,6 +225,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
                       </button>
                       <p className="text-center text-sm"><strong>{p.holderName}</strong> · {p.tierName}</p>
                       <p className="text-center font-mono text-xs font-bold tracking-wider">{p.passCode}</p>
+                      {p.offlineGate && <p className="mt-2 rounded-xl border-2 border-sky-400 bg-sky-50 px-2 py-1 text-center text-xs font-black text-sky-900">Entrée par : {p.offlineGate}</p>}
                       <p className={`mt-2 rounded-xl border-2 px-2 py-1 text-center text-xs font-bold ${st[1]}`}>{st[0]}{p.testPayment ? ' · TEST' : ''}</p>
                       <div className="mt-3 grid grid-cols-2 gap-2">
                         <a href={link} target="_blank" rel="noreferrer" className="rounded-xl border-2 border-slate-300 py-2 text-center text-xs font-bold text-slate-800 hover:border-slate-800">Ouvrir</a>
@@ -336,6 +337,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
             <div className="flex justify-center"><SvgQrCode value={bigQr.qrPayload || bigQr.passCode} size={280} /></div>
             <p className="font-mono text-sm font-bold tracking-wider">{bigQr.passCode}</p>
             <p className="text-sm"><strong>{bigQr.holderName}</strong> · {bigQr.tierName}</p>
+            {bigQr.offlineGate && <p className="text-sm font-black text-sky-900">Entrée par : {bigQr.offlineGate}</p>}
             <p className="text-[11px] text-slate-500">Augmentez la luminosité de l'écran pour faciliter le scan.</p>
           </div>
         </Modal>

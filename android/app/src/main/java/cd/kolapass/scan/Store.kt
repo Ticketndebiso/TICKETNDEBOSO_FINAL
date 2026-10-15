@@ -20,6 +20,8 @@ data class CachedPass(
     val tierName: String,
     val status: String,
     val eventTitle: String,
+    /** 2.9.5 : portique du lot (contrôle hors ligne autorisé) ; vide sinon. */
+    val gate: String = "",
 ) {
     /** Identifiant local unique (empreinte, ou code complet si pas d'empreinte). */
     val uid: String get() = key.ifBlank { code }
@@ -112,7 +114,7 @@ class Store(context: Context) {
             val code = p.optString("passCode").uppercase()
             val key = p.optString("offlineKey").lowercase()
             if (code.isBlank() && key.isBlank()) continue
-            val c = CachedPass(code, key, p.optString("eventId"), p.optString("holderName"), p.optString("tierName"), p.optString("status"), p.optString("eventTitle"))
+            val c = CachedPass(code, key, p.optString("eventId"), p.optString("holderName"), p.optString("tierName"), p.optString("status"), p.optString("eventTitle"), p.optString("offlineGate"))
             if (key.isNotBlank()) byKey[key] = c else byCode[code] = c
         }
         // 2.9.3 : événements pour lesquels l'administrateur a autorisé le contrôle hors ligne.
@@ -120,7 +122,9 @@ class Store(context: Context) {
         val evs = json.optJSONArray("events") ?: JSONArray()
         for (i in 0 until evs.length()) {
             val e = evs.optJSONObject(i) ?: continue
-            if (e.optJSONObject("offlineScan") != null && e.optString("status") != "completed") off.add(e.optString("id"))
+            // 2.9.5 : autorisation valable seulement avec des portiques définis (un portique par lot de billets).
+            val gates = e.optJSONObject("offlineScan")?.optJSONArray("gates")
+            if (gates != null && gates.length() > 0 && e.optString("status") != "completed") off.add(e.optString("id"))
         }
         offlineEvents = off
         passIndex = byCode

@@ -31,6 +31,15 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.9.5 — hors ligne : un portique par lot de billets
+
+- **Avant d'autoriser le contrôle hors ligne, l'administrateur définit les portiques** de l'événement (nombre et noms, 20 au plus) et confirme qu'il y aura **un seul téléphone par portique**. Sans portiques, l'autorisation est refusée.
+- **Chaque lot de billets est rattaché à un seul portique** : une plage (revendeur), une commande en ligne ou une vente au guichet. Les lots sont répartis pour équilibrer les files ; les billets vendus ensuite reçoivent aussitôt leur portique. Un billet copié a le même portique que l'original : présenté une seconde fois, il est refusé par le téléphone de ce portique, même sans réseau.
+- Au mauvais portique, en ligne comme hors ligne : « MAUVAIS PORTIQUE → Porte B » ; le billet reste valable pour son portique. L'administrateur, au bureau, n'est pas limité.
+- L'acheteur voit « Entrée par : … » sur son billet ; nouveau rapport **Répartition des portiques** (Rapports et impressions) pour les agents et les revendeurs.
+- Une autorisation donnée en 2.9.3 ou 2.9.4 (sans portiques) ne vaut plus : autorisez de nouveau en définissant les portiques.
+- Texte du portique web aligné sur le scan en ligne. **Mettez à jour l'application Android des agents (2.9.5).**
+
 ## Nouveautés 2.9.4
 
 - Rapports et impressions : la période proposée commence bien le 1er du mois (heure de Kinshasa) ; bouton « Tous les bons de la période » lisible ; le bilan d'un événement n'affiche plus les catégories sans places.

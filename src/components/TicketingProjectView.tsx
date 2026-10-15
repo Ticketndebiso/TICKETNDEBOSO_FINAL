@@ -173,8 +173,8 @@ interface TicketingProjectViewProps {
   onSetEventStatus?: (eventId: string, status: 'upcoming' | 'completed') => void;
   /** Ouvre / ferme la vente en ligne d'un événement. */
   onSetOnlineSale?: (eventId: string, open: boolean) => void;
-  /** 2.9.3 : autorise / retire le contrôle hors ligne d'un événement (administrateur seul). */
-  onSetOfflineScan?: (eventId: string, allowed: boolean) => void;
+  /** 2.9.3 : autorise / retire le contrôle hors ligne d'un événement (administrateur seul) ; 2.9.5 : avec ses portiques. */
+  onSetOfflineScan?: (eventId: string, allowed: boolean, gates?: string[]) => void;
   /** Modification d'un événement (titre, lieu, date…). */
   onUpdateEvent?: (eventId: string, data: EventEdit) => Promise<unknown>;
   /** Solde reversable par événement (calculé par le serveur). */
@@ -208,6 +208,9 @@ export interface ScanOutcome {
   wrongEvent?: boolean;
   eventClosed?: boolean;
   testPass?: boolean;
+  /** 2.9.5 : contrôle hors ligne autorisé → ce billet passe par un autre portique. */
+  wrongGate?: boolean;
+  expectedGate?: string;
 }
 
 /** Code du billet contenu dans ce qui a été scanné (QR JSON signé, code seul ou code#suffixe). */
@@ -474,6 +477,8 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
 
   // Scanner state
   const [selectedGate, setSelectedGate] = useState(configuredGates[0]);
+  // 2.9.5 : définition des portiques avant d'autoriser le contrôle hors ligne.
+  const [offlineSetup, setOfflineSetup] = useState<{ ev: TicketingEvent; names: string[]; checked: boolean } | null>(null);
   const [scanEventId, setScanEventId] = useState('');
   const [scanInput, setScanInput] = useState('');
   const [isScanningActive, setIsScanningActive] = useState(true);
@@ -634,8 +639,14 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   // 2.9.3 : contrôle hors ligne possible seulement si l'administrateur l'a autorisé pour l'événement contrôlé
   // (ou, sans événement choisi, pour au moins un événement en cours).
   const offlineAllowed = scanEventId
-    ? !!events.find((e) => e.id === scanEventId)?.offlineScan
-    : events.some((e) => e.offlineScan && e.status !== 'completed');
+    ? !!events.find((e) => e.id === scanEventId)?.offlineScan?.gates?.length
+    : events.some((e) => e.offlineScan?.gates?.length && e.status !== 'completed');
+  // 2.9.5 : portiques proposés = ceux de l'événement contrôlé s'il est en contrôle hors ligne, sinon les portiques
+  // des paramètres (plus ceux des événements en contrôle hors ligne).
+  const scanEvent = scanEventId ? events.find((e) => e.id === scanEventId) : undefined;
+  const gateOptions = scanEvent?.offlineScan?.gates?.length
+    ? scanEvent.offlineScan.gates
+    : [...new Set([...configuredGates, ...events.filter((e) => e.offlineScan?.gates?.length && e.status !== 'completed').flatMap((e) => e.offlineScan!.gates!)])];
 
   // Scan Verification Engine
   const scanBusyRef = useRef(false);
@@ -674,7 +685,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       const passEvent = localPass ? events.find((e) => e.id === localPass!.eventId) : undefined;
       // 2.9.3 : hors ligne, deux portiques ne se voient pas (un billet copié entrerait deux fois). Seuls les
       // événements pour lesquels l'administrateur a autorisé le contrôle hors ligne se vérifient sans réseau.
-      if (localPass && !passEvent?.offlineScan) {
+      if (localPass && !passEvent?.offlineScan?.gates?.length) {
         if (soundEnabled) playAlertBuzzer();
         window.alert(`CONNEXION REQUISE\n\nLe contrôle hors ligne n'est pas autorisé par l'administrateur pour « ${localPass.eventTitle} ».\n\nNe laissez pas entrer : attendez le retour du réseau ou faites appel à un responsable.`);
         return;
@@ -683,6 +694,12 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       // 2.9.0 : mêmes refus qu'en ligne — billet de test (paiement simulé), autre événement que celui contrôlé,
       // événement clos.
       else if (localPass.testPayment || (scanEventId && localPass.eventId !== scanEventId) || passEvent?.status === 'completed' || passEvent?.closed) outcome = 'not_found';
+      else if (localPass.status === 'valid' && localPass.offlineGate && localPass.offlineGate.toLowerCase() !== selectedGate.toLowerCase() && !offlineUsedCodes.includes(cleanCode)) {
+        // 2.9.5 : chaque lot passe par son seul portique ; un billet copié est donc vu deux fois par le même poste.
+        if (soundEnabled) playAlertBuzzer();
+        setScanResult({ outcome: 'not_found', pass: localPass, wrongGate: true, expectedGate: localPass.offlineGate, scannedCode: cleanCode, gate: selectedGate, scannedBy: currentUserSession.name, offlineModeActive: true });
+        return;
+      }
       else if (localPass.status === 'blacklisted' || localPass.status === 'cancelled') outcome = 'blacklisted';
       else if (localPass.status === 'used' || offlineUsedCodes.includes(cleanCode)) outcome = 'fraud_duplicate';
       else outcome = 'valid_entry';
@@ -1283,8 +1300,11 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          const allow = !ev.offlineScan;
-                          if (!allow || window.confirm(`Autoriser le contrôle HORS LIGNE pour « ${ev.title} » ?\n\nSans réseau, les portiques ne se voient pas : un même billet copié peut entrer une fois à chaque portique hors ligne. La fraude n'est détectée qu'à la synchronisation.\n\nN'autorisez que si le réseau du site est vraiment insuffisant.`)) onSetOfflineScan(ev.id, allow);
+                          if (ev.offlineScan) {
+                            if (window.confirm(`Retirer le contrôle hors ligne de « ${ev.title} » ?\n\nLe scan redevient uniquement en ligne et les billets ne sont plus rattachés à un portique.`)) onSetOfflineScan(ev.id, false);
+                            return;
+                          }
+                          setOfflineSetup({ ev, names: (configuredGates.length ? configuredGates : ['Porte 1']).slice(0, 20), checked: false });
                         }}
                         className={`w-full rounded-lg border px-2 py-1 text-[11px] font-bold ${ev.offlineScan ? 'border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'}`}
                         title="Contrôle au portique sans connexion internet (désactivé par défaut)"
@@ -1292,6 +1312,16 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                         {ev.offlineScan ? `⚠ Hors ligne autorisé (${ev.offlineScan.by}) — retirer` : 'Scan en ligne uniquement — autoriser le hors ligne'}
                       </button>
                     )}
+                    {role === 'admin' && ev.offlineScan?.gates?.length ? (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-2 py-1.5 text-[11px] text-amber-950">
+                        <p className="font-bold">Un portique par lot de billets :</p>
+                        <ul className="mt-0.5 space-y-0.5">
+                          {ev.offlineScan.gates.map((g) => (
+                            <li key={g} className="flex justify-between gap-2"><span>{g}</span><span className="font-mono">{passes.filter((p) => p.eventId === ev.id && p.offlineGate === g).length} billet(s)</span></li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
                     {canManage && onSetOnlineSale && ev.status !== 'completed' && (
                       <button
                         type="button"
@@ -1717,7 +1747,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                     onChange={(e) => setSelectedGate(e.target.value)}
                     className="w-full rounded-xl border-2 border-sky-200 bg-sky-50 px-3 py-2 font-bold text-slate-900 focus:border-rose-600 focus:outline-none"
                   >
-                    {configuredGates.map((g) => (
+                    {(gateOptions.includes(selectedGate) ? gateOptions : [selectedGate, ...gateOptions]).map((g) => (
                       <option key={g} value={g}>{g}</option>
                     ))}
                   </select>
@@ -1867,10 +1897,11 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                         <AlertCircle className="h-6 w-6 text-slate-500 shrink-0" />
                         <div>
                           <div className="text-base font-black">
-                            {scanResult.wrongEvent ? 'AUTRE ÉVÉNEMENT' : scanResult.eventClosed ? 'ÉVÉNEMENT CLÔTURÉ' : scanResult.testPass ? 'BILLET DE TEST' : 'BILLET NON RÉPERTORIÉ'}
+                            {scanResult.wrongGate ? `MAUVAIS PORTIQUE → ${scanResult.expectedGate}` : scanResult.wrongEvent ? 'AUTRE ÉVÉNEMENT' : scanResult.eventClosed ? 'ÉVÉNEMENT CLÔTURÉ' : scanResult.testPass ? 'BILLET DE TEST' : 'BILLET NON RÉPERTORIÉ'}
                           </div>
                           <div className="text-xs text-slate-600">
-                            {scanResult.wrongEvent ? `Ce billet est pour : ${scanResult.pass?.eventTitle || 'un autre événement'}`
+                            {scanResult.wrongGate ? `Ce billet entre uniquement par « ${scanResult.expectedGate} ». Orientez la personne vers ce portique.`
+                              : scanResult.wrongEvent ? `Ce billet est pour : ${scanResult.pass?.eventTitle || 'un autre événement'}`
                               : scanResult.eventClosed ? 'Cet événement est terminé : entrée refusée.'
                               : scanResult.testPass ? 'Acheté en mode test (paiement simulé) : non valable.'
                               : 'Code QR introuvable ou signature invalide'}
@@ -2388,6 +2419,48 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
           </div>
         </div>
       )}
+
+      {offlineSetup && onSetOfflineScan && (() => {
+        const names = offlineSetup.names;
+        const clean = names.map((n) => n.trim()).filter(Boolean);
+        const dup = new Set(clean.map((n) => n.toLowerCase())).size !== clean.length;
+        const setCount = (n: number) => {
+          const k = Math.max(1, Math.min(20, Math.floor(n) || 1));
+          setOfflineSetup({ ...offlineSetup, names: Array.from({ length: k }, (_, i) => names[i] ?? `Porte ${i + 1}`) });
+        };
+        const ok = offlineSetup.checked && clean.length === names.length && !dup;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="dialog" aria-modal="true" aria-labelledby="offline-setup-title">
+            <div className="max-h-[92vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-2xl border-2 border-amber-300 bg-white p-5 shadow-xl">
+              <h2 id="offline-setup-title" className="text-base font-black text-slate-950">Contrôle hors ligne — {offlineSetup.ev.title}</h2>
+              <p className="text-xs text-slate-700">Sans réseau, les portiques ne se voient pas. Pour qu'un billet copié ne puisse pas entrer deux fois, <strong>chaque lot de billets passe par un seul portique</strong> : une plage (revendeur), une commande en ligne ou une vente au guichet. Le système répartit les lots entre les portiques pour équilibrer les files ; les billets vendus ensuite reçoivent aussitôt leur portique.</p>
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-800">Nombre de portiques sur le site
+                <input type="number" min={1} max={20} value={names.length} onChange={(e) => setCount(Number(e.target.value))} className="w-20 rounded-lg border-2 border-slate-300 px-2 py-1 text-xs" />
+              </label>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {names.map((n, i) => (
+                  <input key={i} aria-label={`Nom du portique ${i + 1}`} value={n} maxLength={60} onChange={(e) => { const next = [...names]; next[i] = e.target.value; setOfflineSetup({ ...offlineSetup, names: next }); }} className="rounded-lg border-2 border-slate-300 px-2 py-1.5 text-xs" />
+                ))}
+              </div>
+              {dup && <p className="text-xs font-bold text-rose-700">Deux portiques ont le même nom.</p>}
+              <ul className="list-disc space-y-1 pl-5 text-[11px] text-slate-600">
+                <li>Les noms doivent être ceux que les agents choisiront sur leur téléphone.</li>
+                <li><strong>Un seul téléphone par portique</strong> : deux téléphones hors ligne au même portique ne se voient pas non plus.</li>
+                <li>L'acheteur voit son portique sur son billet (« Entrée par : … ») ; imprimez la répartition (Rapports et impressions) pour les revendeurs et les agents.</li>
+                <li>Pour changer de portiques plus tard : retirez l'autorisation puis autorisez de nouveau (les lots sont alors répartis à nouveau).</li>
+              </ul>
+              <label className="flex items-start gap-2 text-xs font-semibold text-slate-800">
+                <input type="checkbox" checked={offlineSetup.checked} onChange={(e) => setOfflineSetup({ ...offlineSetup, checked: e.target.checked })} className="mt-0.5" />
+                J'ai vérifié sur le site le nombre de portiques et il y aura un seul téléphone par portique.
+              </label>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setOfflineSetup(null)} className="rounded-lg border-2 border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700">Annuler</button>
+                <button type="button" disabled={!ok} onClick={() => { onSetOfflineScan(offlineSetup.ev.id, true, clean); setOfflineSetup(null); }} className="rounded-lg border-2 border-amber-600 bg-amber-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">Autoriser et répartir les lots</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {editingEvent && onUpdateEvent && (
         <EventEditModal event={editingEvent} onClose={() => setEditingEvent(null)} onSave={data => onUpdateEvent(editingEvent.id, data)} />
