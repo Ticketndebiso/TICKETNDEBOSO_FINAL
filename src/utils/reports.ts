@@ -143,7 +143,7 @@ export function printEventReport(ev: TicketingEvent, data: { passes?: EventTicke
   const passes = (data.passes || []).filter(p => p.eventId === ev.id && !p.testPayment && p.status !== 'cancelled');
   const logs = (data.logs || []).filter(l => l.eventId === ev.id);
   const pays = data.payouts.filter(p => p.eventId === ev.id);
-  const tiers = ev.tiers.map(t => {
+  const tiers = ev.tiers.filter(t => t.capacity > 0 || t.sold > 0).map(t => {
     const ps = passes.filter(p => p.tierName === t.name);
     return { name: t.name, cap: t.capacity, sold: t.sold, price: t.priceUSD, gross: passes.length ? sum(ps, p => p.pricePaidUSD) : t.sold * t.priceUSD, used: ps.filter(p => p.status === 'used').length };
   });

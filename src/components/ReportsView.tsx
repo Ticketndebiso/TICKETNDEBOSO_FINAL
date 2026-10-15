@@ -19,12 +19,14 @@ interface Props {
 const card = 'space-y-3 rounded-2xl border-2 border-sky-200 bg-white p-4 shadow-xs';
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border-2 border-slate-800 bg-slate-800 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-700 disabled:opacity-40';
 const field = 'rounded-lg border-2 border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900';
-const iso = (d: Date) => d.toISOString().slice(0, 10);
+// Date du jour à Kinshasa (pas en UTC : le 1er du mois à 00 h serait encore le mois précédent en UTC).
+const iso = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Africa/Kinshasa' });
+const btn2 = 'inline-flex items-center gap-1.5 rounded-lg border-2 border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100 disabled:opacity-40';
 
 export const ReportsView: React.FC<Props> = ({ state, user, roleLabel, currency }) => {
   const today = new Date();
   const [cur, setCur] = useState<PrintCtx['currency']>(currency === 'CDF' ? 'BOTH' : 'USD');
-  const [from, setFrom] = useState(iso(new Date(today.getFullYear(), today.getMonth(), 1)));
+  const [from, setFrom] = useState(`${iso(today).slice(0, 8)}01`);
   const [to, setTo] = useState(iso(today));
   const [status, setStatus] = useState<'all' | 'open' | 'completed' | 'rejected'>('all');
   const [eventId, setEventId] = useState('');
@@ -87,7 +89,7 @@ export const ReportsView: React.FC<Props> = ({ state, user, roleLabel, currency 
               <button type="button" className={btn} disabled={!selectedPayout} onClick={() => selectedPayout && printPayoutVoucher(selectedPayout, ctx, codeOf(selectedPayout.eventId))}><Printer className="h-3.5 w-3.5" /> Imprimer le bon</button>
             </div>
           ) : <p className="text-xs text-slate-500">Aucune demande de reversement.</p>}
-          <button type="button" className={`${btn} border-slate-300 bg-white text-slate-800 hover:bg-slate-100`} disabled={!periodPayouts.length} onClick={() => printPayoutVouchers(periodPayouts, ctx, codeOf)}>
+          <button type="button" className={btn2} disabled={!periodPayouts.length} onClick={() => printPayoutVouchers(periodPayouts, ctx, codeOf)}>
             <Printer className="h-3.5 w-3.5" /> Tous les bons de la période ({periodPayouts.length})
           </button>
         </section>
