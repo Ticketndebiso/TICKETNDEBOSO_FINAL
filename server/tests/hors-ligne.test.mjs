@@ -1,11 +1,12 @@
-// 2.9.3 / 2.9.5 : scan uniquement en ligne par défaut ; hors ligne : un portique par lot de billets ; le contrôle hors ligne n'est autorisé que par l'administrateur,
-// événement par événement. Doublons découverts à la synchronisation, scans hors ligne non autorisés.
+// 2.9.3 → 2.10.0 : portiques par catégorie définis à la création (Standard ; VIP et VVIP d'office) ; scan en ligne
+// par catégorie de portique ; hors ligne (autorisé par l'administrateur ou l'organisateur) : un portique par billet
+// (lot) ; listes reçues à l'avance par les agents ; doublons et scans hors ligne non autorisés signalés.
 // Autonome : node server/tests/hors-ligne.test.mjs
 import http from 'node:http';
 import { createApp } from '../app.mjs';
 import { createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
-import { offlineKeyOf, updateEvent } from '../kolapass.mjs';
+import { offlineKeyOf, updateEvent, eventGatesInput } from '../kolapass.mjs';
 import { TEAM } from './equipe.mjs';
 
 let passed = 0;
@@ -39,125 +40,142 @@ const admin = client(B, newIp());
 let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026', team: TEAM });
 ok(r.status === 201, 'administrateur créé');
 await store.write(d => { d.users.find(u => u.login === 'chef').email = 'admin@exemple.cd'; });
-const mkEvent = async title => (await admin('POST', '/api/events', {
-  title, venue: 'Stade des Martyrs', city: 'Kinshasa', eventDate: new Date(Date.now() + 10 * 86400_000).toISOString(),
-  standardPriceUSD: 10, standardCap: 200, vipPriceUSD: 0, vipCap: 0, vvipPriceUSD: 0, vvipCap: 0,
-})).json.result;
-const ev = await mkEvent('Concert Fleuve');
-const ev2 = await mkEvent('Match Vita');
-ok(!ev.offlineScan && !ev2.offlineScan, 'nouvel événement : contrôle hors ligne désactivé par défaut');
-r = await admin('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Guichet', quantity: 4 });
-const sold = r.json.result.passes;
-r = await admin('POST', '/api/passes/sell', { eventId: ev2.id, tierName: 'Standard', holderName: 'Guichet', quantity: 2 });
-const sold2 = r.json.result.passes;
+const when = new Date(Date.now() + 10 * 86400_000).toISOString();
+const base = { venue: 'Stade des Martyrs', city: 'Kinshasa', eventDate: when, standardPriceUSD: 10, standardCap: 200 };
 
-r = await admin('POST', '/api/users', { name: 'Agent Porte A', login: 'agent.a', role: 'agent' });
-const agentA = client(B, newIp());
-await agentA('POST', '/api/auth/login', { login: 'agent.a', password: r.json.temporaryPassword });
-await agentA('POST', '/api/auth/password', { currentPassword: r.json.temporaryPassword, newPassword: 'Porte-A-Kin-2026' });
-r = await admin('POST', '/api/users', { name: 'Agent Porte B', login: 'agent.b', role: 'agent' });
-const agentB = client(B, newIp());
-await agentB('POST', '/api/auth/login', { login: 'agent.b', password: r.json.temporaryPassword });
-await agentB('POST', '/api/auth/password', { currentPassword: r.json.temporaryPassword, newPassword: 'Porte-B-Kin-2026' });
+// 1. Création : les portiques sont obligatoires ; VIP et VVIP ajoutés d'office
+r = await admin('POST', '/api/events', { ...base, title: 'Sans portiques', vipPriceUSD: 30, vipCap: 50 });
+ok(r.status === 400 && /portiques Standard/.test(r.json.error), 'création sans nombre de portiques : refusée', r.json);
+r = await admin('POST', '/api/events', { ...base, title: 'Nom réservé', standardGates: ['Porte A', 'VIP'] });
+ok(r.status === 400 && /réservés/.test(r.json.error), 'les noms « VIP » et « VVIP » sont réservés');
+r = await admin('POST', '/api/events', { ...base, title: 'Trop', gateCount: 21 });
+ok(r.status === 400, '20 portiques Standard au plus');
+r = await admin('POST', '/api/events', { ...base, title: 'Concert Fleuve', gateCount: 2, vipPriceUSD: 30, vipCap: 50, vvipPriceUSD: 80, vvipCap: 20 });
+const ev = r.json.result;
+ok(r.status < 300 && JSON.stringify(ev.gates) === JSON.stringify([{ name: 'Porte 1', kind: 'Standard' }, { name: 'Porte 2', kind: 'Standard' }, { name: 'VIP', kind: 'VIP' }, { name: 'VVIP', kind: 'VVIP' }]), 'gateCount 2 + VIP + VVIP : quatre portiques créés, catégorisés', ev.gates);
+r = await admin('POST', '/api/events', { ...base, title: 'Match Vita', standardGates: ['Tribune Nord', ' Tribune Sud ', 'tribune nord'] });
+const ev2 = r.json.result;
+ok(JSON.stringify(ev2.gates.map(g => g.name)) === '["Tribune Nord","Tribune Sud"]', 'noms de portiques nettoyés et dédoublonnés ; pas de VIP sans catégorie VIP');
+const g3 = eventGatesInput({ gateCount: 0 }, [{ name: 'Standard', capacity: 0 }, { name: 'VIP', capacity: 40 }], true);
+ok(JSON.stringify(g3) === '[{"name":"VIP","kind":"VIP"}]', 'gala VIP seulement : aucun portique Standard exigé, portique VIP créé');
+ok(!ev.offlineScan, 'nouvel événement : contrôle hors ligne désactivé par défaut');
 
-// 1. Par défaut : aucune empreinte hors ligne chez les agents (le téléphone ne peut rien vérifier sans réseau)
-r = await agentA('GET', '/api/state');
-ok(r.json.passes.length === 6 && r.json.passes.every(p => p.offlineKey === ''), 'par défaut : aucune empreinte hors ligne envoyée aux agents');
-ok(r.json.events.every(e => !e.offlineScan), 'par défaut : les événements vus par l\'agent sont « en ligne uniquement »');
+const sell = (e, tierName, q, holderName = 'Guichet') => admin('POST', '/api/passes/sell', { eventId: e.id, tierName, holderName, quantity: q }).then(x => x.json.result.passes);
+const std = await sell(ev, 'Standard', 4), vip = await sell(ev, 'VIP', 2), vvip = await sell(ev, 'VVIP', 1), other = await sell(ev2, 'Standard', 2);
 
-// 2. Seul l'administrateur autorise, et seulement après avoir défini les portiques (2.9.5)
-r = await agentA('PATCH', `/api/events/${ev.id}`, { offlineScan: true, offlineGates: ['Porte A', 'Porte B'] });
+const agent = async (login, name) => {
+  const t = (await admin('POST', '/api/users', { name, login, role: 'agent' })).json.temporaryPassword;
+  const c = client(B, newIp());
+  await c('POST', '/api/auth/login', { login, password: t });
+  await c('POST', '/api/auth/password', { currentPassword: t, newPassword: `Gombe-${name.length}-Kinshasa-2026x` });
+  return c;
+};
+const a1 = await agent('agent.p1', 'Agent Porte 1'), a2 = await agent('agent.p2', 'Agent Porte 2'), aV = await agent('agent.vip', 'Agent VIP');
+
+// 2. Listes reçues à l'avance par les agents ; liste réduite au portique VIP / VVIP
+r = await a1('GET', '/api/state');
+ok(r.json.passes.length === 9 && r.json.passes.every(p => p.offlineKey), 'les agents reçoivent à l\'avance les listes de tous les billets des événements en cours');
+ok(['Porte 1', 'Porte 2', 'VIP', 'VVIP', 'Tribune Nord'].every(g => r.json.settings.gates.includes(g)) && r.json.events.find(e => e.id === ev.id).gates.length === 4, 'portiques des événements proposés aux agents');
+r = await aV('GET', '/api/state?liste=premium');
+ok(r.json.passes.length === 3 && r.json.passes.every(p => ['VIP', 'VVIP'].includes(p.tierName)), 'agent au portique VIP : seulement les billets VIP et VVIP', r.json.passes.map(p => p.tierName));
+
+// 3. En ligne : un Standard passe par n'importe quel portique Standard, jamais par VIP / VVIP
+r = await a1('POST', '/api/scan', { code: std[0].qrPayload, gate: 'VIP' });
+ok(r.json.result.outcome === 'not_found' && r.json.result.wrongGate && /Porte 1 ou Porte 2/.test(r.json.result.gateMessage) && /scan sécurisé/.test(r.json.result.gateMessage), 'billet Standard au portique VIP : refusé, « Veuillez vous présenter au portique : Porte 1 ou Porte 2 »', r.json.result);
+r = await a1('POST', '/api/scan', { code: std[0].qrPayload, gate: 'VVIP' });
+ok(r.json.result.wrongGate === true, 'billet Standard au portique VVIP : refusé');
+r = await a1('POST', '/api/scan', { code: std[0].qrPayload, gate: 'Porte 2' });
+ok(r.json.result.outcome === 'valid_entry', 'billet Standard à un portique Standard (Porte 2) : validé');
+r = await a1('POST', '/api/scan', { code: std[1].qrPayload, gate: 'porte 1' });
+ok(r.json.result.outcome === 'valid_entry', 'autre billet Standard à l\'autre portique Standard (majuscules indifférentes) : validé');
+r = await aV('POST', '/api/scan', { code: vip[0].qrPayload, gate: 'Porte 1' });
+ok(r.json.result.wrongGate && r.json.result.expectedGate === 'VIP', 'billet VIP au portique Standard : refusé, portique VIP indiqué');
+r = await aV('POST', '/api/scan', { code: vvip[0].qrPayload, gate: 'VIP' });
+ok(r.json.result.wrongGate && r.json.result.expectedGate === 'VVIP', 'billet VVIP au portique VIP : refusé, portique VVIP indiqué');
+r = await aV('POST', '/api/scan', { code: vip[0].qrPayload, gate: 'VIP' });
+ok(r.json.result.outcome === 'valid_entry', 'billet VIP au portique VIP : validé');
+r = await admin('GET', '/api/state');
+ok(r.json.passes.find(p => p.id === vvip[0].id).status === 'valid' && r.json.logs.some(l => l.passId === vvip[0].id && /Mauvais portique/.test(l.notes)), 'un billet refusé au mauvais portique reste valable ; refus au journal');
+r = await admin('POST', '/api/scan', { code: vvip[0].qrPayload, gate: 'Bureau' });
+ok(r.json.result.outcome === 'valid_entry', 'l\'administrateur (au bureau) n\'est pas limité par les portiques');
+
+// 4. Autorisation hors ligne : administrateur ou organisateur propriétaire, jamais un agent
+r = await a1('PATCH', `/api/events/${ev.id}`, { offlineScan: true });
 ok(r.status === 403, 'un agent ne peut pas autoriser le hors ligne', r);
-await store.write(d => { d.events.find(e => e.id === ev.id).ownerId = 'org-test'; });
+await store.write(d => { d.events.find(e => e.id === ev2.id).ownerId = 'org-test'; });
+let res2;
+await store.write(d => { res2 = updateEvent(d, { id: 'org-test', role: 'organizer', name: 'Organisatrice Vita' }, ev2.id, { offlineScan: true }); });
+ok(res2.offlineScan?.by === 'Organisatrice Vita' && res2.offlineScan.gates.join() === 'Tribune Nord,Tribune Sud', 'l\'organisateur / partenaire propriétaire peut autoriser le hors ligne de son événement');
 let err;
-try { await store.write(d => updateEvent(d, { id: 'org-test', role: 'organizer', name: 'Organisateur' }, ev.id, { offlineScan: true, offlineGates: ['Porte A'] })); } catch (e) { err = e; }
-ok(err?.status === 403 && /administrateur/.test(err.message), 'l\'organisateur propriétaire ne peut pas autoriser le hors ligne', err?.message);
+try { await store.write(d => updateEvent(d, { id: 'autre-orga', role: 'organizer', name: 'Autre' }, ev.id, { offlineScan: true })); } catch (e) { err = e; }
+ok(err?.status === 403, 'un autre organisateur ne peut pas');
+
+// Deux autres ventes Standard avant l'autorisation : lots de 4, 2, 2 (dont 2 déjà entrés)
+const saleB = await sell(ev, 'Standard', 2, 'Famille Mbuyi'), saleC = await sell(ev, 'Standard', 2, 'Famille Kalala');
 r = await admin('PATCH', `/api/events/${ev.id}`, { offlineScan: true });
-ok(r.status === 400 && /portiques/.test(r.json.error), '2.9.5 : sans portiques définis, l\'autorisation est refusée', r.json);
-r = await admin('PATCH', `/api/events/${ev.id}`, { offlineScan: true, offlineGates: Array.from({ length: 21 }, (_, i) => `P${i}`) });
-ok(r.status === 400, '2.9.5 : 20 portiques au plus');
-// Deux autres ventes au guichet avant l'autorisation : trois lots (4, 2 et 2 billets)
-const saleB = (await admin('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Famille Mbuyi', quantity: 2 })).json.result.passes;
-const saleC = (await admin('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Famille Kalala', quantity: 2 })).json.result.passes;
-r = await admin('PATCH', `/api/events/${ev.id}`, { offlineScan: true, offlineGates: ['Porte A', ' Porte B ', 'porte a'] });
-ok(r.status === 200 && r.json.result.offlineScan?.by === 'Admin' && JSON.stringify(r.json.result.offlineScan.gates) === '["Porte A","Porte B"]', 'l\'administrateur autorise avec ses portiques (noms nettoyés, doublons retirés, auteur tracé)', r.json.result.offlineScan);
+ok(r.status === 200 && r.json.result.offlineScan.gates.join() === 'Porte 1,Porte 2,VIP,VVIP', 'l\'administrateur autorise : portiques de l\'événement repris (définis à la création)');
 r = await admin('GET', '/api/state');
-ok(r.json.audit.some(a => /contrôle hors ligne AUTORISÉ — 2 portique/.test(JSON.stringify(a))), 'autorisation et répartition inscrites au journal d\'audit');
 const gateOf = id => r.json.passes.find(p => p.id === id)?.offlineGate;
-ok(sold.every(p => gateOf(p.id) === gateOf(sold[0].id)) && saleB.every(p => gateOf(p.id) === gateOf(saleB[0].id)) && saleC.every(p => gateOf(p.id) === gateOf(saleC[0].id)), 'chaque lot (vente au guichet) est rattaché à un seul portique');
+ok(vip.every(p => gateOf(p.id) === 'VIP') && vvip.every(p => gateOf(p.id) === 'VVIP'), 'hors ligne : billets VIP rattachés au portique VIP, VVIP au portique VVIP');
+ok([std, saleB, saleC].every(l => l.every(p => gateOf(p.id) === gateOf(l[0].id) && /^Porte [12]$/.test(gateOf(p.id)))), 'chaque lot Standard rattaché à un seul portique Standard');
 const load = g => r.json.passes.filter(p => p.eventId === ev.id && p.offlineGate === g).length;
-ok(gateOf(sold[0].id) === 'Porte A' && load('Porte A') === 4 && load('Porte B') === 4, 'lots répartis pour équilibrer les portiques (4 et 4)', { A: load('Porte A'), B: load('Porte B') });
-ok(r.json.passes.filter(p => p.eventId === ev2.id).every(p => !p.offlineGate), 'les billets d\'un événement non autorisé n\'ont pas de portique');
-// Ventes après l'autorisation : le lot reçoit aussitôt le portique le moins chargé
-const saleD = (await admin('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Retardataire', quantity: 1 })).json.result.passes;
+ok(load('Porte 1') === 4 && load('Porte 2') === 4, 'lots Standard répartis pour équilibrer les portiques (4 et 4)', { p1: load('Porte 1'), p2: load('Porte 2') });
+r = await admin('GET', '/api/state');
+ok(r.json.audit.some(a => /contrôle hors ligne AUTORISÉ — 4 portique/.test(JSON.stringify(a))), 'autorisation et répartition au journal d\'audit');
+const saleD = await sell(ev, 'Standard', 1, 'Retardataire');
 const plage = (await admin('POST', '/api/batches', { eventId: ev.id, tierName: 'Standard', startNumber: 1, endNumber: 3, distributorName: 'Revendeur Matonge' })).json.result;
+const vipLate = await sell(ev, 'VIP', 1, 'VIP tardif');
 r = await admin('GET', '/api/state');
-ok(gateOf(saleD[0].id) === 'Porte A', 'billet vendu après l\'autorisation : portique attribué aussitôt');
-ok(plage.passes.every(p => gateOf(p.id) === 'Porte B'), 'plage créée après l\'autorisation : toute la plage au même portique (le moins chargé)');
+ok(/^Porte [12]$/.test(gateOf(saleD[0].id)) && plage.passes.every(p => gateOf(p.id) === gateOf(plage.passes[0].id)) && gateOf(vipLate[0].id) === 'VIP', 'billets vendus après l\'autorisation : portique attribué aussitôt, selon la catégorie');
+const sig0 = std[2].qrSignature.replace('HMAC-SHA256:', '');
+const pub = await fetch(`${B}/api/public/ticket?c=${std[2].passCode}&s=${sig0}`).then(x => x.json());
+ok(pub.entryGate === gateOf(std[2].id), 'le billet de l\'acheteur indique son portique (« Entrée par »)', pub);
 
-r = await agentA('GET', '/api/state');
-const pA = r.json.passes.find(p => p.id === sold[0].id);
-const pOther = r.json.passes.find(p => p.id === sold2[0].id);
-ok(pA.offlineKey === offlineKeyOf(sold[0].qrSignature) && pA.offlineGate === 'Porte A' && pOther.offlineKey === '' && !pOther.offlineGate, 'empreintes et portiques envoyés seulement pour l\'événement autorisé');
-const agEv = r.json.events.find(e => e.id === ev.id);
-ok(agEv.offlineScan?.by === 'Admin' && !agEv.offlineScan.byId && agEv.offlineScan.gates.length === 2, 'l\'agent voit l\'autorisation et les portiques (sans identifiant interne)');
-ok(['Porte A', 'Porte B'].every(g => r.json.settings.gates.includes(g)), 'les portiques de l\'événement sont proposés sur le téléphone de l\'agent');
-const sig0 = sold[0].qrSignature.replace('HMAC-SHA256:', '');
-const pub = await fetch(`${B}/api/public/ticket?c=${sold[0].passCode}&s=${sig0}`).then(x => x.json());
-ok(pub.entryGate === 'Porte A', 'le billet de l\'acheteur indique son portique (« Entrée par »)', pub);
-
-// 3. Billet copié présenté à deux portiques : refusé au mauvais portique, même s'il est le premier
+// 5. Hors ligne : au mauvais portique, refus avec le message ; au bon portique, validé directement
+const right = gateOf(std[2].id), wrong = right === 'Porte 1' ? 'Porte 2' : 'Porte 1';
+r = await a2('POST', '/api/scan', { code: std[2].qrPayload, gate: wrong });
+ok(r.json.result.wrongGate && r.json.result.gateMessage === `Veuillez vous présenter au portique : ${right} pour un scan sécurisé.`, 'mauvais portique Standard : « Veuillez vous présenter au portique : … pour un scan sécurisé »', r.json.result);
 const t1 = new Date(Date.now() - 120_000).toISOString(), t2 = new Date(Date.now() - 60_000).toISOString();
-r = await agentB('POST', '/api/scan', { code: sold[1].qrPayload, gate: 'Porte B' });
-ok(r.json.result.outcome === 'not_found' && r.json.result.wrongGate === true && r.json.result.expectedGate === 'Porte A', 'en ligne : billet présenté au mauvais portique refusé, avec le bon portique indiqué', r.json.result);
+r = await a2('POST', '/api/scan/sync', { scans: [{ qr: std[2].qrPayload, gate: wrong, timestamp: t1 }] });
+ok(r.json.result.results[0].outcome === 'not_found', 'synchronisé depuis le mauvais portique : aucune entrée enregistrée');
+r = await a1('POST', '/api/scan/sync', { scans: [{ qr: std[2].qrPayload, gate: right, timestamp: t2 }] });
+ok(r.json.result.results[0].outcome === 'valid_entry', 'au bon portique : validé directement');
+mails.length = 0;
+r = await a2('POST', '/api/scan/sync', { scans: [{ qr: std[2].qrPayload, gate: right, timestamp: t2 }] });
+ok(r.json.result.results[0].outcome === 'fraud_duplicate', 'deuxième téléphone au même portique (contraire à la règle) : doublon signalé');
+ok(mails.some(m => m.to === 'admin@exemple.cd' && /Alerte portique/.test(m.subject) && /DÉJÀ ENTRÉ/.test(m.text)), 'alerte e-mail immédiate aux administrateurs');
+
+// 6. Scan hors ligne sur un événement non autorisé : marqué utilisé, anomalie tracée
+await store.write(d => { const e = d.events.find(x => x.id === ev2.id); e.offlineScan = undefined; });
+mails.length = 0;
+r = await a1('POST', '/api/scan/sync', { scans: [{ qr: other[0].qrPayload, gate: 'Tribune Nord', timestamp: t2 }] });
+ok(r.json.result.results[0].outcome === 'valid_entry' && r.json.result.results[0].offlineUnauthorized === true, 'scan hors ligne non autorisé : signalé, billet consommé');
 r = await admin('GET', '/api/state');
-ok(r.json.passes.find(p => p.id === sold[1].id).status === 'valid' && r.json.logs.some(l => l.passId === sold[1].id && /Mauvais portique/.test(l.notes)), 'le billet reste valable pour son portique ; le refus est au journal');
-r = await agentB('POST', '/api/scan/sync', { scans: [{ qr: sold[1].qrPayload, gate: 'Porte B', timestamp: t1 }] });
-ok(r.json.result.results[0].outcome === 'not_found', 'hors ligne puis synchronisé : un scan au mauvais portique n\'enregistre pas d\'entrée');
-r = await agentA('POST', '/api/scan/sync', { scans: [{ qr: sold[1].qrPayload, gate: 'Porte A', timestamp: t2 }] });
-ok(r.json.result.results[0].outcome === 'valid_entry', 'au bon portique : entrée enregistrée');
-// Deux téléphones au MÊME portique (contraire à la règle) : le doublon est signalé à la synchronisation
-mails.length = 0;
-r = await agentB('POST', '/api/scan/sync', { scans: [{ qr: sold[1].qrPayload, gate: 'Porte A', timestamp: t2 }] });
-ok(r.json.result.results[0].outcome === 'fraud_duplicate', 'même portique, deuxième téléphone : doublon signalé « déjà entré »', r.json.result);
-ok(mails.some(m => m.to === 'admin@exemple.cd' && /Alerte portique/.test(m.subject) && /DÉJÀ ENTRÉ/.test(m.text) && /Agent Porte B/.test(m.text)), 'les administrateurs reçoivent une alerte immédiate (doublon découvert à la synchronisation)', mails);
-r = await admin('POST', '/api/scan', { code: saleB[0].qrPayload, gate: 'Bureau' });
-ok(r.json.result.outcome === 'valid_entry', 'l\'administrateur (au bureau) n\'est pas limité par le portique');
+ok(r.json.logs.some(l => l.passId === other[0].id && l.offlineUnauthorized && /HORS LIGNE NON AUTORISÉ/.test(l.notes)) && mails.some(m => /n'était pas autorisé/.test(m.text)), 'journal et e-mail : scan hors ligne non autorisé');
 
-// 4. Scan hors ligne sur un événement NON autorisé (ancienne application) : billet marqué utilisé, anomalie tracée
-mails.length = 0;
-r = await agentA('POST', '/api/scan/sync', { scans: [{ qr: sold2[0].qrPayload, gate: 'Porte A', timestamp: t2 }] });
-const res = r.json.result.results[0];
-ok(res.outcome === 'valid_entry' && res.offlineUnauthorized === true, 'scan hors ligne non autorisé : signalé (et le billet ne pourra plus resservir)', res);
-r = await agentB('POST', '/api/scan', { code: sold2[0].qrPayload, gate: 'Porte B' });
-ok(r.json.result.outcome === 'fraud_duplicate', 'le même billet présenté ensuite en ligne est refusé');
+// 7. Portiques modifiés pendant le hors ligne : billets répartis à nouveau ; retrait de l'autorisation
+r = await admin('PATCH', `/api/events/${ev.id}`, { standardGates: ['Porte 1', 'Porte 3'] });
+ok(r.status === 200 && r.json.result.gates.map(g => g.name).join() === 'Porte 1,Porte 3,VIP,VVIP', 'portiques Standard modifiés (VIP / VVIP gardés)');
 r = await admin('GET', '/api/state');
-const lg = r.json.logs.find(l => l.passId === sold2[0].id && l.offlineUnauthorized);
-ok(lg && /HORS LIGNE NON AUTORISÉ/.test(lg.notes), 'journal des accès : scan hors ligne non autorisé clairement marqué', lg);
-ok(mails.some(m => /n'était pas autorisé/.test(m.text)), 'les administrateurs sont prévenus du scan hors ligne non autorisé');
-
-// 5. Scan en ligne au bon portique : entrée normale ; synchronisation sans doublon : pas d'alerte
-mails.length = 0;
-r = await agentA('POST', '/api/scan', { code: sold[2].qrPayload, gate: 'porte a' });
-ok(r.json.result.outcome === 'valid_entry' && !r.json.result.offlineUnauthorized, 'scan en ligne au bon portique (majuscules indifférentes) : entrée normale');
-r = await agentA('POST', '/api/scan/sync', { scans: [{ qr: sold[3].qrPayload, gate: 'Porte A', timestamp: t2 }] });
-ok(r.json.result.results[0].outcome === 'valid_entry' && !r.json.result.results[0].offlineUnauthorized && mails.length === 0, 'synchronisation autorisée et sans doublon : pas d\'alerte');
-
-// 6. Autorisation d'avant la 2.9.5 (sans portiques) : ne vaut plus autorisation
-await store.write(d => { d.events.find(e => e.id === ev2.id).offlineScan = { at: new Date().toISOString(), by: 'Ancien' }; });
-r = await agentA('GET', '/api/state');
-ok(r.json.passes.filter(p => p.eventId === ev2.id).every(p => p.offlineKey === ''), 'autorisation 2.9.3 sans portiques : aucune empreinte hors ligne envoyée');
-await store.write(d => { d.events.find(e => e.id === ev2.id).offlineScan = undefined; });
-
-// 7. Retrait par l'administrateur
+ok(r.json.passes.filter(p => p.eventId === ev.id && p.tierName === 'Standard').every(p => ['Porte 1', 'Porte 3'].includes(p.offlineGate)), 'les billets de l\'ancien portique sont rattachés aux portiques restants');
 r = await admin('PATCH', `/api/events/${ev.id}`, { offlineScan: false });
-ok(r.status === 200 && !r.json.result.offlineScan, 'l\'administrateur retire l\'autorisation');
-r = await agentA('GET', '/api/state');
-ok(r.json.passes.every(p => p.offlineKey === '' && !p.offlineGate), 'après retrait : plus d\'empreinte ni de portique chez les agents');
-r = await agentB('POST', '/api/scan', { code: plage.passes[0].qrPayload, gate: 'Porte A' });
-ok(r.json.result.outcome === 'valid_entry', 'après retrait : plus de contrainte de portique (scan en ligne)');
-r = await admin('PATCH', `/api/events/${ev.id}`, { offlineScan: false });
-ok(r.status === 400, 'retirer une autorisation déjà retirée : « aucune modification »');
+ok(r.status === 200 && !r.json.result.offlineScan && r.json.result.gates.length === 4, 'retrait de l\'autorisation : portiques de l\'événement conservés');
+r = await a1('GET', '/api/state');
+ok(r.json.passes.filter(p => p.eventId === ev.id).every(p => !p.offlineGate), 'après retrait : plus de portique imposé par billet');
+r = await a1('POST', '/api/scan', { code: saleD[0].qrPayload, gate: 'Porte 3' });
+ok(r.json.result.outcome === 'valid_entry', 'après retrait : un Standard passe de nouveau par n\'importe quel portique Standard');
+r = await a1('POST', '/api/scan', { code: vipLate[0].qrPayload, gate: 'Porte 3' });
+ok(r.json.result.wrongGate === true, 'après retrait : un VIP reste refusé au portique Standard');
+
+// 8. Événement ancien sans portiques : aucune contrainte en ligne ; hors ligne : portiques à saisir
+await store.write(d => { d.events.find(x => x.id === ev2.id).gates = undefined; });
+r = await a1('POST', '/api/scan', { code: other[1].qrPayload, gate: 'Où que ce soit' });
+ok(r.json.result.outcome === 'valid_entry', 'événement d\'avant la 2.10 (sans portiques) : pas de contrainte de portique');
+await store.write(d => { const e = d.events.find(x => x.id === ev2.id); e.ownerId = undefined; });
+r = await admin('PATCH', `/api/events/${ev2.id}`, { offlineScan: true });
+ok(r.status === 400 && /portiques/.test(r.json.error), 'hors ligne sur un événement sans portiques : portiques à définir d\'abord');
+r = await admin('PATCH', `/api/events/${ev2.id}`, { offlineScan: true, offlineGates: ['Nord', 'Sud'] });
+ok(r.status === 200 && r.json.result.gates.length === 2, 'portiques saisis à l\'autorisation (événement ancien)');
 
 srv.close();
-console.log(`\n${passed} vérifications réussies (contrôle hors ligne sur autorisation de l'administrateur).`);
+console.log(`\n${passed} vérifications réussies (portiques par catégorie et contrôle hors ligne).`);

@@ -36,7 +36,7 @@ async function bootstrap(base) {
   let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026', organizationName: 'KolaPass Test' , team: TEAM });
   ok(r.status === 201, 'serveur initialisé');
   await admin('PUT', '/api/settings', { promoCodes: [{ code: 'WEB20', percent: 20, online: true }, { code: 'GUICHET50', percent: 50 }], rates: { CDF: 2800, XOF: 600, EUR: 0.9 } });
-  r = await admin('POST', '/api/events', {
+  r = await admin('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'],
     title: 'Concert Fleuve', venue: 'Stade des Martyrs', city: 'Kinshasa', eventDate: new Date(Date.now() + 10 * 86400_000).toISOString(),
     description: 'Grand concert au bord du fleuve.', standardPriceUSD: 10, standardCap: 10, vipPriceUSD: 0, vipCap: 5, vvipPriceUSD: 100, vvipCap: 0,
   });
@@ -78,7 +78,7 @@ ok(r.status === 200 && r.json.user.role === 'client', 'connexion du client avec 
 // Droits du client
 r = await c1('GET', '/api/state');
 ok(r.status === 200 && r.json.events.length === 0 && r.json.passes.length === 0 && r.json.users.length === 0, 'client : ne reçoit que ses propres données');
-for (const [m, u, b] of [['POST', '/api/events', { title: 'X', venue: 'Y', eventDate: '2027-01-01', standardPriceUSD: 1, standardCap: 1 }],
+for (const [m, u, b] of [['POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'X', venue: 'Y', eventDate: '2027-01-01', standardPriceUSD: 1, standardCap: 1 }],
   ['POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'X' }], ['POST', '/api/scan', { code: 'X', gate: 'A' }],
   ['PATCH', `/api/events/${ev.id}`, { onlineSale: false }], ['GET', '/api/backup']]) {
   r = await c1(m, u, b);
@@ -232,7 +232,7 @@ r = await cf('POST', '/api/orders', { eventId: boot.ev.id, tierName: 'Standard',
 const under = r.json.order;
 Object.assign(fx.tx.get(under.providerOrderNumber), { status: '0', amount: '1' });
 r = await cf('GET', `/api/orders/${under.id}`);
-ok(r.json.order.status === 'failed' && !r.json.order.passes.length, 'montant payé inférieur au prix : aucun billet');
+ok(r.json.order.status === 'refund_required' && !r.json.order.passes.length, 'montant payé inférieur au prix : aucun billet, argent reçu « à rembourser » (2.10.0)');
 
 r = await cf('POST', '/api/orders', { eventId: boot.ev.id, tierName: 'Standard', quantity: 1, method: 'card', currency: 'USD' });
 ok(r.status === 201 && r.json.order.paymentAction.type === 'redirect' && r.json.order.paymentAction.url.startsWith('https://carte.flexpay.test/'), 'carte bancaire : redirection vers la page FlexPay');

@@ -70,8 +70,15 @@ jobs:
         run: TNB_VERIFY_TRACKING=1 node server/tests/finalisation.test.mjs
       - name: Analyse prédictive et objectifs (2.9.0)
         run: TNB_VERIFY_TRACKING=1 node server/tests/analyse.test.mjs
-      - name: Scan en ligne uniquement, hors ligne sur autorisation de l'administrateur (2.9.3)
+      - name: Portiques par catégorie et contrôle hors ligne (2.10.0)
         run: TNB_VERIFY_TRACKING=1 node server/tests/hors-ligne.test.mjs
+      - name: Robustesse 2.10.0 — argent, billets, coupures brutales, disque plein, restauration
+        run: |
+          TNB_VERIFY_TRACKING=1 node server/tests/qa-argent.test.mjs
+          TNB_VERIFY_TRACKING=1 node server/tests/qa-billets.test.mjs
+          TNB_VERIFY_TRACKING=1 node server/tests/qa-sauvegarde.test.mjs
+          TNB_VERIFY_TRACKING=1 ROUNDS=4 node server/tests/qa-crash.test.mjs
+          TNB_VERIFY_TRACKING=1 node server/tests/qa-disque-plein.test.mjs
       - name: Contrat de l'application Android (base vierge)
         run: |
           TNB_VERIFY_TRACKING=1 NODE_ENV=production SETUP_CODE=code-and PORT=3101 DATA_DIR=/tmp/kp-and node server/index.mjs &

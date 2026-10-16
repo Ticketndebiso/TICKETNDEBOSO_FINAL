@@ -45,7 +45,7 @@ const srv = await listen(createApp({ store, setupCode: 'code', trustProxy: true,
 const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B);
 await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
-const ev = (await admin('POST', '/api/events', { title: 'Concert', venue: 'Stade', eventDate: new Date(Date.now() + 9e8).toISOString(), standardPriceUSD: 10, standardCap: 100 })).json.result;
+const ev = (await admin('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert', venue: 'Stade', eventDate: new Date(Date.now() + 9e8).toISOString(), standardPriceUSD: 10, standardCap: 100 })).json.result;
 ok((await admin('GET', '/api/auth/me')).json.user.mustVerify.length === 0, 'administrateur (créé à l\'installation) : aucune vérification demandée');
 
 // ----- Client : SMS -----

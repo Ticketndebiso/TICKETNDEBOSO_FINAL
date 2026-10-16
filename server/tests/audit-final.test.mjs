@@ -46,7 +46,7 @@ await orga('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERS
 await orga('PUT', '/api/organizer/payout', { method: 'mobile', operator: 'Orange Money', accountNumber: '0891000001', accountName: 'Grace Ilunga' });
 
 // ----- Limites avant validation -----
-const evBody = i => ({ title: `Soirée ${i}`, venue: 'Salle', eventDate: new Date(Date.now() + 15 * 86400_000).toISOString(), standardPriceUSD: 10, standardCap: 100, plan: 'online' });
+const evBody = i => ({ gateCount: 2, title: `Soirée ${i}`, venue: 'Salle', eventDate: new Date(Date.now() + 15 * 86400_000).toISOString(), standardPriceUSD: 10, standardCap: 100, plan: 'online' });
 const ids = [];
 for (let i = 0; i < MAX_EVENTS_BEFORE_APPROVAL; i++) ids.push((await orga('POST', '/api/events', evBody(i))).json.result.id);
 r = await orga('POST', '/api/events', evBody(99));

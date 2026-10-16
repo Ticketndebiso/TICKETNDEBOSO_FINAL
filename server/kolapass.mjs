@@ -186,7 +186,7 @@ function findEvent(db, id) {
 // ---------------------------------------------------------------------------
 // Vue des données selon le rôle
 // ---------------------------------------------------------------------------
-export function stateFor(db, u) {
+export function stateFor(db, u, opts = {}) {
   const settings = { ...db.settings, ...brandOf(db.settings) };
   if (!isAdmin(u)) settings.promoCodes = (settings.promoCodes || []).filter(p => p.active).map(({ code, percent }) => ({ code, percent }));
   if (!isAdmin(u) && u.role !== 'ceo') delete settings.objectives; // objectifs de l'entreprise : direction seulement
@@ -212,7 +212,7 @@ export function stateFor(db, u) {
     };
   };
   if (isAdmin(u)) {
-    return { ...staffView(null), users: db.users.map(publicUser), audit: db.audit.slice(0, 500), messages: (db.messages || []).slice(0, 500), documents: documentsOf(db), treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db), analytics: analyticsOf(db) };
+    return { ...staffView(null), refunds: refundsView(db, u), users: db.users.map(publicUser), audit: db.audit.slice(0, 500), messages: (db.messages || []).slice(0, 500), documents: documentsOf(db), treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db), analytics: analyticsOf(db) };
   }
   if (u.role === 'organizer') {
     const mine = new Set(db.events.filter(e => e.ownerId === u.id).map(e => e.id));
@@ -232,6 +232,7 @@ export function stateFor(db, u) {
       payouts: db.payouts.map(p => (u.role === 'finance' ? p : { ...p, destinationAccount: maskAccount(p.destinationAccount) })),
       users: organizers, balances: payoutBalances(db, db.events.map(e => e.id)),
       treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db),
+      refunds: refundsView(db, u),
       ...(u.role === 'ceo' ? { analytics: analyticsOf(db) } : {}),
     };
   }
@@ -241,21 +242,24 @@ export function stateFor(db, u) {
       version: db.version,
       settings: { ...brandOf(settings), rates: settings.rates },
       events: [], batches: [], logs: [], payouts: [], users: [], audit: [],
-      passes: db.passes.filter(p => p.buyerUserId === u.id).map(({ platformFeeUSD, netOrganizerUSD, soldById, qrPayload, ...p }) => p),
+      passes: db.passes.filter(p => p.buyerUserId === u.id).map(({ platformFeeUSD, netOrganizerUSD, soldById, qrPayload, ...p }) => ({ ...p, offlineGate: entryGateOf(db, p) || undefined })),
       orders: orders.filter(o => o.userId === u.id).slice(0, 200),
     };
   }
   // Agent de contrôle : événements à venir et billets correspondants, réduits au strict nécessaire
   // pour contrôler (même hors ligne) : ni téléphone, ni montant, ni signature, ni acheteur.
   const active = new Set(db.events.filter(e => e.status !== 'completed').map(e => e.id));
-  // Empreintes de contrôle hors ligne : seulement pour les événements où l'administrateur l'a autorisé (2.9.3).
-  const offlineOk = new Set(db.events.filter(e => e.offlineScan?.gates?.length).map(e => e.id));
+  // 2.10.0 : les agents reçoivent à l'avance les listes de tous les billets achetés des événements en cours (le
+  // téléphone ne s'en sert sans réseau que si le hors ligne est autorisé pour l'événement). Agent à un portique VIP
+  // ou VVIP (opts.premium) : seulement les billets VIP et VVIP.
+  const offlineOk = new Set(db.events.filter(e => active.has(e.id)).map(e => e.id));
+  const inList = p => !opts.premium || gateKindOf(p.tierName) !== 'Standard';
   return {
     version: db.version,
-    settings: { ...brandOf(settings), gates: [...new Set([...(settings.gates || []), ...db.events.filter(e => active.has(e.id) && e.offlineScan?.gates).flatMap(e => e.offlineScan.gates)])], rates: settings.rates },
+    settings: { ...brandOf(settings), gates: [...new Set([...(settings.gates || []), ...db.events.filter(e => active.has(e.id)).flatMap(e => [...(e.gates || []).map(g => g.name), ...(e.offlineScan?.gates || [])])])], rates: settings.rates },
     events: db.events.filter(e => active.has(e.id)).map(agentEventView),
     batches: [],
-    passes: db.passes.filter(p => active.has(p.eventId)).map(p => agentPassView(p, offlineOk.has(p.eventId))),
+    passes: db.passes.filter(p => active.has(p.eventId) && inList(p)).map(p => agentPassView(p, offlineOk.has(p.eventId))),
     logs: db.logs.filter(l => active.has(l.eventId)).slice(0, 1000).map(agentLogView),
     payouts: [], orders: [], users: [], audit: [],
   };
@@ -286,7 +290,7 @@ export function agentPassView(p, offlineAllowed = true) {
     tierName: p.tierName, holderName: p.holderName, status: p.status, checkedInAt: p.checkedInAt, checkedInGate: p.checkedInGate,
     checkedInBy: p.checkedInBy, blacklistReason: p.blacklistReason, rangeIndex: p.rangeIndex, batchNumber: p.batchNumber,
     isBatchTicket: p.isBatchTicket, testPayment: p.testPayment, scanAttempts: p.scanAttempts,
-    offlineGate: offlineAllowed ? p.offlineGate : undefined,
+    offlineGate: p.offlineGate,
     qrSignature: '', holderPhone: '', pricePaidUSD: 0,
   };
 }
@@ -296,6 +300,7 @@ export function agentEventView(e) {
     id: e.id, code: e.code, title: e.title, category: e.category, organizerName: e.organizerName, venue: e.venue, city: e.city,
     eventDate: e.eventDate, status: e.status, onlineSale: e.onlineSale, description: '', organizerPhone: '', ownerId: '',
     offlineScan: e.offlineScan ? { at: e.offlineScan.at, by: e.offlineScan.by, gates: e.offlineScan.gates } : undefined,
+    gates: e.gates,
     commissionRatePercent: 0, tiers: (e.tiers || []).map(t => ({ id: t.id, name: t.name, capacity: t.capacity, sold: t.sold, priceUSD: 0 })),
   };
 }
@@ -343,6 +348,8 @@ export function createEvent(db, u, body) {
     tier('VVIP', body.vvipPriceUSD, body.vvipCap),
   ];
   if (!tiers.some(t => t.capacity > 0)) throw new HttpError(400, 'Au moins une catégorie doit avoir une capacité.');
+  // 2.10.0 : portiques définis dès la création (N portiques Standard ; VIP et VVIP ajoutés d'office).
+  const gates = eventGatesInput(body, tiers, true);
   // Photo facultative, jointe dès la création : vérifiée AVANT toute écriture (rien n'est créé si elle est refusée).
   const image = body.imageDataUrl ? parseEventImage(body.imageDataUrl) : null;
   if (isControlledOrganizer(u)) {
@@ -363,6 +370,7 @@ export function createEvent(db, u, body) {
     city: str(body.city, 80),
     eventDate: date.toISOString(),
     tiers,
+    gates,
     commissionRatePercent: commission,
     status: 'upcoming',
     description: str(body.description, 1500),
@@ -426,13 +434,25 @@ export function updateEvent(db, u, id, body) {
     changes.push(`formule → ${plan.name} (${plan.percent} %)`);
   }
   if (body.description !== undefined) { ev.description = str(body.description, 1500); changes.push('description'); }
+  if (body.gateCount !== undefined || body.standardGates !== undefined) {
+    // Portiques modifiés : en contrôle hors ligne, les billets dont le portique disparaît sont répartis à nouveau.
+    const next = eventGatesInput(body, ev.tiers, true);
+    if (JSON.stringify(next) !== JSON.stringify(ev.gates || [])) {
+      ev.gates = next;
+      changes.push(`portiques : ${next.map(g => g.name).join(', ')}`);
+      if (ev.offlineScan) { ev.offlineScan.gates = next.map(g => g.name); assignOfflineGates(db, ev); }
+    }
+  }
   if (body.offlineScan !== undefined && !!body.offlineScan !== !!ev.offlineScan) {
     // 2.9.3 : le contrôle hors ligne est désactivé par défaut. Hors ligne, deux portiques ne se voient pas :
     // un même billet copié peut entrer deux fois. Seul l'administrateur l'autorise, événement par événement.
-    if (!isAdmin(u)) throw new HttpError(403, 'Seul l\'administrateur autorise le contrôle hors ligne.');
+    // 2.10.0 : l'administrateur, ou l'organisateur / le partenaire propriétaire de l'événement (canManageEvent
+    // vérifié plus haut). Un agent ne peut jamais l'activer.
     if (body.offlineScan) {
-      // 2.9.5 : chaque lot de billets passe par UN seul portique. L'administrateur définit d'abord les portiques.
-      const gates = offlineGatesInput(body.offlineGates);
+      // 2.9.5 : chaque billet passe par UN seul portique. 2.10.0 : portiques de l'événement (définis à sa
+      // création) ; pour un événement plus ancien sans portiques, ils sont saisis ici.
+      if (!ev.gates?.length) ev.gates = eventGatesInput({ standardGates: body.offlineGates }, ev.tiers, true);
+      const gates = ev.gates.map(g => g.name);
       ev.offlineScan = { at: nowIso(), by: u.name, byId: u.id, gates };
       const counts = assignOfflineGates(db, ev);
       changes.push(`contrôle hors ligne AUTORISÉ — ${gates.length} portique(s) : ${gates.map(g => `${g} (${counts[g]} billet(s))`).join(', ')}`);
@@ -464,16 +484,33 @@ export const updateEventStatus = (db, u, id, status) => updateEvent(db, u, id, {
 // ---------------------------------------------------------------------------
 // Contrôle hors ligne : un portique par lot de billets (2.9.5)
 // ---------------------------------------------------------------------------
-/** Portiques autorisés pour le hors ligne : 1 à 20 noms distincts. */
+/** Portiques Standard d'un événement : 1 à 20. Les portiques « VIP » et « VVIP » s'ajoutent d'office. */
 export const MAX_OFFLINE_GATES = 20;
-function offlineGatesInput(list) {
-  const gates = [];
-  for (const g of Array.isArray(list) ? list : []) {
-    const name = str(g, 60);
-    if (name && !gates.some(x => x.toLowerCase() === name.toLowerCase())) gates.push(name);
+export const MAX_STANDARD_GATES = 20;
+/** Catégorie de portique d'un billet : Standard, VIP ou VVIP (nom de sa catégorie de billet). */
+export const gateKindOf = tierName => (tierName === 'VIP' || tierName === 'VVIP' ? tierName : 'Standard');
+/**
+ * Portiques d'un événement (2.10.0) : `standardGates` (noms) ou `gateCount` (nombre → « Porte 1 », « Porte 2 »…),
+ * puis « VIP » et « VVIP » si l'événement a ces catégories. Un billet Standard n'entre jamais par VIP ou VVIP.
+ */
+export function eventGatesInput(body, tiers, required) {
+  const hasStd = (tiers || []).some(t => t.name === 'Standard' && t.capacity > 0);
+  let names = [];
+  if (Array.isArray(body.standardGates)) {
+    for (const g of body.standardGates) {
+      const name = str(g, 60);
+      if (name && !names.some(x => x.toLowerCase() === name.toLowerCase())) names.push(name);
+    }
+  } else if (body.gateCount !== undefined && body.gateCount !== '') {
+    const n = Math.floor(num(body.gateCount));
+    if (!(n >= 0)) throw new HttpError(400, 'Nombre de portiques invalide.');
+    names = Array.from({ length: n }, (_, i) => `Porte ${i + 1}`);
   }
-  if (!gates.length) throw new HttpError(400, 'Définissez d\'abord les portiques de l\'événement (nombre et noms) : chaque lot de billets sera rattaché à un seul portique.');
-  if (gates.length > MAX_OFFLINE_GATES) throw new HttpError(400, `${MAX_OFFLINE_GATES} portiques au plus.`);
+  if (names.some(n => /^v?vip$/i.test(n))) throw new HttpError(400, 'Les noms « VIP » et « VVIP » sont réservés aux portiques de ces catégories (créés d\'office).');
+  if (names.length > MAX_STANDARD_GATES) throw new HttpError(400, `${MAX_STANDARD_GATES} portiques Standard au plus.`);
+  if (required && hasStd && !names.length) throw new HttpError(400, 'Définissez d\'abord le nombre de portiques Standard prévus pour l\'événement : chaque billet est rattaché à sa catégorie de portique.');
+  const gates = (hasStd ? names : []).map(name => ({ name, kind: 'Standard' }));
+  for (const k of ['VIP', 'VVIP']) if ((tiers || []).some(t => t.name === k && t.capacity > 0)) gates.push({ name: k, kind: k });
   return gates;
 }
 /**
@@ -487,28 +524,47 @@ export const lotOf = p => (p.batchId ? `plage:${p.batchId}` : p.orderId ? `cmd:$
  * même sans réseau. Renvoie le nombre de billets par portique.
  */
 export function assignOfflineGates(db, ev) {
-  const gates = ev.offlineScan?.gates || [];
-  const counts = Object.fromEntries(gates.map(g => [g, 0]));
-  if (!gates.length) return counts;
+  // 2.10.0 : billets VIP → portique VIP, VVIP → portique VVIP ; Standard → répartis par lot entre les portiques
+  // Standard. Événement plus ancien sans portiques par catégorie : tous les billets entre ses portiques.
+  const evGates = ev.gates?.length ? ev.gates : (ev.offlineScan?.gates || []).map(name => ({ name, kind: 'Standard' }));
+  const counts = Object.fromEntries(evGates.map(g => [g.name, 0]));
+  if (!evGates.length) return counts;
+  const byKind = k => evGates.filter(g => g.kind === k).map(g => g.name);
+  const poolOf = p => { const own = byKind(gateKindOf(p.tierName)); return own.length ? own : byKind('Standard').length ? byKind('Standard') : evGates.map(g => g.name); };
   const lots = new Map();
   for (const p of db.passes) {
     if (p.eventId !== ev.id) continue;
-    if (p.offlineGate && !(p.offlineGate in counts)) p.offlineGate = undefined;
+    if (p.offlineGate && !poolOf(p).includes(p.offlineGate)) p.offlineGate = undefined;
     if (p.offlineGate) { counts[p.offlineGate]++; continue; }
-    const k = lotOf(p);
+    const k = `${gateKindOf(p.tierName)}|${lotOf(p)}`;
     if (!lots.has(k)) lots.set(k, []);
     lots.get(k).push(p);
   }
   // Un lot dont une partie a déjà un portique garde ce portique.
   const known = new Map();
-  for (const p of db.passes) if (p.eventId === ev.id && p.offlineGate) known.set(lotOf(p), p.offlineGate);
+  for (const p of db.passes) if (p.eventId === ev.id && p.offlineGate) known.set(`${gateKindOf(p.tierName)}|${lotOf(p)}`, p.offlineGate);
   const pending = [...lots.entries()].sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1));
   for (const [k, list] of pending) {
-    const gate = known.get(k) || gates.reduce((best, g) => (counts[g] < counts[best] ? g : best), gates[0]);
+    const pool = poolOf(list[0]);
+    const gate = known.get(k) || pool.reduce((best, g) => (counts[g] < counts[best] ? g : best), pool[0]);
     for (const p of list) p.offlineGate = gate;
     counts[gate] += list.length;
   }
   return counts;
+}
+/** Portique à indiquer à l'acheteur : celui de son lot (hors ligne), ou VIP / VVIP pour ces catégories. */
+export function entryGateOf(db, p) {
+  if (p.offlineGate) return p.offlineGate;
+  const ev = db.events.find(e => e.id === p.eventId);
+  const kind = gateKindOf(p.tierName);
+  return kind !== 'Standard' && ev?.gates?.some(g => g.kind === kind) ? kind : null;
+}
+/** Portiques par lesquels un billet peut entrer (null : pas de contrainte, événement sans portiques). */
+export function expectedGatesOf(ev, pass) {
+  if (ev?.offlineScan && pass.offlineGate) return [pass.offlineGate];
+  if (!ev?.gates?.length) return null;
+  const own = ev.gates.filter(g => g.kind === gateKindOf(pass.tierName)).map(g => g.name);
+  return own.length ? own : null;
 }
 /** Billets créés pour un événement en contrôle hors ligne : leur lot reçoit aussitôt un portique. */
 function gateNewPasses(db, ev) { if (ev?.offlineScan?.gates?.length) assignOfflineGates(db, ev); }
@@ -628,6 +684,7 @@ export function sellPasses(db, u, input) {
       discountLabel: discount.label || undefined,
       soldById: u.id,
       soldByName: u.name,
+      soldByAdmin: isAdmin(u), // 2.10.0 : figé à la vente (un changement de rôle ne déplace pas l'argent)
     }, used));
   }
   tier.sold += qty;
@@ -672,7 +729,7 @@ export function generateBatch(db, u, body) {
       transactionReference: `${batchNumber}-N${n}`,
       batchId, batchNumber, batchName: str(body.name, 120), rangeIndex: n, rangeTotal: quantity,
       isBatchTicket: true, distributorName: str(body.distributorName, 120) || undefined,
-      soldById: u.id, soldByName: u.name,
+      soldById: u.id, soldByName: u.name, soldByAdmin: isAdmin(u),
     }, used));
   }
   const batch = {
@@ -796,17 +853,23 @@ export function scan(db, u, body, opts = {}) {
     const g = log;
     log = (result, notes, p) => { const e = g(result, `${notes} — SCAN HORS LIGNE NON AUTORISÉ`, p); e.offlineUnauthorized = true; return e; };
   }
-  // 2.9.5 : contrôle hors ligne autorisé → chaque lot passe par son seul portique (en ligne comme hors ligne).
-  // L'administrateur, au bureau, n'est pas limité.
-  if (passEvent?.offlineScan?.gates?.length && pass.offlineGate && !isAdmin(u)
-      && pass.offlineGate.toLowerCase() !== gate.toLowerCase() && pass.status === 'valid') {
-    log('invalid_unknown', `Mauvais portique : ce billet passe par « ${pass.offlineGate} »`, pass);
-    return { outcome: 'not_found', pass, wrongGate: true, expectedGate: pass.offlineGate, offlineUnauthorized: offlineUnauthorized || undefined };
+  // 2.10.0 : portiques par catégorie (en ligne : un Standard passe par n'importe quel portique Standard, jamais
+  // par VIP ou VVIP) ; contrôle hors ligne autorisé : chaque billet par SON portique. L'administrateur, au bureau,
+  // n'est pas limité.
+  const expected = !isAdmin(u) && pass.status === 'valid' ? expectedGatesOf(passEvent, pass) : null;
+  if (expected && !expected.some(g => g.toLowerCase() === gate.toLowerCase())) {
+    const where = expected.length === 1 ? expected[0] : `${expected.slice(0, -1).join(', ')} ou ${expected[expected.length - 1]}`;
+    log('invalid_unknown', `Mauvais portique : ce billet passe par « ${where} »`, pass);
+    return { outcome: 'not_found', pass, wrongGate: true, expectedGate: where, gateMessage: `Veuillez vous présenter au portique : ${where} pour un scan sécurisé.`, offlineUnauthorized: offlineUnauthorized || undefined };
   }
   pass.scanAttempts = (pass.scanAttempts || 0) + 1;
   if (pass.status === 'blacklisted' || pass.status === 'cancelled') {
     log('blacklisted_denied', `Billet bloqué : ${pass.blacklistReason || pass.status}`, pass);
     return { outcome: 'blacklisted', pass, offlineUnauthorized: offlineUnauthorized || undefined };
+  }
+  if (pass.status === 'used' && opts.offline && pass.checkedInAt === at && pass.checkedInBy === u.name && (pass.checkedInGate || '').toLowerCase() === gate.toLowerCase()) {
+    // 2.10.0 : même scan renvoyé (synchronisation répétée après une coupure) : ce n'est pas une fraude.
+    return { outcome: 'already_synced', pass };
   }
   if (pass.status === 'used') {
     log('duplicate_denied', `Déjà entré le ${new Date(pass.checkedInAt).toLocaleString('fr-FR', { timeZone: 'Africa/Kinshasa' })} (${pass.checkedInGate || ''}, ${pass.checkedInBy || ''})`, pass);
@@ -1013,6 +1076,35 @@ export function issueOrder(db, order, note) {
   return order;
 }
 
+/** Commandes à rembourser ou remboursées (2.10.0) ; le numéro qui a payé n'est montré qu'à l'Admin financier. */
+export function refundsView(db, u) {
+  return unwrap(db.orders || []).filter(o => !o.testMode && (o.status === 'refund_required' || o.status === 'refunded')).slice(0, 300).map(o => ({
+    id: o.id, reference: o.reference, eventId: o.eventId, eventTitle: db.events.find(e => e.id === o.eventId)?.title || '', status: o.status,
+    totalUSD: o.totalUSD, amount: o.amount, currency: o.currency, method: o.method, userName: o.userName, userPhone: u.role === 'finance' ? o.userPhone : undefined,
+    payPhone: u.role === 'finance' ? o.payPhone : undefined, failureReason: o.failureReason, paidAt: o.paidAt,
+    refundedAt: o.refundedAt, refundedBy: o.refundedBy, refundReference: o.refundReference,
+  }));
+}
+/** Argent reçu mais aucun billet émis : la commande est à rembourser au client (2.10.0). */
+export function refundOrder(db, order, reason) {
+  if (['paid', 'refund_required', 'refunded'].includes(order.status)) return order;
+  Object.assign(order, { status: 'refund_required', paidAt: nowIso(), failureReason: str(reason, 300) });
+  audit(db, null, 'Commande à rembourser', `${order.reference} — ${order.totalUSD} $ — ${str(reason, 120)}`);
+  return order;
+}
+/** L'Admin financier enregistre le remboursement fait au client (référence du transfert obligatoire). */
+export function markRefunded(db, u, id, body) {
+  requireRole(u, 'finance');
+  const order = (db.orders || []).find(o => o.id === id);
+  if (!order) throw new HttpError(404, 'Commande introuvable.');
+  if (order.status !== 'refund_required') throw new HttpError(409, 'Cette commande n\'est pas à rembourser.');
+  const reference = str(body?.reference, 80);
+  if (!reference) throw new HttpError(400, 'Référence du remboursement (Mobile Money ou banque) obligatoire.');
+  Object.assign(order, { status: 'refunded', refundedAt: nowIso(), refundedBy: u.name, refundedById: u.id, refundReference: reference });
+  audit(db, u, 'Remboursement effectué', `${order.reference} — ${order.totalUSD} $ — réf. ${reference}`);
+  return order;
+}
+
 export function failOrder(db, order, reason) {
   if (!['pending', 'expired'].includes(order.status)) return order;
   Object.assign(order, { status: 'failed', failureReason: str(reason, 300) || 'Paiement refusé.' });
@@ -1036,9 +1128,21 @@ export function orderView(db, order) {
  * revendeurs ne passent pas par la plateforme : elles ne donnent pas droit à reversement.
  */
 function adminIds(db) { return new Set(db.users.filter(isAdmin).map(x => x.id)); }
+/**
+ * Vente faite par l'administration (argent encaissé par la plateforme) : 2.10.0, figé sur le billet au moment de
+ * la vente (soldByAdmin). Les billets plus anciens sont marqués au démarrage ; à défaut, rôle actuel du vendeur.
+ */
+export const soldByAdmin = (p, admins) => (p.soldByAdmin !== undefined ? !!p.soldByAdmin : admins.has(p.soldById));
+/** Marque les billets vendus avant la 2.10.0 (une fois, au démarrage). */
+export function stampSoldByAdmin(db) {
+  const admins = adminIds(db);
+  let n = 0;
+  for (const p of db.passes) if (p.soldById && p.soldByAdmin === undefined) { p.soldByAdmin = admins.has(p.soldById); n++; }
+  return n;
+}
 export function collectedByPlatform(p, admins) {
   if (p.status === 'cancelled' || p.testPayment || p.isBatchTicket) return false;
-  return !!p.onlineSale || admins.has(p.soldById);
+  return !!p.onlineSale || soldByAdmin(p, admins);
 }
 
 /** Solde reversable par événement (un seul passage sur les billets). */
@@ -1397,7 +1501,7 @@ export function treasuryOf(db) {
   const online = z(), cash = z(), test = z();
   for (const p of db.passes) {
     if (p.status === 'cancelled' || p.isBatchTicket) continue;
-    const bucket = p.onlineSale ? (p.testPayment ? test : online) : admins.has(p.soldById) && !p.testPayment ? cash : null;
+    const bucket = p.onlineSale ? (p.testPayment ? test : online) : soldByAdmin(p, admins) && !p.testPayment ? cash : null;
     if (!bucket) continue;
     bucket.tickets++; bucket.collectedUSD += p.pricePaidUSD || 0; bucket.commissionUSD += p.platformFeeUSD || 0; bucket.organizersShareUSD += p.netOrganizerUSD || 0;
   }
@@ -1409,6 +1513,13 @@ export function treasuryOf(db) {
   const commissionTransferredUSD = (db.transfers || []).filter(t => t.kind === 'commission').reduce((n, t) => n + t.amountUSD, 0);
   const cashDepositedUSD = (db.transfers || []).filter(t => t.kind === 'deposit').reduce((n, t) => n + t.amountUSD, 0);
   const commissionUSD = online.commissionUSD + cash.commissionUSD;
+  // 2.10.0 : argent reçu pour des commandes sans billet (complet, montant ou devise différents) : dû aux clients.
+  let refundDueUSD = 0, refundDue = 0, refundedUSD = 0;
+  for (const o of unwrap(db.orders || [])) {
+    if (o.testMode) continue;
+    if (o.status === 'refund_required') { refundDueUSD += Number(o.totalUSD) || 0; refundDue++; }
+    else if (o.status === 'refunded') refundedUSD += Number(o.totalUSD) || 0;
+  }
   const r2 = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k.endsWith('USD') ? round2(v) : v]));
   return {
     online: r2(online), cash: r2(cash), test: r2(test),
@@ -1417,11 +1528,13 @@ export function treasuryOf(db) {
       organizersShareUSD: online.organizersShareUSD + cash.organizersShareUSD,
       paidOutUSD, inProgressUSD, commissionTransferredUSD, commissionToTransferUSD: commissionUSD - commissionTransferredUSD,
       // Solde attendu sur le compte d'encaissement (espèces du guichet déposées) : encaissé − reversé − commissions virées.
-      expectedCollectionBalanceUSD: online.collectedUSD + cash.collectedUSD - paidOutUSD - commissionTransferredUSD,
+      // + argent reçu pour des commandes à rembourser, qui n'a pas encore été rendu aux clients.
+      expectedCollectionBalanceUSD: online.collectedUSD + cash.collectedUSD - paidOutUSD - commissionTransferredUSD + refundDueUSD,
+      refundDueUSD, refundedUSD,
       owedToOrganizersUSD: online.organizersShareUSD + cash.organizersShareUSD - paidOutUSD,
       cashDepositedUSD, cashNotDepositedUSD: Math.max(0, cash.collectedUSD - cashDepositedUSD),
     }),
-    inProgress,
+    inProgress, refundDue,
     accounts: { collection: accountLabel(db.settings.bankAccounts?.collection), commission: accountLabel(db.settings.bankAccounts?.commission) },
   };
 }
@@ -1452,7 +1565,7 @@ export function duesOf(db, eventIds = null) {
   for (const p of db.passes) {
     const d = byEvent.get(p.eventId);
     if (!d || p.status === 'cancelled' || p.testPayment) continue;
-    const platform = p.onlineSale ? d.online : !p.isBatchTicket && admins.has(p.soldById) ? d.adminCash : null;
+    const platform = p.onlineSale ? d.online : !p.isBatchTicket && soldByAdmin(p, admins) ? d.adminCash : null;
     if (!platform) {
       if (!p.isBatchTicket) { d.organizerSales.tickets++; d.organizerSales.grossUSD += p.pricePaidUSD || 0; }
       continue;

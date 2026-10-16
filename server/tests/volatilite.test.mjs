@@ -52,7 +52,7 @@ const dir = tmp('tnb-panne-');
 let s = await start(dir);
 let a = api(s.base);
 await a('POST', '/api/setup', { setupCode: 'code-panne', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
-const ev = (await a('POST', '/api/events', { title: 'Coupure', venue: 'Salle', eventDate: new Date(Date.now() + 9e8).toISOString(), standardPriceUSD: 10, standardCap: 500 })).json.result;
+const ev = (await a('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Coupure', venue: 'Salle', eventDate: new Date(Date.now() + 9e8).toISOString(), standardPriceUSD: 10, standardCap: 500 })).json.result;
 const codes = [];
 for (let i = 0; i < 25; i++) {
   const r = await a('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: `Client ${i}` });

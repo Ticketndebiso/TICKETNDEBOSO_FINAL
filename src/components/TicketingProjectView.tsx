@@ -124,6 +124,8 @@ interface TicketingProjectViewProps {
     plan?: string;
     /** Photo facultative (data URL JPEG compressée dans le navigateur). */
     imageDataUrl?: string;
+    /** 2.10.0 : portiques Standard prévus (noms) ; VIP et VVIP sont créés d'office par le serveur. */
+    standardGates?: string[];
   }) => TicketingEvent | Promise<TicketingEvent>;
   onPurchaseTicketPasses: (payload: {
     eventId: string;
@@ -423,6 +425,8 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   const [evtCity, setEvtCity] = useState('Kinshasa');
   const [evtDescription, setEvtDescription] = useState('');
   const [evtOnlineSale, setEvtOnlineSale] = useState(true);
+  // 2.10.0 : portiques Standard prévus pour l'événement (VIP et VVIP ajoutés d'office).
+  const [evtGates, setEvtGates] = useState<string[]>(['Porte 1']);
   // Photo facultative de l'événement : compressée dans le navigateur, envoyée avec la création.
   const [evtImage, setEvtImage] = useState<string | null>(null);
   const [evtImageBusy, setEvtImageBusy] = useState(false);
@@ -581,6 +585,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       onlineSale: evtOnlineSale,
       plan: plans.length && isAdminUser ? evtPlan : undefined,
       imageDataUrl: evtImage || undefined,
+      standardGates: (parseInt(stdCap, 10) || 0) > 0 ? evtGates.map((g) => g.trim()).filter(Boolean) : [],
     });
     } catch {
       return; // message d'erreur affiché par l'application
@@ -591,6 +596,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
     setEvtImage(null);
     setEvtImageError(null);
     setEvtOnlineSale(true);
+    setEvtGates(['Porte 1']);
     setEvtCommissionType('default');
     setEvtCustomCommission('10.0');
     setIsCreateEventOpen(false);
@@ -644,9 +650,11 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   // 2.9.5 : portiques proposés = ceux de l'événement contrôlé s'il est en contrôle hors ligne, sinon les portiques
   // des paramètres (plus ceux des événements en contrôle hors ligne).
   const scanEvent = scanEventId ? events.find((e) => e.id === scanEventId) : undefined;
-  const gateOptions = scanEvent?.offlineScan?.gates?.length
-    ? scanEvent.offlineScan.gates
-    : [...new Set([...configuredGates, ...events.filter((e) => e.offlineScan?.gates?.length && e.status !== 'completed').flatMap((e) => e.offlineScan!.gates!)])];
+  const gateOptions = scanEvent?.gates?.length
+    ? scanEvent.gates.map((g) => g.name)
+    : scanEvent?.offlineScan?.gates?.length
+      ? scanEvent.offlineScan.gates
+      : [...new Set([...configuredGates, ...events.filter((e) => e.status !== 'completed').flatMap((e) => [...(e.gates || []).map((g) => g.name), ...(e.offlineScan?.gates || [])])])];
 
   // Scan Verification Engine
   const scanBusyRef = useRef(false);
@@ -694,10 +702,16 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       // 2.9.0 : mêmes refus qu'en ligne — billet de test (paiement simulé), autre événement que celui contrôlé,
       // événement clos.
       else if (localPass.testPayment || (scanEventId && localPass.eventId !== scanEventId) || passEvent?.status === 'completed' || passEvent?.closed) outcome = 'not_found';
-      else if (localPass.status === 'valid' && localPass.offlineGate && localPass.offlineGate.toLowerCase() !== selectedGate.toLowerCase() && !offlineUsedCodes.includes(cleanCode)) {
-        // 2.9.5 : chaque lot passe par son seul portique ; un billet copié est donc vu deux fois par le même poste.
+      else if (localPass.status === 'valid' && !offlineUsedCodes.includes(cleanCode) && (() => {
+        // 2.9.5 / 2.10.0 : chaque billet passe par son portique (celui de son lot, ou de sa catégorie VIP / VVIP) ;
+        // un billet copié est donc vu deux fois par le même poste.
+        const expected = localPass.offlineGate ? [localPass.offlineGate] : (passEvent?.gates || []).filter((g) => g.kind === (localPass.tierName === 'Standard' ? 'Standard' : localPass.tierName)).map((g) => g.name);
+        if (!expected.length || expected.some((g) => g.toLowerCase() === selectedGate.toLowerCase())) return false;
+        const where = expected.length === 1 ? expected[0] : `${expected.slice(0, -1).join(', ')} ou ${expected[expected.length - 1]}`;
         if (soundEnabled) playAlertBuzzer();
-        setScanResult({ outcome: 'not_found', pass: localPass, wrongGate: true, expectedGate: localPass.offlineGate, scannedCode: cleanCode, gate: selectedGate, scannedBy: currentUserSession.name, offlineModeActive: true });
+        setScanResult({ outcome: 'not_found', pass: localPass, wrongGate: true, expectedGate: where, scannedCode: cleanCode, gate: selectedGate, scannedBy: currentUserSession.name, offlineModeActive: true });
+        return true;
+      })()) {
         return;
       }
       else if (localPass.status === 'blacklisted' || localPass.status === 'cancelled') outcome = 'blacklisted';
@@ -1234,7 +1248,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                       </div>
                       <div className="flex items-center gap-1.5">
                         <MapPin className="h-3.5 w-3.5 text-rose-600 shrink-0" />
-                        <span className="truncate">{ev.venue} ({ev.city})</span>
+                        <span className="truncate">{ev.venue}{ev.city ? ` (${ev.city})` : ''}</span>
                       </div>
                       <div className="flex items-center gap-1.5">
                         <Users className="h-3.5 w-3.5 text-slate-400 shrink-0" />
@@ -1296,7 +1310,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                         ✏️ Modifier (titre, lieu, date, présentation)
                       </button>
                     )}
-                    {role === 'admin' && onSetOfflineScan && ev.status !== 'completed' && (
+                    {canManage && onSetOfflineScan && ev.status !== 'completed' && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1304,7 +1318,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                             if (window.confirm(`Retirer le contrôle hors ligne de « ${ev.title} » ?\n\nLe scan redevient uniquement en ligne et les billets ne sont plus rattachés à un portique.`)) onSetOfflineScan(ev.id, false);
                             return;
                           }
-                          setOfflineSetup({ ev, names: (configuredGates.length ? configuredGates : ['Porte 1']).slice(0, 20), checked: false });
+                          setOfflineSetup({ ev, names: ev.gates?.length ? ev.gates.filter((g) => g.kind === 'Standard').map((g) => g.name) : (configuredGates.length ? configuredGates : ['Porte 1']).slice(0, 20), checked: false });
                         }}
                         className={`w-full rounded-lg border px-2 py-1 text-[11px] font-bold ${ev.offlineScan ? 'border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'}`}
                         title="Contrôle au portique sans connexion internet (désactivé par défaut)"
@@ -1312,7 +1326,10 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                         {ev.offlineScan ? `⚠ Hors ligne autorisé (${ev.offlineScan.by}) — retirer` : 'Scan en ligne uniquement — autoriser le hors ligne'}
                       </button>
                     )}
-                    {role === 'admin' && ev.offlineScan?.gates?.length ? (
+                    {ev.gates?.length && !ev.offlineScan ? (
+                      <p className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] text-slate-700"><span className="font-bold">Portiques :</span> {ev.gates.map((g) => g.name).join(' · ')}</p>
+                    ) : null}
+                    {canManage && ev.offlineScan?.gates?.length ? (
                       <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-2 py-1.5 text-[11px] text-amber-950">
                         <p className="font-bold">Un portique par lot de billets :</p>
                         <ul className="mt-0.5 space-y-0.5">
@@ -1900,7 +1917,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                             {scanResult.wrongGate ? `MAUVAIS PORTIQUE → ${scanResult.expectedGate}` : scanResult.wrongEvent ? 'AUTRE ÉVÉNEMENT' : scanResult.eventClosed ? 'ÉVÉNEMENT CLÔTURÉ' : scanResult.testPass ? 'BILLET DE TEST' : 'BILLET NON RÉPERTORIÉ'}
                           </div>
                           <div className="text-xs text-slate-600">
-                            {scanResult.wrongGate ? `Ce billet entre uniquement par « ${scanResult.expectedGate} ». Orientez la personne vers ce portique.`
+                            {scanResult.wrongGate ? `Veuillez vous présenter au portique : ${scanResult.expectedGate} pour un scan sécurisé.`
                               : scanResult.wrongEvent ? `Ce billet est pour : ${scanResult.pass?.eventTitle || 'un autre événement'}`
                               : scanResult.eventClosed ? 'Cet événement est terminé : entrée refusée.'
                               : scanResult.testPass ? 'Acheté en mode test (paiement simulé) : non valable.'
@@ -2434,6 +2451,13 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
             <div className="max-h-[92vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-2xl border-2 border-amber-300 bg-white p-5 shadow-xl">
               <h2 id="offline-setup-title" className="text-base font-black text-slate-950">Contrôle hors ligne — {offlineSetup.ev.title}</h2>
               <p className="text-xs text-slate-700">Sans réseau, les portiques ne se voient pas. Pour qu'un billet copié ne puisse pas entrer deux fois, <strong>chaque lot de billets passe par un seul portique</strong> : une plage (revendeur), une commande en ligne ou une vente au guichet. Le système répartit les lots entre les portiques pour équilibrer les files ; les billets vendus ensuite reçoivent aussitôt leur portique.</p>
+              {offlineSetup.ev.gates?.length ? (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800">
+                  <p className="font-bold">Portiques de l'événement (définis à sa création) :</p>
+                  <p>{offlineSetup.ev.gates.map((g) => `${g.name}${g.kind !== 'Standard' ? ` (billets ${g.kind})` : ''}`).join(' · ')}</p>
+                  <p className="mt-1 text-[11px] text-slate-600">Billets VIP → portique VIP ; VVIP → portique VVIP ; Standard → répartis par lot entre les portiques Standard. Pour les changer : « Modifier » l'événement.</p>
+                </div>
+              ) : (<>
               <label className="flex items-center gap-2 text-xs font-bold text-slate-800">Nombre de portiques sur le site
                 <input type="number" min={1} max={20} value={names.length} onChange={(e) => setCount(Number(e.target.value))} className="w-20 rounded-lg border-2 border-slate-300 px-2 py-1 text-xs" />
               </label>
@@ -2442,6 +2466,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                   <input key={i} aria-label={`Nom du portique ${i + 1}`} value={n} maxLength={60} onChange={(e) => { const next = [...names]; next[i] = e.target.value; setOfflineSetup({ ...offlineSetup, names: next }); }} className="rounded-lg border-2 border-slate-300 px-2 py-1.5 text-xs" />
                 ))}
               </div>
+              </>)}
               {dup && <p className="text-xs font-bold text-rose-700">Deux portiques ont le même nom.</p>}
               <ul className="list-disc space-y-1 pl-5 text-[11px] text-slate-600">
                 <li>Les noms doivent être ceux que les agents choisiront sur leur téléphone.</li>
@@ -2455,7 +2480,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
               </label>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setOfflineSetup(null)} className="rounded-lg border-2 border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700">Annuler</button>
-                <button type="button" disabled={!ok} onClick={() => { onSetOfflineScan(offlineSetup.ev.id, true, clean); setOfflineSetup(null); }} className="rounded-lg border-2 border-amber-600 bg-amber-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">Autoriser et répartir les lots</button>
+                <button type="button" disabled={!(offlineSetup.ev.gates?.length ? offlineSetup.checked : ok)} onClick={() => { onSetOfflineScan(offlineSetup.ev.id, true, offlineSetup.ev.gates?.length ? undefined : clean); setOfflineSetup(null); }} className="rounded-lg border-2 border-amber-600 bg-amber-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">Autoriser et répartir les lots</button>
               </div>
             </div>
           </div>
@@ -2742,6 +2767,29 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* 2.10.0 : portiques prévus — chaque billet est rattaché à sa catégorie de portique. */}
+              <fieldset className="rounded-xl border-2 border-amber-200 bg-amber-50/50 p-3.5 space-y-2">
+                <legend className="px-1 text-[11px] font-bold uppercase text-slate-900">Portiques d'entrée prévus</legend>
+                <p className="text-[11px] text-slate-600">Un billet Standard entre par n'importe quel portique Standard, jamais par VIP ni VVIP. Les portiques <strong>VIP</strong> et <strong>VVIP</strong> sont créés d'office si l'événement a ces catégories.</p>
+                {(parseInt(stdCap, 10) || 0) > 0 ? (
+                  <>
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-800">Nombre de portiques Standard
+                      <input type="number" min={1} max={20} required value={evtGates.length} aria-label="Nombre de portiques Standard"
+                        onChange={(e) => { const k = Math.max(1, Math.min(20, Math.floor(Number(e.target.value)) || 1)); setEvtGates(Array.from({ length: k }, (_, i) => evtGates[i] ?? `Porte ${i + 1}`)); }}
+                        className="w-20 rounded-lg border-2 border-slate-300 bg-white px-2 py-1 text-xs" />
+                    </label>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {evtGates.map((g, i) => (
+                        <input key={i} aria-label={`Nom du portique Standard ${i + 1}`} value={g} maxLength={60} required
+                          onChange={(e) => { const next = [...evtGates]; next[i] = e.target.value; setEvtGates(next); }}
+                          className="rounded-lg border-2 border-slate-300 bg-white px-2 py-1.5 text-xs" />
+                      ))}
+                    </div>
+                  </>
+                ) : <p className="text-[11px] font-semibold text-slate-700">Pas de places Standard : aucun portique Standard.</p>}
+                <p className="text-[11px] font-semibold text-slate-800">Portiques créés : {[...((parseInt(stdCap, 10) || 0) > 0 ? evtGates.filter((g) => g.trim()) : []), ...((parseInt(vipCap, 10) || 0) > 0 ? ['VIP'] : []), ...((parseInt(vvipCap, 10) || 0) > 0 ? ['VVIP'] : [])].join(' · ') || '—'}</p>
+              </fieldset>
 
               {/* Formule tarifaire (onglet Tarifs) : elle fixe la commission de l'événement. */}
               {plans.length > 0 && isAdminUser && (

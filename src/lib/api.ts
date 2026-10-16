@@ -69,8 +69,11 @@ export interface Treasury {
   collectedUSD: number; commissionUSD: number; organizersShareUSD: number; paidOutUSD: number; inProgressUSD: number; inProgress: number;
   commissionTransferredUSD: number; commissionToTransferUSD: number; expectedCollectionBalanceUSD: number; owedToOrganizersUSD: number;
   cashDepositedUSD?: number; cashNotDepositedUSD?: number;
+  /** 2.10.0 : argent reçu pour des commandes sans billet, à rendre aux clients ; déjà remboursé. */
+  refundDueUSD?: number; refundDue?: number; refundedUSD?: number;
   accounts: { collection: string; commission: string };
 }
+export interface RefundRow { id: string; reference: string; eventId: string; eventTitle: string; status: 'refund_required' | 'refunded'; totalUSD: number; amount: number; currency: string; method: string; userName?: string; userPhone?: string; payPhone?: string; failureReason?: string; paidAt?: string; refundedAt?: string; refundedBy?: string; refundReference?: string }
 export interface Transfer { id: string; kind: 'commission' | 'deposit'; eventId?: string; amountUSD: number; reference: string; fromAccount: string; toAccount: string; at: string; by: string; note?: string }
 /** Sommes dues par événement (2.7.0). */
 export interface DuesPart { tickets: number; grossUSD: number; commissionUSD: number; netUSD: number }
@@ -209,6 +212,8 @@ export interface ServerState {
   team?: TeamStatus;
   /** Sommes dues par événement (organisateur : les siennes ; équipe et administrateur : toutes). */
   dues?: Dues;
+  /** 2.10.0 : commandes payées sans billet (à rembourser) ou remboursées. */
+  refunds?: RefundRow[];
   /** Chef d'entreprise (et administrateur, en lecture) : analyse prédictive et objectifs (2.9.0). */
   analytics?: Analytics;
 }

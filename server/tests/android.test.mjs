@@ -42,7 +42,7 @@ await admin.call('PUT', '/api/settings', { gates: ['Quai 1', 'Quai 2'] });
 r = await admin.call('POST', '/api/users', { name: 'Agent Quai 1', login: 'agentq1', role: 'agent' });
 const temp = r.body.temporaryPassword;
 ok(r.code === 201 && temp, 'compte agent créé avec mot de passe provisoire');
-r = await admin.call('POST', '/api/events', { title: 'Traversée Matadi', venue: 'Quai 1', eventDate: '2026-12-01T08:00:00Z', standardPriceUSD: 5, standardCap: 10, vipPriceUSD: 0, vipCap: 0, vvipPriceUSD: 0, vvipCap: 0 });
+r = await admin.call('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Traversée Matadi', venue: 'Quai 1', eventDate: '2026-12-01T08:00:00Z', standardPriceUSD: 5, standardCap: 10, vipPriceUSD: 0, vipCap: 0, vvipPriceUSD: 0, vvipCap: 0 });
 const ev = r.body.result?.event ?? r.body.result;
 ok(r.code === 200 && ev?.id, 'événement créé', r.body);
 r = await admin.call('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Passager', quantity: 3 });
@@ -62,7 +62,7 @@ ok(r.code === 200 && r.body.user.mustChangePassword === false, 'mot de passe cha
 
 r = await app.call('GET', '/api/state');
 ok(r.code === 200 && r.body.settings.organizationName === 'Port de Matadi', 'état reçu : nom de l\'organisation');
-ok(JSON.stringify(r.body.settings.gates) === '["Quai 1","Quai 2"]', 'état reçu : portes');
+ok(['Quai 1', 'Quai 2'].every(g => r.body.settings.gates.includes(g)), 'état reçu : portes (paramètres et portiques des événements)', r.body.settings.gates);
 ok(r.body.events.length === 1 && r.body.passes.length === 3, 'état reçu : événement et billets pour le contrôle hors ligne');
 ok(r.body.passes.every(p => !p.holderPhone && !p.pricePaidUSD && !p.qrPayload && !p.qrSignature), 'aucun téléphone, montant ni signature envoyé au téléphone de l\'agent');
 const version = r.body.version;

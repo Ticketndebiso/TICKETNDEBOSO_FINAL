@@ -81,6 +81,20 @@ class Store(context: Context) {
     @Volatile private var passIndex: Map<String, CachedPass> = emptyMap()
     @Volatile private var keyIndex: Map<String, CachedPass> = emptyMap()
     @Volatile private var offlineEvents: Set<String> = emptySet()
+    /** 2.10.0 : portiques de chaque événement : (nom, catégorie Standard / VIP / VVIP). */
+    @Volatile private var eventGates: Map<String, List<Pair<String, String>>> = emptyMap()
+
+    /** Portiques par lesquels ce billet peut entrer (vide : pas de contrainte). */
+    fun expectedGates(pass: CachedPass): List<String> {
+        if (pass.gate.isNotBlank()) return listOf(pass.gate)
+        val kind = if (pass.tierName == "VIP" || pass.tierName == "VVIP") pass.tierName else "Standard"
+        return eventGates[pass.eventId].orEmpty().filter { it.second == kind }.map { it.first }
+    }
+
+    /** Liste demandée au serveur : « premium » (VIP et VVIP seulement) pour un agent au portique VIP / VVIP. */
+    var listScope: String
+        get() = prefs.getString("listScope", "") ?: ""
+        set(v) = prefs.edit().putString("listScope", v).apply()
 
     /** Contrôle hors ligne autorisé par l'administrateur pour cet événement (ou, sans événement choisi, pour au moins un). */
     fun offlineAllowed(eventId: String): Boolean = if (eventId.isBlank()) offlineEvents.isNotEmpty() else eventId in offlineEvents
@@ -119,14 +133,18 @@ class Store(context: Context) {
         }
         // 2.9.3 : événements pour lesquels l'administrateur a autorisé le contrôle hors ligne.
         val off = HashSet<String>()
+        val evGates = HashMap<String, List<Pair<String, String>>>()
         val evs = json.optJSONArray("events") ?: JSONArray()
         for (i in 0 until evs.length()) {
             val e = evs.optJSONObject(i) ?: continue
+            val ga = e.optJSONArray("gates")
+            if (ga != null) evGates[e.optString("id")] = (0 until ga.length()).mapNotNull { ga.optJSONObject(it) }.map { it.optString("name") to it.optString("kind") }
             // 2.9.5 : autorisation valable seulement avec des portiques définis (un portique par lot de billets).
             val gates = e.optJSONObject("offlineScan")?.optJSONArray("gates")
             if (gates != null && gates.length() > 0 && e.optString("status") != "completed") off.add(e.optString("id"))
         }
         offlineEvents = off
+        eventGates = evGates
         passIndex = byCode
         keyIndex = byKey
         cached = json
@@ -183,6 +201,7 @@ class Store(context: Context) {
         stateFile.delete()
         cached = null
         offlineEvents = emptySet()
+        eventGates = emptyMap()
         passIndex = emptyMap()
         keyIndex = emptyMap()
     }

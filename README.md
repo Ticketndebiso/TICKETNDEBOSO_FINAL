@@ -31,6 +31,26 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.10.0 — portiques par catégorie, robustesse des données et de l'argent
+
+**Portiques par catégorie (Standard, VIP, VVIP)**
+- À la création d'un événement (administrateur, organisateur, partenaire), le **nombre de portiques Standard** est obligatoire (1 à 20, noms modifiables). Les portiques **VIP** et **VVIP** sont créés d'office si l'événement a ces catégories.
+- Chaque billet est rattaché à sa catégorie de portique. **En ligne**, un billet Standard passe par n'importe quel portique Standard, jamais par VIP ou VVIP ; un VIP seulement par VIP, un VVIP seulement par VVIP. L'administrateur, au bureau, n'est pas limité.
+- **Hors ligne** (autorisé par l'administrateur **ou l'organisateur / partenaire de l'événement**) : chaque billet est rattaché à un seul portique — VIP et VVIP à leur portique, Standard réparti par lot entre les portiques Standard. Au mauvais portique : « Veuillez vous présenter au portique : … pour un scan sécurisé » ; au bon portique, validé directement.
+- Les agents reçoivent **à l'avance** les listes de tous les billets des événements en cours ; au portique VIP ou VVIP, seulement les billets VIP et VVIP.
+- Portiques modifiables (« Modifier » l'événement) ; en contrôle hors ligne, les billets d'un portique retiré sont répartis à nouveau. Un événement créé avant la 2.10 garde son fonctionnement (pas de contrainte) jusqu'à ce que ses portiques soient définis.
+
+**Robustesse (test intensif sur la volatilité des données et les pertes financières)**
+- **Disque presque plein** : une écriture partielle n'est plus jamais confirmée (écriture complète vérifiée ; journal ramené à sa dernière longueur saine) ; la photographie des données, la copie du jour et les archives sont **relues et vérifiées avant de remplacer** l'ancien fichier.
+- **Restauration d'une ancienne sauvegarde** : les reversements payés, virements, dépôts, commandes payées (avec leurs billets), billets vendus et entrées au portique depuis la sauvegarde sont **repris** — plus de double paiement ni de seconde entrée ; tout est inscrit au journal d'audit.
+- **Paiement d'abord « échoué » puis confirmé** : revérifiable (personnel ou retour de la passerelle, 7 jours) ; montant ou devise différents : « à rembourser » au lieu d'« échoué ».
+- **Remboursements** : montant dû aux clients suivi en trésorerie ; l'Admin financier enregistre chaque remboursement avec sa référence (onglet Finance).
+- La vente « par l'administration » est figée sur le billet : un changement de rôle du vendeur ne déplace plus l'argent dû.
+- Synchronisation hors ligne renvoyée deux fois : reconnue comme renvoi, plus comme fraude.
+- Nouveaux tests : `qa-argent`, `qa-billets`, `qa-crash` (arrêts brutaux), `qa-disque-plein`, `qa-sauvegarde`.
+
+**Mettez à jour l'application Android des agents (2.10.0).**
+
 ## Nouveautés 2.9.5 — hors ligne : un portique par lot de billets
 
 - **Avant d'autoriser le contrôle hors ligne, l'administrateur définit les portiques** de l'événement (nombre et noms, 20 au plus) et confirme qu'il y aura **un seul téléphone par portique**. Sans portiques, l'autorisation est refusée.

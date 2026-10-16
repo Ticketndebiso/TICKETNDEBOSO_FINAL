@@ -91,7 +91,7 @@ r = await team.ceo('PUT', '/api/settings', { bankAccounts: accounts });
 ok(r.status === 403, 'comptes bancaires : modifiables par l\'administrateur seulement');
 
 // --- Paiement en ligne : trace comptable --------------------------------------------------------------------
-r = await orga.c('POST', '/api/events', { title: 'Concert Lumière', venue: 'Salle Lumière', eventDate: new Date(Date.now() - 86400_000 * -20).toISOString(), standardPriceUSD: 50, standardCap: 100 });
+r = await orga.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert Lumière', venue: 'Salle Lumière', eventDate: new Date(Date.now() - 86400_000 * -20).toISOString(), standardPriceUSD: 50, standardCap: 100 });
 const ev = r.json.result;
 await orga.c('PATCH', `/api/events/${ev.id}`, { onlineSale: true });
 r = await cl('POST', '/api/orders', { eventId: ev.id, tierName: 'Standard', quantity: 4, method: 'mobile' });
@@ -317,7 +317,7 @@ r = await team.commercial('GET', '/api/state');
 ok(r.json.passes.length === 0 && r.json.orders.length === 0 && r.json.payouts.every(p => !/815550199/.test(p.destinationAccount)), 'Responsable commercial : ni billets ni acheteurs, comptes de destination masqués');
 r = await fin2('GET', '/api/state');
 ok(r.json.payouts.some(p => /815550199/.test(p.destinationAccount)), 'Admin financier : coordonnées complètes (il effectue le transfert)');
-r = await team.ceo('POST', '/api/events', { title: 'X', venue: 'Y', eventDate: new Date().toISOString(), standardPriceUSD: 1, standardCap: 1 });
+r = await team.ceo('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'X', venue: 'Y', eventDate: new Date().toISOString(), standardPriceUSD: 1, standardCap: 1 });
 ok(r.status === 403, 'équipe : ne crée pas d\'événement');
 
 srv.close();

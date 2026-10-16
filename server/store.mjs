@@ -60,11 +60,35 @@ export const EMPTY_DB = () => ({
 /** Taille du journal au-delà de laquelle il est replié dans la photographie. */
 const JOURNAL_MAX_BYTES = 16 * 1024 * 1024;
 
-/** Écriture atomique et durable : fichier temporaire, fsync, renommage, fsync du dossier. */
+/**
+ * Écrit TOUS les octets (2.10.0). Sur un disque presque plein, fs.writeSync peut n'écrire qu'une partie des
+ * données sans lever d'erreur : on boucle, et une écriture de 0 octet est une erreur (disque plein).
+ */
+export function writeAll(fd, buf) {
+  let off = 0;
+  while (off < buf.length) {
+    const n = fs.writeSync(fd, buf, off, buf.length - off);
+    if (!(n > 0)) { const e = new Error('Disque plein : écriture incomplète.'); e.code = 'ENOSPC'; throw e; }
+    off += n;
+  }
+}
+
+/**
+ * Écriture atomique, durable ET vérifiée : fichier temporaire écrit en entier, fsync, relu et comparé octet par
+ * octet, puis seulement renommé (2.10.0 : un fichier tronqué ne remplace jamais le bon).
+ */
 export function writeFileDurable(file, data, mode = 0o600) {
   const tmp = `${file}.tmp`;
-  const fd = fs.openSync(tmp, 'w', mode);
-  try { fs.writeSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  const buf = Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8');
+  try {
+    const fd = fs.openSync(tmp, 'w', mode);
+    try { writeAll(fd, buf); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    const back = fs.readFileSync(tmp);
+    if (back.length !== buf.length || !back.equals(buf)) { const e = new Error(`Vérification de ${path.basename(file)} échouée (${back.length} octets relus sur ${buf.length}) : fichier non remplacé.`); e.code = 'EIO'; throw e; }
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch { /* déjà absent */ }
+    throw e;
+  }
   fs.renameSync(tmp, file);
   syncDir(path.dirname(file));
 }
@@ -174,10 +198,15 @@ export function createFileStore(dataDir, opts = {}) {
 
   /** Photographie complète + journal vidé (+ copie du jour). Synchrone : rien ne peut s'intercaler. */
   function compact() {
+    // La photographie est vérifiée (relue) AVANT que le journal soit vidé : en cas d'échec, le journal reste.
     writeFileDurable(file, JSON.stringify({ ...encodeDb(db), journalSeq: seq }));
     if (journalFd !== null) { fs.ftruncateSync(journalFd, 0); fs.fsyncSync(journalFd); }
     journalBytes = 0;
-    dailyCopy();
+    safeDailyCopy();
+  }
+  /** La copie du jour ne doit jamais faire échouer une écriture déjà enregistrée dans le journal. */
+  function safeDailyCopy() {
+    try { dailyCopy(); } catch (e) { lastDailyCopy = ''; console.error(`Copie du jour impossible (${e.code || ''} ${e.message}) : nouvel essai à la prochaine écriture.`); }
   }
   function dailyCopy() {
     const day = new Date().toISOString().slice(0, 10);
@@ -195,7 +224,7 @@ export function createFileStore(dataDir, opts = {}) {
   // Démarrage : le journal rejoué est replié dans la photographie (état propre).
   const migrate = hasDataKey() && loaded.plainFields > 0;
   if (!loaded.db || loaded.replayed || loaded.truncatedTail || migrate) compact();
-  else dailyCopy();
+  else safeDailyCopy();
   try { fs.chmodSync(file, 0o600); fs.chmodSync(backupDir, 0o700); } catch { /* Windows : sans effet */ }
   openJournal();
   if (loaded.truncatedTail) { fs.ftruncateSync(journalFd, 0); journalBytes = 0; }
@@ -207,13 +236,22 @@ export function createFileStore(dataDir, opts = {}) {
     label: 'fichier',
     empty: EMPTY_DB,
     persist(delta) {
+      const line = Buffer.from(JSON.stringify({ seq: seq + 1, ...delta }) + '\n', 'utf8');
+      const before = journalBytes;
+      try {
+        writeAll(journalFd, line);
+        fs.fdatasyncSync(journalFd);
+      } catch (e) {
+        // 2.10.0 : ligne écrite en partie (disque plein) → le journal est ramené à sa dernière longueur saine,
+        // sinon la ligne suivante se collerait à la ligne coupée et le journal serait endommagé au milieu.
+        try { fs.ftruncateSync(journalFd, before); fs.fsyncSync(journalFd); } catch (e2) { console.error('Journal : remise à la longueur saine impossible :', e2.message); }
+        throw e;
+      }
       seq++;
-      const line = Buffer.from(JSON.stringify({ seq, ...delta }) + '\n', 'utf8');
-      fs.writeSync(journalFd, line);
-      fs.fdatasyncSync(journalFd);
       journalBytes += line.length;
-      if (journalBytes > JOURNAL_MAX_BYTES) compact();
-      else dailyCopy();
+      // Le lot est enregistré : un échec de repli ou de copie du jour ne doit pas le faire passer pour perdu.
+      if (journalBytes > JOURNAL_MAX_BYTES) { try { compact(); } catch (e) { console.error(`Repli du journal impossible (${e.message}) : le journal est conservé.`); } }
+      else safeDailyCopy();
     },
   });
   // Repli périodique du journal (et copie du jour), même quand l'activité est faible.

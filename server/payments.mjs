@@ -118,7 +118,7 @@ function createFlexPay(env) {
       };
     },
 
-    /** État réel du paiement, demandé à FlexPay. → 'paid' | 'failed' | 'pending' */
+    /** État réel du paiement, demandé à FlexPay. → 'paid' | 'failed' | 'pending' | 'mismatch' (reçu, montant ou devise différents) */
     async check(order) {
       if (!order.providerOrderNumber) return 'pending';
       const { status, json } = await getJson(`${checkUrl}/check/${encodeURIComponent(order.providerOrderNumber)}`, auth);
@@ -133,7 +133,8 @@ function createFlexPay(env) {
         const amount = Number(pick(tx, 'amount'));
         const currency = String(pick(tx, 'currency') || '').toUpperCase();
         if (!Number.isFinite(amount) || !currency) return 'pending';
-        if (currency !== order.currency || amount + 0.001 < Number(order.amount)) return 'failed';
+        // 2.10.0 : argent reçu mais montant ou devise différents → à rembourser (jamais « échoué » : il a été débité).
+        if (currency !== order.currency || amount + 0.001 < Number(order.amount)) return 'mismatch';
         return 'paid';
       }
       if (st === '1') return 'failed';
