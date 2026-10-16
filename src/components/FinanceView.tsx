@@ -90,7 +90,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
 
   // 2.9.3 : bon de reversement imprimable (montant en dollars, équivalent en francs congolais, en toutes lettres).
   const printVoucher = (p: OrganizerPayout) => printPayoutVoucher(p, {
-    brand: state.settings.brandName || 'Ticket Nde Biso', logoText: state.settings.logoText, organizationName: state.settings.organizationName,
+    brand: state.settings.brandName || 'Ticket Nde Biso', logoText: state.settings.logoText, logoUrl: state.settings.logoUrl, organizationName: state.settings.organizationName,
     cdfRate: Number(state.settings.rates?.CDF) || 0, currency: 'BOTH', printedBy: user.name,
     printedRole: isAdminUser ? 'Administrateur' : TEAM_LABEL[role as 'ceo'],
   }, eventCode(p.eventId));
@@ -232,7 +232,9 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Kpi icon={<Wallet className="h-3.5 w-3.5" />} label="Encaissé" value={usd(t.collectedUSD)} sub={`en ligne ${usd(t.online.collectedUSD)} · guichet admin ${usd(t.cash.collectedUSD)}`} />
-            <Kpi icon={<Landmark className="h-3.5 w-3.5" />} label="Commissions à virer" value={usd(t.commissionToTransferUSD)} sub={`${usd(t.commissionTransferredUSD)} déjà virés sur le compte 2`} tone="text-sky-800" />
+            {(t.commissionToReturnUSD || 0) > 0
+              ? <Kpi icon={<Landmark className="h-3.5 w-3.5" />} label="Commissions à ramener au compte 1" value={usd(t.commissionToReturnUSD || 0)} sub="virées sur des billets annulés depuis : nécessaires aux remboursements" tone="text-rose-800" />
+              : <Kpi icon={<Landmark className="h-3.5 w-3.5" />} label="Commissions à virer" value={usd(t.commissionToTransferUSD)} sub={`${usd(t.commissionTransferredUSD)} déjà virés sur le compte 2`} tone="text-sky-800" />}
             <Kpi icon={<Banknote className="h-3.5 w-3.5" />} label="Dû aux organisateurs" value={usd(t.owedToOrganizersUSD)} sub={`${usd(t.paidOutUSD)} reversés · ${usd(t.inProgressUSD)} en validation (${t.inProgress})`} tone="text-rose-800" />
             <Kpi icon={<CheckCircle2 className="h-3.5 w-3.5" />} label="Solde attendu compte 1" value={usd(t.expectedCollectionBalanceUSD)} sub={`encaissé − reversé − commissions virées${t.refundDueUSD ? ` + ${usd(t.refundDueUSD)} dus aux clients` : ''}`} tone="text-emerald-800" />
           </div>
@@ -240,10 +242,11 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
           {isFinance && (
             <form className="grid gap-2 rounded-xl border-2 border-emerald-100 bg-emerald-50/40 p-3 text-xs sm:grid-cols-[1fr_1fr_1.4fr_auto]" onSubmit={e => {
               e.preventDefault();
-              run(() => op('POST', '/api/transfers', transfer), 'Virement des commissions enregistré.').then(() => setTransfer({ amountUSD: '', reference: '', note: '' }));
+              const back = (t.commissionToReturnUSD || 0) > 0;
+              run(() => op('POST', '/api/transfers', { ...transfer, direction: back ? 'return' : undefined }), back ? 'Retour des commissions enregistré.' : 'Virement des commissions enregistré.').then(() => setTransfer({ amountUSD: '', reference: '', note: '' }));
             }}>
-              <p className="font-bold text-emerald-900 sm:col-span-4">Virement des commissions : compte d'encaissement → compte des commissions</p>
-              <input aria-label="Montant viré" required inputMode="decimal" placeholder={`Montant (max ${usd(t.commissionToTransferUSD)})`} value={transfer.amountUSD} onChange={e => setTransfer({ ...transfer, amountUSD: e.target.value })} className={input} />
+              <p className="font-bold text-emerald-900 sm:col-span-4">{(t.commissionToReturnUSD || 0) > 0 ? 'Retour des commissions (annulation) : compte des commissions → compte d\'encaissement' : 'Virement des commissions : compte d\'encaissement → compte des commissions'}</p>
+              <input aria-label="Montant viré" required inputMode="decimal" placeholder={`Montant (max ${usd((t.commissionToReturnUSD || 0) > 0 ? t.commissionToReturnUSD || 0 : t.commissionToTransferUSD)})`} value={transfer.amountUSD} onChange={e => setTransfer({ ...transfer, amountUSD: e.target.value })} className={input} />
               <input aria-label="Référence bancaire du virement" required placeholder="Référence bancaire" value={transfer.reference} onChange={e => setTransfer({ ...transfer, reference: e.target.value })} className={input} />
               <input aria-label="Note" placeholder="Note (facultatif)" value={transfer.note} onChange={e => setTransfer({ ...transfer, note: e.target.value })} className={input} />
               <button disabled={busy} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}>Enregistrer</button>
@@ -273,14 +276,14 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
               <tbody>{(state.refunds || []).map(r => (
                 <tr key={r.id} className="border-b border-slate-100 align-top">
                   <td className="py-1.5 pr-2 font-mono">{r.reference}<span className="block font-sans text-[10px] text-slate-500">{r.kind === 'guichet' ? `Guichet · ${r.tickets} billet(s)` : 'En ligne'}</span></td>
-                  <td className="pr-2">{r.userName}{r.payPhone ? <span className="block font-mono text-slate-500">{r.payPhone}</span> : null}</td>
+                  <td className="pr-2">{r.userName}{(r.payPhone || r.userPhone) ? <span className="block font-mono text-slate-500">{r.payPhone || r.userPhone}</span> : null}</td>
                   <td className="pr-2">{r.eventTitle}</td>
                   <td className="pr-2 font-mono font-bold">{usd(r.totalUSD)}<span className="block font-normal text-slate-500">{r.amount} {r.currency}</span></td>
                   <td className="pr-2 text-slate-600">{r.failureReason}</td>
                   <td>{r.status === 'refunded' ? <span className="font-semibold text-emerald-800">Remboursé — {r.refundReference} ({r.refundedBy})</span> : isFinance ? (
                     <span className="flex flex-wrap items-center gap-1">
                       <input aria-label={`Référence du remboursement ${r.reference}`} placeholder="Référence" value={refundRefs[r.id] || ''} onChange={e => setRefundRefs({ ...refundRefs, [r.id]: e.target.value })} className={`${input} w-32`} />
-                      <button type="button" disabled={busy || !(refundRefs[r.id] || '').trim()} onClick={() => run(() => op('POST', r.kind === 'guichet' ? `/api/sales/${encodeURIComponent(r.reference)}/refunded` : `/api/orders/${r.id}/refunded`, { reference: refundRefs[r.id].trim() }), `${r.reference} : remboursement enregistré.`)} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}>Remboursé</button>
+                      <button type="button" disabled={busy || !(refundRefs[r.id] || '').trim()} onClick={() => run(() => op('POST', r.kind === 'guichet' ? `/api/sales/${encodeURIComponent(r.id)}/refunded` : `/api/orders/${r.id}/refunded`, { reference: refundRefs[r.id].trim() }), `${r.reference} : remboursement enregistré.`)} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}>Remboursé</button>
                     </span>
                   ) : <span className="font-semibold text-rose-800">À rembourser</span>}</td>
                 </tr>

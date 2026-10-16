@@ -3,6 +3,7 @@ import { KeyRound, Landmark, Plus, Save, Settings, ShieldCheck, Users, Wallet } 
 import { api, ApiError, op, PAYOUT_STATUS_LABEL, TEAM_LABEL, isPayoutOpen, type BankAccount, type ServerState, type ServerUser, type PromoCode } from '../lib/api';
 import type { UserRole } from '../types';
 import { BackupPanel } from './BackupPanel';
+import { BrandMark } from './BrandMark';
 
 interface Props {
   state: ServerState;
@@ -90,6 +91,18 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
     run(async () => { await api('DELETE', `/api/partners/logo/${encodeURIComponent(file)}`); await loadPartners(); }, 'Logo retiré.');
   };
   useEffect(() => { loadPartners(); }, []);
+  // 2.10.2 : logo de la marque (image), affiché dans les en-têtes, le site public, la connexion et les impressions.
+  const [logoPick, setLogoPick] = useState<{ dataUrl: string; fileName: string; size: number }>({ dataUrl: '', fileName: '', size: 0 });
+  const pickBrandLogo = (f?: File | null) => {
+    if (!f) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { onNotify('error', 'Logo : image PNG, JPEG ou WebP.'); return; }
+    if (f.size > 300 * 1024) { onNotify('error', 'Logo trop lourd (300 Ko au maximum) : réduisez-le, par exemple à 512 × 512 pixels.'); return; }
+    const reader = new FileReader();
+    reader.onload = () => setLogoPick({ dataUrl: String(reader.result || ''), fileName: f.name, size: f.size });
+    reader.readAsDataURL(f);
+  };
+  const uploadBrandLogo = () => run(async () => { await api('PUT', '/api/settings/logo', { dataUrl: logoPick.dataUrl }); setLogoPick({ dataUrl: '', fileName: '', size: 0 }); }, 'Logo enregistré : visible tout de suite sur le site et les impressions.');
+  const removeBrandLogo = () => { if (window.confirm('Retirer le logo ? Le sigle (texte) sera affiché à la place.')) run(async () => { await api('PUT', '/api/settings/logo', { remove: true }); }, 'Logo retiré : le sigle est affiché à la place.'); };
   const saveBrand = (e: React.FormEvent) => {
     e.preventDefault();
     run(() => op('PUT', '/api/settings', brand), 'Personnalisation enregistrée : visible tout de suite sur le site.');
@@ -319,12 +332,31 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
 
       {/* PERSONNALISATION (titres et textes du site) */}
       <section className={box}>
-        <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Settings className="h-4 w-4 text-sky-700" /> Personnalisation du site (titres et textes)</h2>
+        <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Settings className="h-4 w-4 text-sky-700" /> Personnalisation du site (logo, titres et textes)</h2>
+        <div className="flex flex-wrap items-center gap-4 rounded-xl border-2 border-rose-100 bg-rose-50/40 p-3 text-xs">
+          <div className="flex items-center gap-3">
+            <BrandMark logoUrl={logoPick.dataUrl || s.logoUrl} logoText={brand.logoText} brandName={brand.brandName} size={56} />
+            <div className="min-w-0">
+              <p className="font-bold text-slate-800">Logo de {brand.brandName || 'Ticket Nde Biso'}</p>
+              <p className="text-slate-600">{logoPick.dataUrl ? `Aperçu : ${logoPick.fileName} (${Math.round(logoPick.size / 1024)} Ko) — pas encore enregistré` : s.logoUrl ? 'Logo en place : en-têtes, site public, connexion, rapports et bons imprimés.' : 'Aucun logo : le sigle ci-dessous est affiché.'}</p>
+              <p className="text-slate-500">PNG, JPEG ou WebP, 300 Ko au plus ; carré conseillé (512 × 512 px), fond transparent de préférence.</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className={`${btn} cursor-pointer border-sky-300 bg-white text-sky-950`}>
+              Choisir une image
+              <input aria-label="Image du logo" type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={e => { pickBrandLogo(e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+            {logoPick.dataUrl && <button type="button" disabled={busy} onClick={uploadBrandLogo} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}><Save className="h-3.5 w-3.5" /> Enregistrer le logo</button>}
+            {logoPick.dataUrl && <button type="button" disabled={busy} onClick={() => setLogoPick({ dataUrl: '', fileName: '', size: 0 })} className={`${btn} border-slate-300 bg-white text-slate-700`}>Annuler</button>}
+            {!logoPick.dataUrl && s.logoUrl && <button type="button" disabled={busy} onClick={removeBrandLogo} className={`${btn} border-rose-300 bg-white text-rose-800`}>Retirer le logo</button>}
+          </div>
+        </div>
         <form onSubmit={saveBrand} className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
           <label className="font-bold text-slate-700">Nom de la plateforme (en-tête, onglet du navigateur, billets)
             <input aria-label="Nom de la plateforme" required maxLength={60} value={brand.brandName} onChange={e => setBrand({ ...brand, brandName: e.target.value })} className={`${input} w-full`} />
           </label>
-          <label className="font-bold text-slate-700">Sigle du logo (4 caractères max.)
+          <label className="font-bold text-slate-700">Sigle (4 caractères max., affiché si aucun logo)
             <input aria-label="Sigle du logo" maxLength={4} value={brand.logoText} onChange={e => setBrand({ ...brand, logoText: e.target.value.toUpperCase() })} className={`${input} w-full font-mono`} />
           </label>
           <label className="font-bold text-slate-700 sm:col-span-2">Titre de la page d'accueil (billetterie)

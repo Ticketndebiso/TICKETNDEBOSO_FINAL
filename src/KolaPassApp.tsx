@@ -8,6 +8,7 @@ import { VerifyAccount } from './components/VerifyAccount';
 import { AdminControl, pendingCounts } from './components/AdminControl';
 import { LoginScreen } from './components/LoginScreen';
 import { AdminPanel } from './components/AdminPanel';
+import { BrandMark } from './components/BrandMark';
 import { SubTab, TicketingProjectView } from './components/TicketingProjectView';
 import { ClientPortal } from './components/ClientPortal';
 import { SvgQrCode } from './components/SvgQrCode';
@@ -210,7 +211,7 @@ export const KolaPassApp: React.FC = () => {
       {confirming && <ConfirmIdentityModal needOtp={!!user.totpEnabled} onDone={endConfirm} />}
       <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b-2 border-sky-300 bg-white/95 backdrop-blur-xs px-4 sm:px-6 py-3 shadow-2xs">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-8 min-w-8 px-1 items-center justify-center rounded-lg border border-rose-600 bg-rose-700 text-white font-mono text-xs font-bold">{state.settings.logoText || 'TNB'}</span>
+          <BrandMark logoUrl={state.settings.logoUrl} logoText={state.settings.logoText} brandName={state.settings.brandName} size={32} />
           <span className="text-lg font-black text-slate-950">{state.settings.brandName || 'Ticket Nde Biso'}</span>
           {state.settings.organizationName && <span className="hidden md:inline text-xs font-semibold text-slate-500">· {state.settings.organizationName}</span>}
           <span className={`hidden sm:inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold ${online ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-amber-400 bg-amber-50 text-amber-900'}`}>

@@ -13,7 +13,7 @@ import {
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
   cancelEvent, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
-  setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
+  setBrandLogo, setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
   TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, setObjectives, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
 } from './kolapass.mjs';
 import { PaymentError, createPaymentProvider, normalizePhone } from './payments.mjs';
@@ -1232,6 +1232,13 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const body = await readBody(req, 1024 * 1024);
       const docs = await store.write(d => updateDocuments(d, d.users.find(x => x.id === s.user.id), body));
       return send(res, 200, { documents: docs });
+    }
+    // 2.10.2 : logo de la marque (administrateur).
+    if (p === '/api/settings/logo' && m === 'PUT') {
+      const { user } = await requireUser(req);
+      const body = await readBody(req, 1024 * 1024);
+      const brand = await store.write(d => setBrandLogo(d, d.users.find(x => x.id === user.id), body));
+      return send(res, 200, { brand, version: store.read().version });
     }
     const imgMatch = /^\/api\/events\/([\w-]+)\/image$/.exec(p);
     if (imgMatch && m === 'PUT') {

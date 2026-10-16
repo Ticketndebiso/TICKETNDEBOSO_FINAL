@@ -19,6 +19,7 @@ const isPast = (e: TicketingEvent, now: number) => !!e.closed || e.status === 'c
 
 type Stage = { label: string; icon: React.ReactNode; cls: string };
 function stageOf(e: TicketingEvent, now: number): Stage {
+  if (e.cancelled) return { label: `Annulé le ${day(e.cancelled.at)}`, icon: <Lock className="h-3.5 w-3.5" />, cls: 'border-rose-400 bg-rose-50 text-rose-900' };
   if (e.closed) return { label: `Clos le ${day(e.closed.at)}`, icon: <Lock className="h-3.5 w-3.5" />, cls: 'border-emerald-300 bg-emerald-50 text-emerald-900' };
   if (e.endSignaled) return { label: 'Fin signalée, clôture à faire', icon: <Flag className="h-3.5 w-3.5" />, cls: 'border-sky-300 bg-sky-50 text-sky-900' };
   const t = Date.parse(e.eventDate);
@@ -41,7 +42,7 @@ export const TeamEventsView: React.FC<Props> = ({ state, money }) => {
     return { current: cur, past: pas };
   }, [state.events, q, now]);
   const shown = view === 'current' ? current : past;
-  const toClose = past.filter(e => !e.closed).length;
+  const toClose = past.filter(e => !e.closed && !e.cancelled).length;
 
   return (
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white/90 p-4 shadow-[0_1px_2px_rgba(11,11,11,0.04)] sm:p-5" aria-labelledby="team-events-title">
@@ -91,6 +92,7 @@ export const TeamEventsView: React.FC<Props> = ({ state, money }) => {
                   <div><dt className="text-slate-500">Reversé</dt><dd className="font-mono font-bold text-emerald-800">{money(d?.paidOutUSD || 0)}</dd></div>
                   <div><dt className="text-slate-500">Reste dû</dt><dd className="font-mono font-bold text-sky-800">{money(Math.max(0, d?.remainingUSD || 0))}</dd></div>
                 </dl>
+                {e.cancelled && <p className="text-[10px] font-semibold text-rose-800">Annulé : {e.cancelled.reason}. Acheteurs remboursés, aucun reversement.</p>}
                 {e.closed && <p className="flex items-center gap-1 text-[10px] text-slate-500"><CheckCircle2 className="h-3 w-3" /> Fin signalée par {e.endSignaled?.by || '—'} · clos par {e.closed.by}</p>}
               </li>
             );

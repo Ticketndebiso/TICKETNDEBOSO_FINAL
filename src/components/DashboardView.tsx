@@ -467,7 +467,8 @@ const StatusPill: React.FC<{ r: { e: TicketingEvent; upcoming: boolean; cap: num
 
 const OrderPill: React.FC<{ status: string }> = ({ status }) => {
   const [label, cls] = status === 'paid' ? ['Payée', 'bg-emerald-50 text-emerald-800'] : status === 'pending' ? ['En attente', 'bg-amber-50 text-amber-800']
-    : status === 'refund_required' ? ['À rembourser', 'bg-rose-50 text-rose-800'] : ['Échouée', 'bg-slate-100 text-slate-500'];
+    : status === 'refund_required' ? ['À rembourser', 'bg-rose-50 text-rose-800'] : status === 'refunded' ? ['Remboursée', 'bg-sky-50 text-sky-800']
+    : status === 'expired' ? ['Expirée', 'bg-slate-100 text-slate-500'] : ['Échouée', 'bg-slate-100 text-slate-500'];
   return <span className={`hidden whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-bold sm:inline-flex ${cls}`}>{label}</span>;
 };
 const Empty: React.FC<{ text: string }> = ({ text }) => <p className="py-6 text-center text-xs text-slate-500">{text}</p>;

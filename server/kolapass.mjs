@@ -63,6 +63,8 @@ export function brandOf(settings = {}) {
     whatsapp: settings.whatsapp || '', contactHours: settings.contactHours || '',
     plans: plansOf(settings), partnerLevels: partnerLevelsOf(settings),
     showVisitorCounter: settings.showVisitorCounter !== false,
+    // 2.10.2 : logo de la marque (image ajoutée par l'administrateur) ; à défaut, le sigle (logoText).
+    logoUrl: settings.logoImageId ? `/api/public/media/${settings.logoImageId}` : '',
   };
 }
 
@@ -226,7 +228,7 @@ export function stateFor(db, u, opts = {}) {
       id: x.id, name: x.name, organizationName: x.organizationName, role: x.role, active: x.active, organizerStatus: x.organizerStatus, accountKind: x.accountKind,
       payoutInfo: x.payoutInfo ? (u.role === 'finance' ? x.payoutInfo : { method: x.payoutInfo.method, operator: x.payoutInfo.operator, bankName: x.payoutInfo.bankName, accountName: x.payoutInfo.accountName, verifiedAt: x.payoutInfo.verifiedAt }) : undefined,
     }));
-    const events = db.events.map(e => ({ id: e.id, code: e.code, title: e.title, eventDate: e.eventDate, venue: e.venue, city: e.city, category: e.category, organizerName: e.organizerName, ownerId: e.ownerId, status: e.status, commissionRatePercent: e.commissionRatePercent, endSignaled: e.endSignaled, closed: e.closed, createdAt: e.createdAt, tiers: (e.tiers || []).map(t => ({ name: t.name, priceUSD: t.priceUSD, capacity: t.capacity, sold: t.sold })) }));
+    const events = db.events.map(e => ({ id: e.id, code: e.code, title: e.title, eventDate: e.eventDate, venue: e.venue, city: e.city, category: e.category, organizerName: e.organizerName, ownerId: e.ownerId, status: e.status, commissionRatePercent: e.commissionRatePercent, endSignaled: e.endSignaled, closed: e.closed, cancelled: e.cancelled ? { at: e.cancelled.at, reason: e.cancelled.reason } : undefined, createdAt: e.createdAt, tiers: (e.tiers || []).map(t => ({ name: t.name, priceUSD: t.priceUSD, capacity: t.capacity, sold: t.sold })) }));
     return {
       version: db.version, settings, events, batches: [], passes: [], logs: [], orders: [], audit: [],
       payouts: db.payouts.map(p => (u.role === 'finance' ? p : { ...p, destinationAccount: maskAccount(p.destinationAccount) })),
@@ -430,7 +432,7 @@ export function updateEvent(db, u, id, body) {
       if (db.payouts.some(p => p.eventId === ev.id && PAYOUT_OPEN.has(p.status))) throw new HttpError(409, 'Un reversement est en cours de validation pour cet événement : il ne peut pas être rouvert.');
       changes.push('clôture annulée'); ev.closed = undefined; ev.endSignaled = undefined;
     }
-    ev.status = body.status; changes.push(`statut → ${body.status}`);
+    ev.status = body.status; changes.push(`statut → ${({ upcoming: 'à venir', ongoing: 'en cours', completed: 'terminé' })[body.status] || body.status}`);
   }
   if (body.onlineSale !== undefined) { ev.onlineSale = !!body.onlineSale; changes.push(`vente en ligne → ${ev.onlineSale ? 'ouverte' : 'fermée'}`); }
   if (body.plan !== undefined && body.plan !== ev.plan) {
@@ -541,7 +543,7 @@ export function assignOfflineGates(db, ev) {
   const poolOf = p => { const own = byKind(gateKindOf(p.tierName)); return own.length ? own : byKind('Standard').length ? byKind('Standard') : evGates.map(g => g.name); };
   const lots = new Map();
   for (const p of db.passes) {
-    if (p.eventId !== ev.id) continue;
+    if (p.eventId !== ev.id || p.status === 'cancelled') continue; // 2.10.2 : un billet annulé n'entre plus
     if (p.offlineGate && !poolOf(p).includes(p.offlineGate)) p.offlineGate = undefined;
     if (p.offlineGate) { counts[p.offlineGate]++; continue; }
     const k = `${gateKindOf(p.tierName)}|${lotOf(p)}`;
@@ -550,7 +552,7 @@ export function assignOfflineGates(db, ev) {
   }
   // Un lot dont une partie a déjà un portique garde ce portique.
   const known = new Map();
-  for (const p of db.passes) if (p.eventId === ev.id && p.offlineGate) known.set(`${gateKindOf(p.tierName)}|${lotOf(p)}`, p.offlineGate);
+  for (const p of db.passes) if (p.eventId === ev.id && p.status !== 'cancelled' && p.offlineGate) known.set(`${gateKindOf(p.tierName)}|${lotOf(p)}`, p.offlineGate);
   const pending = [...lots.entries()].sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1));
   for (const [k, list] of pending) {
     const pool = poolOf(list[0]);
@@ -663,6 +665,7 @@ export function sellPasses(db, u, input) {
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez vendre que les billets de vos événements.');
   if (!isEventApproved(ev)) throw new HttpError(409, 'Événement en attente de validation par l\'administrateur : vente impossible pour l\'instant.');
   if (organizerStatusOf(u) && organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
+  if (ev.cancelled) throw new HttpError(409, 'Événement annulé : aucun billet ne peut plus être émis.');
   if (ev.status === 'completed') throw new HttpError(400, 'Événement terminé : vente fermée.');
   const tier = ev.tiers.find(t => t.name === body.tierName);
   if (!tier) throw new HttpError(400, 'Catégorie introuvable.');
@@ -707,6 +710,8 @@ export function generateBatch(db, u, body) {
   const ev = findEvent(db, body.eventId);
   notArchived(ev);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez générer des billets que pour vos événements.');
+  if (ev.cancelled) throw new HttpError(409, 'Événement annulé : aucun billet ne peut plus être émis.');
+  if (ev.status === 'completed') throw new HttpError(400, 'Événement terminé : vente fermée.');
   if (!isEventApproved(ev)) throw new HttpError(409, 'Événement en attente de validation par l\'administrateur : vente impossible pour l\'instant.');
   if (organizerStatusOf(u) && organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
   const tier = ev.tiers.find(t => t.name === body.tierName);
@@ -762,6 +767,9 @@ export function setPassBlacklist(db, u, id, blacklisted, reason) {
   if (!pass) throw new HttpError(404, 'Billet introuvable.');
   const ev = db.events.find(e => e.id === pass.eventId);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Action réservée à l\'organisateur de l\'événement ou à l\'administrateur.');
+  // 2.10.2 : un billet annulé (événement annulé) ne se bloque ni ne se réactive : il resterait « valide » et son
+  // argent serait compté deux fois (encaissé et à rembourser).
+  if (ev?.cancelled || pass.status === 'cancelled' || pass.statusBeforeBlacklist === 'cancelled') throw new HttpError(409, 'Billet annulé (événement annulé) : il ne peut être ni bloqué ni réactivé.');
   if (blacklisted) {
     const why = str(reason, 200);
     if (!why) throw new HttpError(400, 'Motif obligatoire.');
@@ -1092,7 +1100,7 @@ export function issueOrder(db, order, note) {
 export function refundsView(db, u) {
   const online = unwrap(db.orders || []).filter(o => !o.testMode && (o.status === 'refund_required' || o.status === 'refunded')).slice(0, 300).map(o => ({
     id: o.id, kind: 'order', reference: o.reference, eventId: o.eventId, eventTitle: db.events.find(e => e.id === o.eventId)?.title || '', status: o.status,
-    totalUSD: o.totalUSD, amount: o.amount, currency: o.currency, method: o.method, userName: o.userName, userPhone: u.role === 'finance' ? o.userPhone : undefined,
+    totalUSD: o.totalUSD, amount: o.amount, currency: o.currency, method: o.method, userName: seesBuyers(u) ? o.userName : initialsOf(o.userName), userPhone: u.role === 'finance' ? o.userPhone : undefined,
     payPhone: u.role === 'finance' ? o.payPhone : undefined, failureReason: o.failureReason, paidAt: o.paidAt,
     refundedAt: o.refundedAt, refundedBy: o.refundedBy, refundReference: o.refundReference,
   }));
@@ -1103,15 +1111,25 @@ export function refundsView(db, u) {
  * c'est-à-dire par référence de vente). L'argent des ventes de l'organisateur et des plages n'est jamais passé
  * par la plateforme : c'est l'organisateur qui rembourse ses acheteurs.
  */
+/**
+ * 2.10.2 : identifiant d'une vente à rembourser, calculé par le serveur (la référence de vente peut être un texte
+ * libre avec espaces ou barres obliques, et deux ventes peuvent porter la même référence) : événement, référence,
+ * vendeur et minute de la vente.
+ */
+export const saleRefundId = p => `vente-${crypto.createHash('sha256').update(`${p.eventId}|${p.transactionReference || p.id}|${p.soldById || ''}|${String(p.purchasedAt || '').slice(0, 16)}`).digest('hex').slice(0, 16)}`;
+/** Nom de l'acheteur sans le suffixe ajouté sur chaque billet d'une vente groupée (« (invité 2) », « (Billet #1) »). */
+export const buyerNameOf = name => String(name || '').replace(/\s*\((?:invité|billet\s*#?)\s*\d+\)\s*$/iu, '');
+const seesBuyers = u => u.role === 'finance' || isAdmin(u);
 export function guichetRefunds(db, u = { role: 'admin' }, limit = Infinity) {
   const sales = new Map();
   for (const p of unwrap(db.passes)) {
     if (!p.refund) continue;
-    const k = p.transactionReference || p.id;
+    const k = saleRefundId(p);
     let r = sales.get(k);
     if (!r) {
-      r = { id: `vente:${k}`, kind: 'guichet', reference: k, eventId: p.eventId, eventTitle: p.eventTitle, status: 'refund_required', totalUSD: 0, amount: 0, currency: 'USD', method: p.paymentRail,
-        userName: p.holderName, userPhone: u.role === 'finance' ? p.holderPhone : undefined, failureReason: p.refund.reason, paidAt: p.purchasedAt, tickets: 0 };
+      const name = buyerNameOf(p.holderName);
+      r = { id: k, kind: 'guichet', reference: p.transactionReference || p.passCode, eventId: p.eventId, eventTitle: p.eventTitle, status: 'refund_required', totalUSD: 0, amount: 0, currency: 'USD', method: p.paymentRail,
+        userName: seesBuyers(u) ? name : initialsOf(name), userPhone: u.role === 'finance' ? p.holderPhone : undefined, failureReason: p.refund.reason, paidAt: p.purchasedAt, tickets: 0 };
       sales.set(k, r);
     }
     r.tickets++; r.totalUSD = round2(r.totalUSD + (p.pricePaidUSD || 0)); r.amount = r.totalUSD;
@@ -1124,12 +1142,12 @@ export function markSaleRefunded(db, u, saleRef, body) {
   requireRole(u, 'finance');
   const reference = str(body?.reference, 80);
   if (!reference) throw new HttpError(400, 'Référence du remboursement (Mobile Money, banque ou reçu d\'espèces) obligatoire.');
-  const passes = db.passes.filter(p => p.refund && (p.transactionReference || p.id) === saleRef);
+  const passes = db.passes.filter(p => p.refund && saleRefundId(p) === saleRef);
   if (!passes.length) throw new HttpError(404, 'Vente à rembourser introuvable.');
   if (passes.every(p => p.refund.status === 'done')) throw new HttpError(409, 'Vente déjà remboursée.');
   const at = nowIso();
   for (const p of passes) p.refund = { ...p.refund, status: 'done', at, by: u.name, byId: u.id, reference };
-  audit(db, u, 'Remboursement effectué (guichet)', `${saleRef} — ${round2(passes.reduce((n, p) => n + (p.pricePaidUSD || 0), 0))} $ — ${passes.length} billet(s) — réf. ${reference}`);
+  audit(db, u, 'Remboursement effectué (guichet)', `${passes[0].transactionReference || saleRef} — ${round2(passes.reduce((n, p) => n + (p.pricePaidUSD || 0), 0))} $ — ${passes.length} billet(s) — réf. ${reference}`);
   return { saleRef, tickets: passes.length };
 }
 
@@ -1150,8 +1168,10 @@ export function cancelEvent(db, u, id, body) {
   const at = nowIso();
   const admins = adminIds(db);
   const counts = { tickets: 0, ordersToRefund: 0, ordersAbandoned: 0, guichetToRefund: 0, organizerTickets: 0, payoutsRejected: 0 };
+  const cancelledByTier = {};
   for (const p of db.passes) {
     if (p.eventId !== ev.id || p.status === 'cancelled') continue;
+    cancelledByTier[p.tierName] = (cancelledByTier[p.tierName] || 0) + 1;
     const wasTest = p.testPayment;
     p.statusBeforeCancel = p.status;
     p.status = 'cancelled';
@@ -1164,12 +1184,16 @@ export function cancelEvent(db, u, id, body) {
     if (o.eventId !== ev.id) continue;
     if (o.status === 'pending') { Object.assign(o, { status: 'failed', failureReason: `Événement annulé : ${reason}` }); counts.ordersAbandoned++; }
     else if (o.status === 'paid' && !o.testMode) { Object.assign(o, { status: 'refund_required', failureReason: `Événement annulé : ${reason}`, cancelledAt: at }); counts.ordersToRefund++; }
+    // 2.10.2 : commande de test (paiement simulé) : rien à rembourser, mais elle ne reste pas « Payée ».
+    else if (o.status === 'paid' && o.testMode) Object.assign(o, { status: 'failed', failureReason: `Événement annulé : ${reason} (paiement simulé, rien à rembourser)`, cancelledAt: at });
   }
   for (const p of db.payouts) {
     if (p.eventId !== ev.id || !PAYOUT_OPEN.has(p.status)) continue;
     Object.assign(p, { status: 'rejected', completedAt: at, decidedBy: u.name, rejectReason: `Événement annulé : ${reason}` });
     counts.payoutsRejected++;
   }
+  // 2.10.2 : les billets annulés ne comptent plus comme places écoulées (taux de remplissage, ventes de l'équipe).
+  for (const t of ev.tiers || []) if (cancelledByTier[t.name]) { t.soldBeforeCancel = t.sold; t.sold = Math.max(0, t.sold - cancelledByTier[t.name]); }
   Object.assign(ev, { cancelled: { at, by: u.name, byId: u.id, reason }, status: 'completed', onlineSale: false });
   audit(db, u, 'Événement ANNULÉ', `${ev.code} ${ev.title} — ${reason} — ${counts.tickets} billet(s) annulé(s), ${counts.ordersToRefund} commande(s) en ligne et ${counts.guichetToRefund} billet(s) du guichet à rembourser`);
   return { event: ev, counts };
@@ -1222,6 +1246,18 @@ function adminIds(db) { return new Set(db.users.filter(isAdmin).map(x => x.id));
  * la vente (soldByAdmin). Les billets plus anciens sont marqués au démarrage ; à défaut, rôle actuel du vendeur.
  */
 export const soldByAdmin = (p, admins) => (p.soldByAdmin !== undefined ? !!p.soldByAdmin : admins.has(p.soldById));
+/** Événements annulés avant la 2.10.2 : retire les billets annulés des places écoulées (une fois, au démarrage). */
+export function fixCancelledSold(db) {
+  let n = 0;
+  for (const ev of db.events) {
+    if (!ev.cancelled || (ev.tiers || []).some(t => t.soldBeforeCancel !== undefined)) continue;
+    const live = {};
+    for (const p of db.passes) if (p.eventId === ev.id && p.status !== 'cancelled') live[p.tierName] = (live[p.tierName] || 0) + 1;
+    for (const t of ev.tiers || []) { t.soldBeforeCancel = t.sold; t.sold = live[t.name] || 0; }
+    n++;
+  }
+  return n;
+}
 /** Marque les billets vendus avant la 2.10.0 (une fois, au démarrage). */
 export function stampSoldByAdmin(db) {
   const admins = adminIds(db);
@@ -1267,6 +1303,7 @@ export function signalEventEnd(db, u, id) {
   notArchived(ev);
   const author = hasAuthorAccount(db, ev);
   if (author ? ev.ownerId !== u.id : !isAdmin(u)) throw new HttpError(403, 'Seul l\'auteur de l\'événement (organisateur ou partenaire) en signale la fin.');
+  if (ev.cancelled) throw new HttpError(409, 'Événement annulé : il n\'y a pas de fin à signaler.');
   if (ev.endSignaled) throw new HttpError(409, 'Fin de l\'événement déjà signalée.');
   if (Date.parse(ev.eventDate) > Date.now()) throw new HttpError(409, 'L\'événement n\'a pas encore eu lieu : signalez sa fin après la date de l\'événement.');
   ev.endSignaled = { at: nowIso(), by: u.name, byId: u.id };
@@ -1278,6 +1315,7 @@ export function closeEvent(db, u, id) {
   requireRole(u, 'admin');
   const ev = findEvent(db, id);
   notArchived(ev);
+  if (ev.cancelled) throw new HttpError(409, 'Événement annulé : il ne se déclare pas clos (aucun reversement possible).');
   if (ev.closed) throw new HttpError(409, 'Événement déjà déclaré clos.');
   if (hasAuthorAccount(db, ev) && !ev.endSignaled) throw new HttpError(409, 'L\'organisateur n\'a pas encore signalé la fin de cet événement.');
   if (Date.parse(ev.eventDate) > Date.now()) throw new HttpError(409, 'L\'événement n\'a pas encore eu lieu.');
@@ -1506,7 +1544,7 @@ export function decidePayout(db, u, id, input) {
     approvals.push(signApproval(p, { step: step.status, role: u.role, byId: u.id, by: u.name, at, decision: 'approved' }));
     Object.assign(p, { approvals, status: step.next });
   }
-  audit(db, u, 'Reversement', `${p.reference || p.id} — ${step.label} → ${p.status}`);
+  audit(db, u, 'Reversement', `${p.reference || p.id} — ${step.label} → ${PAYOUT_STATUS_FR[p.status] || p.status}`);
   return p;
 }
 
@@ -1585,6 +1623,7 @@ function bankAccountInput(v, key) {
  *   guichet    ventes encaissées en espèces par l'administration (à déposer sur le compte d'encaissement) ;
  *   test       paiements simulés (MODE TEST) : affichés à part, jamais comptés.
  */
+const PAYOUT_STATUS_FR = { pending: 'attente du Chef d\'entreprise', ceo_approved: 'attente du Responsable commercial', commercial_approved: 'attente de la validation finale', admin_approved: 'attente du transfert', completed: 'payé', rejected: 'refusé' };
 export function treasuryOf(db) {
   const admins = new Set(db.users.filter(isAdmin).map(x => x.id));
   const z = () => ({ tickets: 0, collectedUSD: 0, commissionUSD: 0, organizersShareUSD: 0 });
@@ -1600,7 +1639,8 @@ export function treasuryOf(db) {
     if (p.status === 'completed') paidOutUSD += p.amountUSD;
     else if (PAYOUT_OPEN.has(p.status)) { inProgressUSD += p.amountUSD; inProgress++; }
   }
-  const commissionTransferredUSD = (db.transfers || []).filter(t => t.kind === 'commission').reduce((n, t) => n + t.amountUSD, 0);
+  // 2.10.2 : un retour de commission (compte 2 → compte 1, après une annulation) se déduit des commissions virées.
+  const commissionTransferredUSD = (db.transfers || []).reduce((n, t) => n + (t.kind === 'commission' ? t.amountUSD : t.kind === 'commission_return' ? -t.amountUSD : 0), 0);
   const cashDepositedUSD = (db.transfers || []).filter(t => t.kind === 'deposit').reduce((n, t) => n + t.amountUSD, 0);
   const commissionUSD = online.commissionUSD + cash.commissionUSD;
   // 2.10.0 : argent reçu pour des commandes sans billet (complet, montant ou devise différents) : dû aux clients.
@@ -1620,7 +1660,9 @@ export function treasuryOf(db) {
     ...r2({
       collectedUSD: online.collectedUSD + cash.collectedUSD, commissionUSD,
       organizersShareUSD: online.organizersShareUSD + cash.organizersShareUSD,
-      paidOutUSD, inProgressUSD, commissionTransferredUSD, commissionToTransferUSD: commissionUSD - commissionTransferredUSD,
+      paidOutUSD, inProgressUSD, commissionTransferredUSD, commissionToTransferUSD: Math.max(0, commissionUSD - commissionTransferredUSD),
+      // Commissions déjà virées sur des billets annulés depuis : à ramener du compte 2 vers le compte 1 pour rembourser.
+      commissionToReturnUSD: Math.max(0, commissionTransferredUSD - commissionUSD),
       // Solde attendu sur le compte d'encaissement (espèces du guichet déposées) : encaissé − reversé − commissions virées.
       // + argent reçu pour des commandes à rembourser, qui n'a pas encore été rendu aux clients.
       expectedCollectionBalanceUSD: online.collectedUSD + cash.collectedUSD - paidOutUSD - commissionTransferredUSD + refundDueUSD,
@@ -1841,19 +1883,21 @@ export function recordCommissionTransfer(db, u, input = {}) {
   if (!accounts.collection || !accounts.commission) throw new HttpError(409, 'Renseignez d\'abord les deux comptes bancaires (Administration → Paramètres).');
   const amount = round2(num(input.amountUSD));
   if (!(amount > 0) || !/^\d{1,9}(\.\d{1,2})?$/.test(String(input.amountUSD ?? '').replace(',', '.'))) throw new HttpError(400, 'Montant invalide.');
-  const due = treasuryOf(db).commissionToTransferUSD;
-  if (amount > due) throw new HttpError(409, `Montant supérieur aux commissions restant à virer (${due} $).`);
+  const back = input.direction === 'return';
+  const tr = treasuryOf(db);
+  const due = back ? tr.commissionToReturnUSD : tr.commissionToTransferUSD;
+  if (amount > due) throw new HttpError(409, back ? `Montant supérieur aux commissions à ramener sur le compte d'encaissement (${due} $).` : `Montant supérieur aux commissions restant à virer (${due} $).`);
   const reference = str(input.reference, 80).replace(/[<>]/g, '');
   if (reference.length < 3) throw new HttpError(400, 'Référence bancaire du virement obligatoire.');
   db.transfers ||= [];
   const t = {
-    id: newId('vir'), kind: 'commission', amountUSD: amount, reference,
-    fromAccount: accountLabel(accounts.collection), toAccount: accountLabel(accounts.commission),
+    id: newId('vir'), kind: back ? 'commission_return' : 'commission', amountUSD: amount, reference,
+    fromAccount: accountLabel(back ? accounts.commission : accounts.collection), toAccount: accountLabel(back ? accounts.collection : accounts.commission),
     at: nowIso(), by: u.name, byId: u.id, note: str(input.note, 200).replace(/[<>]/g, '') || undefined,
   };
   sealRecord('transfers', t);
   db.transfers.unshift(t);
-  audit(db, u, 'Virement des commissions', `${amount} $ — ${reference} — ${t.fromAccount} → ${t.toAccount}`);
+  audit(db, u, back ? 'Retour de commissions (annulation)' : 'Virement des commissions', `${amount} $ — ${reference} — ${t.fromAccount} → ${t.toAccount}`);
   return t;
 }
 
@@ -2278,6 +2322,31 @@ export function parseEventImage(dataUrl) {
   const magic = IMAGE_TYPES[m[1]];
   if (!magic.every((b, i) => buf[i] === b)) throw new HttpError(400, 'Le fichier n\'est pas une image valide.');
   return { mime: m[1], clean: m[1] === 'image/jpeg' ? stripJpegMetadata(buf) : buf };
+}
+/**
+ * 2.10.2 : logo de Ticket Nde Biso, ajouté ou retiré par l'administrateur (Administration → Identité). Même contrôle
+ * que les photos (type, signature du fichier, métadonnées retirées), 300 Ko au plus ; stocké dans « media » et servi
+ * par /api/public/media/:id (nouvel identifiant à chaque changement : pas d'ancien logo gardé en cache).
+ */
+export const MAX_LOGO_BYTES = 300 * 1024;
+export function setBrandLogo(db, u, body = {}) {
+  requireRole(u, 'admin');
+  db.media ||= [];
+  const old = db.settings.logoImageId;
+  const drop = () => { if (old) db.media = db.media.filter(m => m.id !== old); };
+  if (body.remove === true) {
+    drop(); db.settings.logoImageId = undefined;
+    audit(db, u, 'Logo retiré', 'retour au sigle');
+    return brandOf(db.settings);
+  }
+  const { mime, clean } = parseEventImage(body.dataUrl);
+  if (clean.length > MAX_LOGO_BYTES) throw new HttpError(413, 'Logo trop lourd (300 Ko au maximum) : réduisez-le (par exemple 512 × 512 pixels).');
+  drop();
+  const media = { id: `img-${crypto.randomBytes(12).toString('hex')}`, mime, data: clean.toString('base64'), size: clean.length, brandLogo: true, createdAt: nowIso() };
+  db.media.unshift(media);
+  db.settings.logoImageId = media.id;
+  audit(db, u, 'Logo de la marque', `${mime} — ${Math.round(clean.length / 1024)} Ko`);
+  return brandOf(db.settings);
 }
 function attachEventImage(db, ev, { mime, clean }) {
   db.media ||= [];
