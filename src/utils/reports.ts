@@ -126,6 +126,7 @@ export function printTreasuryReport(t: Treasury, transfers: Transfer[], ctx: Pri
 <tr><td class="k">En validation</td><td class="n">${amount(ctx, t.inProgressUSD)} (${int(t.inProgress)} demande(s))</td></tr>
 <tr><td class="k">Commissions déjà virées sur le compte 2</td><td class="n">${amount(ctx, t.commissionTransferredUSD)}</td></tr>
 ${t.cashNotDepositedUSD !== undefined ? `<tr><td class="k">Espèces du guichet déposées / à déposer</td><td class="n">${amount(ctx, t.cashDepositedUSD || 0)} / <b>${amount(ctx, t.cashNotDepositedUSD)}</b></td></tr>` : ''}
+${(t.refundDueUSD || t.refundedUSD) ? `<tr><td class="k">Dû aux clients (commandes sans billet) / déjà remboursé</td><td class="n"><b>${amount(ctx, t.refundDueUSD || 0)}</b> (${int(t.refundDue || 0)}) / ${amount(ctx, t.refundedUSD || 0)}</td></tr>` : ''}
 ${t.test.collectedUSD > 0 ? `<tr><td class="k">Paiements simulés (mode test, non comptés)</td><td class="n">${amount(ctx, t.test.collectedUSD)}</td></tr>` : ''}
 </table>
 <h2>Virements des commissions (compte 1 → compte 2)</h2>${table(com)}

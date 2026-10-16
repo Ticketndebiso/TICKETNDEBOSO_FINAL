@@ -92,8 +92,14 @@ export function writeArchiveFile(dir, content) {
   const name = `archive-${String(content.event.code || content.event.id).replace(/[^A-Za-z0-9-]/g, '')}-${stamp}.json.gz${hasDataKey() ? '.enc' : ''}`;
   let buf = zlib.gzipSync(JSON.stringify(content));
   if (hasDataKey()) buf = encryptBuffer(buf);
-  writeFileDurable(path.join(dir, name), buf);
-  return { name, sha256: crypto.createHash('sha256').update(buf).digest('hex'), bytes: buf.length };
+  writeFileDurable(path.join(dir, name), buf); // relu et vérifié avant d'être conservé (2.10.0)
+  const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+  // Relecture finale : l'archive doit être exactement celle calculée avant de retirer quoi que ce soit de la base.
+  const back = fs.readFileSync(path.join(dir, name));
+  if (back.length !== buf.length || crypto.createHash('sha256').update(back).digest('hex') !== sha256) {
+    throw new HttpError(507, 'Archive incomplète sur le disque (disque plein ?) : rien n\'a été retiré de la base.');
+  }
+  return { name, sha256, bytes: buf.length };
 }
 
 export function readArchiveFile(dir, name, sha256) {

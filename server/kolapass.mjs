@@ -212,7 +212,7 @@ export function stateFor(db, u, opts = {}) {
     };
   };
   if (isAdmin(u)) {
-    return { ...staffView(null), users: db.users.map(publicUser), audit: db.audit.slice(0, 500), messages: (db.messages || []).slice(0, 500), documents: documentsOf(db), treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db), analytics: analyticsOf(db) };
+    return { ...staffView(null), refunds: refundsView(db, u), users: db.users.map(publicUser), audit: db.audit.slice(0, 500), messages: (db.messages || []).slice(0, 500), documents: documentsOf(db), treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db), analytics: analyticsOf(db) };
   }
   if (u.role === 'organizer') {
     const mine = new Set(db.events.filter(e => e.ownerId === u.id).map(e => e.id));
@@ -232,6 +232,7 @@ export function stateFor(db, u, opts = {}) {
       payouts: db.payouts.map(p => (u.role === 'finance' ? p : { ...p, destinationAccount: maskAccount(p.destinationAccount) })),
       users: organizers, balances: payoutBalances(db, db.events.map(e => e.id)),
       treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db),
+      refunds: refundsView(db, u),
       ...(u.role === 'ceo' ? { analytics: analyticsOf(db) } : {}),
     };
   }
@@ -683,6 +684,7 @@ export function sellPasses(db, u, input) {
       discountLabel: discount.label || undefined,
       soldById: u.id,
       soldByName: u.name,
+      soldByAdmin: isAdmin(u), // 2.10.0 : figé à la vente (un changement de rôle ne déplace pas l'argent)
     }, used));
   }
   tier.sold += qty;
@@ -727,7 +729,7 @@ export function generateBatch(db, u, body) {
       transactionReference: `${batchNumber}-N${n}`,
       batchId, batchNumber, batchName: str(body.name, 120), rangeIndex: n, rangeTotal: quantity,
       isBatchTicket: true, distributorName: str(body.distributorName, 120) || undefined,
-      soldById: u.id, soldByName: u.name,
+      soldById: u.id, soldByName: u.name, soldByAdmin: isAdmin(u),
     }, used));
   }
   const batch = {
@@ -864,6 +866,10 @@ export function scan(db, u, body, opts = {}) {
   if (pass.status === 'blacklisted' || pass.status === 'cancelled') {
     log('blacklisted_denied', `Billet bloqué : ${pass.blacklistReason || pass.status}`, pass);
     return { outcome: 'blacklisted', pass, offlineUnauthorized: offlineUnauthorized || undefined };
+  }
+  if (pass.status === 'used' && opts.offline && pass.checkedInAt === at && pass.checkedInBy === u.name && (pass.checkedInGate || '').toLowerCase() === gate.toLowerCase()) {
+    // 2.10.0 : même scan renvoyé (synchronisation répétée après une coupure) : ce n'est pas une fraude.
+    return { outcome: 'already_synced', pass };
   }
   if (pass.status === 'used') {
     log('duplicate_denied', `Déjà entré le ${new Date(pass.checkedInAt).toLocaleString('fr-FR', { timeZone: 'Africa/Kinshasa' })} (${pass.checkedInGate || ''}, ${pass.checkedInBy || ''})`, pass);
@@ -1070,6 +1076,35 @@ export function issueOrder(db, order, note) {
   return order;
 }
 
+/** Commandes à rembourser ou remboursées (2.10.0) ; le numéro qui a payé n'est montré qu'à l'Admin financier. */
+export function refundsView(db, u) {
+  return unwrap(db.orders || []).filter(o => !o.testMode && (o.status === 'refund_required' || o.status === 'refunded')).slice(0, 300).map(o => ({
+    id: o.id, reference: o.reference, eventId: o.eventId, eventTitle: db.events.find(e => e.id === o.eventId)?.title || '', status: o.status,
+    totalUSD: o.totalUSD, amount: o.amount, currency: o.currency, method: o.method, userName: o.userName, userPhone: u.role === 'finance' ? o.userPhone : undefined,
+    payPhone: u.role === 'finance' ? o.payPhone : undefined, failureReason: o.failureReason, paidAt: o.paidAt,
+    refundedAt: o.refundedAt, refundedBy: o.refundedBy, refundReference: o.refundReference,
+  }));
+}
+/** Argent reçu mais aucun billet émis : la commande est à rembourser au client (2.10.0). */
+export function refundOrder(db, order, reason) {
+  if (['paid', 'refund_required', 'refunded'].includes(order.status)) return order;
+  Object.assign(order, { status: 'refund_required', paidAt: nowIso(), failureReason: str(reason, 300) });
+  audit(db, null, 'Commande à rembourser', `${order.reference} — ${order.totalUSD} $ — ${str(reason, 120)}`);
+  return order;
+}
+/** L'Admin financier enregistre le remboursement fait au client (référence du transfert obligatoire). */
+export function markRefunded(db, u, id, body) {
+  requireRole(u, 'finance');
+  const order = (db.orders || []).find(o => o.id === id);
+  if (!order) throw new HttpError(404, 'Commande introuvable.');
+  if (order.status !== 'refund_required') throw new HttpError(409, 'Cette commande n\'est pas à rembourser.');
+  const reference = str(body?.reference, 80);
+  if (!reference) throw new HttpError(400, 'Référence du remboursement (Mobile Money ou banque) obligatoire.');
+  Object.assign(order, { status: 'refunded', refundedAt: nowIso(), refundedBy: u.name, refundedById: u.id, refundReference: reference });
+  audit(db, u, 'Remboursement effectué', `${order.reference} — ${order.totalUSD} $ — réf. ${reference}`);
+  return order;
+}
+
 export function failOrder(db, order, reason) {
   if (!['pending', 'expired'].includes(order.status)) return order;
   Object.assign(order, { status: 'failed', failureReason: str(reason, 300) || 'Paiement refusé.' });
@@ -1093,9 +1128,21 @@ export function orderView(db, order) {
  * revendeurs ne passent pas par la plateforme : elles ne donnent pas droit à reversement.
  */
 function adminIds(db) { return new Set(db.users.filter(isAdmin).map(x => x.id)); }
+/**
+ * Vente faite par l'administration (argent encaissé par la plateforme) : 2.10.0, figé sur le billet au moment de
+ * la vente (soldByAdmin). Les billets plus anciens sont marqués au démarrage ; à défaut, rôle actuel du vendeur.
+ */
+export const soldByAdmin = (p, admins) => (p.soldByAdmin !== undefined ? !!p.soldByAdmin : admins.has(p.soldById));
+/** Marque les billets vendus avant la 2.10.0 (une fois, au démarrage). */
+export function stampSoldByAdmin(db) {
+  const admins = adminIds(db);
+  let n = 0;
+  for (const p of db.passes) if (p.soldById && p.soldByAdmin === undefined) { p.soldByAdmin = admins.has(p.soldById); n++; }
+  return n;
+}
 export function collectedByPlatform(p, admins) {
   if (p.status === 'cancelled' || p.testPayment || p.isBatchTicket) return false;
-  return !!p.onlineSale || admins.has(p.soldById);
+  return !!p.onlineSale || soldByAdmin(p, admins);
 }
 
 /** Solde reversable par événement (un seul passage sur les billets). */
@@ -1454,7 +1501,7 @@ export function treasuryOf(db) {
   const online = z(), cash = z(), test = z();
   for (const p of db.passes) {
     if (p.status === 'cancelled' || p.isBatchTicket) continue;
-    const bucket = p.onlineSale ? (p.testPayment ? test : online) : admins.has(p.soldById) && !p.testPayment ? cash : null;
+    const bucket = p.onlineSale ? (p.testPayment ? test : online) : soldByAdmin(p, admins) && !p.testPayment ? cash : null;
     if (!bucket) continue;
     bucket.tickets++; bucket.collectedUSD += p.pricePaidUSD || 0; bucket.commissionUSD += p.platformFeeUSD || 0; bucket.organizersShareUSD += p.netOrganizerUSD || 0;
   }
@@ -1466,6 +1513,13 @@ export function treasuryOf(db) {
   const commissionTransferredUSD = (db.transfers || []).filter(t => t.kind === 'commission').reduce((n, t) => n + t.amountUSD, 0);
   const cashDepositedUSD = (db.transfers || []).filter(t => t.kind === 'deposit').reduce((n, t) => n + t.amountUSD, 0);
   const commissionUSD = online.commissionUSD + cash.commissionUSD;
+  // 2.10.0 : argent reçu pour des commandes sans billet (complet, montant ou devise différents) : dû aux clients.
+  let refundDueUSD = 0, refundDue = 0, refundedUSD = 0;
+  for (const o of unwrap(db.orders || [])) {
+    if (o.testMode) continue;
+    if (o.status === 'refund_required') { refundDueUSD += Number(o.totalUSD) || 0; refundDue++; }
+    else if (o.status === 'refunded') refundedUSD += Number(o.totalUSD) || 0;
+  }
   const r2 = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k.endsWith('USD') ? round2(v) : v]));
   return {
     online: r2(online), cash: r2(cash), test: r2(test),
@@ -1474,11 +1528,13 @@ export function treasuryOf(db) {
       organizersShareUSD: online.organizersShareUSD + cash.organizersShareUSD,
       paidOutUSD, inProgressUSD, commissionTransferredUSD, commissionToTransferUSD: commissionUSD - commissionTransferredUSD,
       // Solde attendu sur le compte d'encaissement (espèces du guichet déposées) : encaissé − reversé − commissions virées.
-      expectedCollectionBalanceUSD: online.collectedUSD + cash.collectedUSD - paidOutUSD - commissionTransferredUSD,
+      // + argent reçu pour des commandes à rembourser, qui n'a pas encore été rendu aux clients.
+      expectedCollectionBalanceUSD: online.collectedUSD + cash.collectedUSD - paidOutUSD - commissionTransferredUSD + refundDueUSD,
+      refundDueUSD, refundedUSD,
       owedToOrganizersUSD: online.organizersShareUSD + cash.organizersShareUSD - paidOutUSD,
       cashDepositedUSD, cashNotDepositedUSD: Math.max(0, cash.collectedUSD - cashDepositedUSD),
     }),
-    inProgress,
+    inProgress, refundDue,
     accounts: { collection: accountLabel(db.settings.bankAccounts?.collection), commission: accountLabel(db.settings.bankAccounts?.commission) },
   };
 }
@@ -1509,7 +1565,7 @@ export function duesOf(db, eventIds = null) {
   for (const p of db.passes) {
     const d = byEvent.get(p.eventId);
     if (!d || p.status === 'cancelled' || p.testPayment) continue;
-    const platform = p.onlineSale ? d.online : !p.isBatchTicket && admins.has(p.soldById) ? d.adminCash : null;
+    const platform = p.onlineSale ? d.online : !p.isBatchTicket && soldByAdmin(p, admins) ? d.adminCash : null;
     if (!platform) {
       if (!p.isBatchTicket) { d.organizerSales.tickets++; d.organizerSales.grossUSD += p.pricePaidUSD || 0; }
       continue;

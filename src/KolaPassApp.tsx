@@ -318,7 +318,7 @@ export const KolaPassApp: React.FC = () => {
             onReactivatePass={id => { mutate(() => op('POST', `/api/passes/${id}/reactivate`, {}), 'Billet réactivé.').catch(() => {}); }}
             onSyncOfflineScans={async (scans: OfflineScanItem[]) => {
               const r = await mutate(() => op<{ results: Array<{ code: string; outcome: string }> }>('POST', '/api/scan/sync', { scans }));
-              const dup = r.results.filter(x => x.outcome !== 'valid_entry').length;
+              const dup = r.results.filter(x => x.outcome !== 'valid_entry' && x.outcome !== 'already_synced').length;
               notify(dup ? 'error' : 'success', `${r.results.length} scan(s) synchronisé(s)${dup ? ` — ${dup} refusé(s) par le serveur (doublon, bloqué ou inconnu) : voir le journal` : ''}.`);
             }}
           />

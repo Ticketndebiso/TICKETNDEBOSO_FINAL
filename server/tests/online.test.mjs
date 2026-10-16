@@ -232,7 +232,7 @@ r = await cf('POST', '/api/orders', { eventId: boot.ev.id, tierName: 'Standard',
 const under = r.json.order;
 Object.assign(fx.tx.get(under.providerOrderNumber), { status: '0', amount: '1' });
 r = await cf('GET', `/api/orders/${under.id}`);
-ok(r.json.order.status === 'failed' && !r.json.order.passes.length, 'montant payé inférieur au prix : aucun billet');
+ok(r.json.order.status === 'refund_required' && !r.json.order.passes.length, 'montant payé inférieur au prix : aucun billet, argent reçu « à rembourser » (2.10.0)');
 
 r = await cf('POST', '/api/orders', { eventId: boot.ev.id, tierName: 'Standard', quantity: 1, method: 'card', currency: 'USD' });
 ok(r.status === 201 && r.json.order.paymentAction.type === 'redirect' && r.json.order.paymentAction.url.startsWith('https://carte.flexpay.test/'), 'carte bancaire : redirection vers la page FlexPay');

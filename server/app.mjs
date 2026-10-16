@@ -11,7 +11,7 @@ import {
 import {
   CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
-  entryGateOf, scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
+  entryGateOf, markRefunded, refundOrder, scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
   setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
   TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, setObjectives, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
@@ -106,7 +106,10 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
    */
   async function refreshOrder(id, { force = false, manual = false } = {}) {
     const o = store.read().orders?.find(x => x.id === id);
-    if (!o || o.provider !== payment.name || !['pending', 'expired'].includes(o.status)) return o;
+    // 2.10.0 : une commande d'abord déclarée « échouée » peut être payée ensuite (opérateur en retard) : revérifiée
+    // sur demande du personnel ou au retour de la passerelle, pendant 7 jours.
+    const recheckFailed = (manual || force) && o?.status === 'failed' && Date.now() - Date.parse(o.createdAt) < 7 * 86400_000;
+    if (!o || o.provider !== payment.name || !(['pending', 'expired'].includes(o.status) || recheckFailed)) return o;
     if (!manual && o.status === 'expired' && Date.now() - Date.parse(o.expiresAt) > 24 * 3600_000) return o;
     const last = lastCheck.get(id) || 0;
     if (Date.now() - last < (force || manual ? 1000 : 4000)) return o;
@@ -124,12 +127,14 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         if (outcome !== 'pending') { adopted = c; break; }
       }
     } catch (e) { console.error(`Vérification du paiement ${o.reference} impossible :`, e.message); return o; } finally { checksInFlight--; }
-    if (outcome === 'pending') return o;
+    if (outcome === 'pending' || (outcome === 'failed' && o.status === 'failed')) return o;
     return store.write(d => {
       const x = d.orders.find(y => y.id === id);
-      if (!x || !['pending', 'expired'].includes(x.status)) return x;
+      if (!x || !(['pending', 'expired'].includes(x.status) || (recheckFailed && x.status === 'failed'))) return x;
       if (adopted && !x.providerOrderNumber) { x.providerOrderNumber = adopted; x.providerCandidates = undefined; }
-      return outcome === 'paid' ? issueOrder(d, x, `Confirmé par ${payment.label}`) : failOrder(d, x, 'Paiement refusé ou annulé.');
+      if (outcome === 'mismatch') return refundOrder(d, x, 'Paiement reçu avec un montant ou une devise différents de la commande : à rembourser au client.');
+      if (outcome === 'paid' && x.status === 'failed') x.status = 'expired'; // billets émis si des places restent, sinon « à rembourser »
+      return outcome === 'paid' ? issueOrder(d, x, `Confirmé par ${payment.label}${recheckFailed ? ' (après un premier refus)' : ''}`) : failOrder(d, x, 'Paiement refusé ou annulé.');
     });
   }
 
@@ -1234,6 +1239,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       // Modification d'une demande : Admin financier seulement (sur demande écrite de l'organisateur).
       ['POST', /^\/api\/payouts\/([\w-]+)\/amend$/, (d, u, b, id) => amendPayout(d, u, id, b), r => notifyRequester(r)],
       ['POST', /^\/api\/transfers$/, (d, u, b) => recordCommissionTransfer(d, u, b)],
+      // 2.10.0 : remboursement d'une commande payée sans billet, enregistré par l'Admin financier.
+      ['POST', /^\/api\/orders\/([\w-]+)\/refunded$/, (d, u, b, id) => markRefunded(d, u, id, b)],
       ['POST', /^\/api\/deposits$/, (d, u, b) => recordCashDeposit(d, u, b)],
       ['PUT', /^\/api\/objectives$/, (d, u, b) => setObjectives(d, u, b)],
       ['PUT', /^\/api\/settings$/, (d, u, b) => updateSettings(d, u, b)],
@@ -1245,7 +1252,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const { user } = s;
         const body = await readBody(req);
         // Décision d'un reversement (argent), ou levée de la double authentification obligatoire.
-        if (/^\/api\/(payouts|transfers|deposits)(\/|$)/.test(p) || (p === '/api/settings' && (body.require2fa === false || body.bankAccounts || body.financeEmail !== undefined))) requireConfirmed(s);
+        if ((/^\/api\/(payouts|transfers|deposits)(\/|$)/.test(p) || /^\/api\/orders\/[\w-]+\/refunded$/.test(p)) || (p === '/api/settings' && (body.require2fa === false || body.bankAccounts || body.financeEmail !== undefined))) requireConfirmed(s);
         let result = await store.write(d => fn(d, d.users.find(x => x.id === user.id), body, match[1]));
         if (after) await after(result);
         if (user.role === 'agent') result = redactForAgent(result);

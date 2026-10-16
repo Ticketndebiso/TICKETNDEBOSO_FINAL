@@ -363,7 +363,7 @@ class ScanActivity : AppCompatActivity() {
                 if (res.ok) {
                     store.dropQueued(queue.length())
                     val results = res.body.optJSONObject("result")?.optJSONArray("results") ?: JSONArray()
-                    for (i in 0 until results.length()) if (results.optJSONObject(i)?.optString("outcome") != "valid_entry") rejected++
+                    for (i in 0 until results.length()) if (results.optJSONObject(i)?.optString("outcome") .let { it != "valid_entry" && it != "already_synced" } == true) rejected++
                 }
             }
             val since = store.stateVersion

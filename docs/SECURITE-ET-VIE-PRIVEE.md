@@ -251,6 +251,27 @@ par l'administrateur, événement par événement) ; l'état complet est renvoy�
 de grands stades) ; la surveillance externe et la copie hors site sont à mettre en place par l'exploitant
 (docs/PRODUCTION.md, section 10).
 
+### Version 2.10.0 (16 octobre 2026) : test de robustesse des données et de l'argent
+
+Un test indépendant (arrêts brutaux du serveur, disque plein réel, restaurations, paiements désordonnés, ventes et
+scans simultanés) a trouvé 9 défauts, tous corrigés et couverts par des tests (`server/tests/qa-*.test.mjs`) :
+
+| Gravité | Défaut | Correction |
+|---|---|---|
+| Critique | Disque presque plein : écriture partielle du journal confirmée, puis vente perdue | écriture complète vérifiée ; échec = non confirmé |
+| Critique | Même cause : journal endommagé au milieu, serveur qui refuse de redémarrer | journal ramené à sa dernière longueur saine avant tout nouvel essai |
+| Critique | Repli du journal sur disque plein : fichier de données tronqué, journal vidé | fichier relu et comparé avant le renommage ; journal gardé en cas d'échec |
+| Critique | Restauration d'une ancienne sauvegarde : reversement payé une seconde fois, billet entré deux fois, commande payée perdue | reprise automatique des faits financiers et des entrées, au journal d'audit |
+| Élevée | Archive tronquée sur disque plein, événement retiré de la base | archive relue et vérifiée avant tout retrait |
+| Élevée | Paiement « échoué » puis confirmé : client débité sans billet | revérification ; écart de montant → « à rembourser » |
+| Moyenne | Argent à rembourser absent de la trésorerie, aucun moyen de solder | suivi en trésorerie, remboursement par l'Admin financier avec référence |
+| Moyenne | Argent dû recalculé selon le rôle actuel du vendeur | origine figée sur le billet à la vente |
+| Faible | Synchronisation renvoyée : signalée comme fraude | renvoi reconnu |
+
+Portiques par catégorie : un billet Standard ne peut pas entrer par VIP ou VVIP (en ligne et hors ligne) ; les
+listes envoyées à l'avance aux agents ne contiennent ni signature ni code complet (empreintes seulement) et ne
+servent sans réseau que si le hors ligne est autorisé pour l'événement.
+
 ### Version 2.9.5 (15 octobre 2026) : un portique par lot de billets en hors ligne
 
 - Quand l'administrateur autorise le hors ligne, il définit d'abord les portiques ; chaque lot (plage, commande,

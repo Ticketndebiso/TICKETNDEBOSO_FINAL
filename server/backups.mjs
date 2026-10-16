@@ -23,6 +23,57 @@ const NAME_RE = /^tnb-\d{8}-\d{6}-(auto|manuel|avant-restauration)(-\d+)?\.json\
 const KEEP_PRE_RESTORE = 10;
 const MAX_JSON = 1024 * 1024 * 1024; // 1 Go décompressé au plus (fichier piégé refusé)
 
+/**
+ * 2.10.0 : restaurer une sauvegarde ancienne ne doit jamais effacer de l'argent ni des entrées réellement passés
+ * (sinon : reversement payé deux fois, billet entré deux fois, client débité sans billet). Depuis l'état actuel,
+ * on reprend dans `data` : reversements payés, virements et dépôts, commandes payées / à rembourser / remboursées
+ * avec leurs billets, billets vendus depuis (guichet, plages), entrées au portique et journal des scans.
+ */
+export function carryForward(cur, data) {
+  const out = { payouts: 0, transfers: 0, orders: 0, passesAdded: 0, passesUsed: 0, batches: 0, logs: 0 };
+  if (!cur) return out;
+  const clone = x => JSON.parse(JSON.stringify(x));
+  const byId = list => new Map((list || []).map(x => [x.id, x]));
+  const evById = new Map((data.events || []).map(e => [e.id, e]));
+  data.payouts ||= []; data.transfers ||= []; data.orders ||= []; data.passes ||= []; data.batches ||= []; data.logs ||= [];
+  const bp = byId(data.payouts);
+  for (const p of cur.payouts || []) {
+    const b = bp.get(p.id);
+    if (p.status === 'completed' && b?.status !== 'completed') { if (b) Object.assign(b, clone(p)); else data.payouts.unshift(clone(p)); out.payouts++; }
+    else if (!b && p.status === 'rejected') data.payouts.unshift(clone(p));
+  }
+  const bt = byId(data.transfers);
+  for (const t of cur.transfers || []) if (!bt.has(t.id)) { data.transfers.unshift(clone(t)); out.transfers++; }
+  const bo = byId(data.orders);
+  for (const o of cur.orders || []) {
+    if (!['paid', 'refund_required', 'refunded'].includes(o.status) || !evById.has(o.eventId)) continue;
+    const b = bo.get(o.id);
+    if (!b) { data.orders.unshift(clone(o)); out.orders++; } else if (b.status !== o.status) { Object.assign(b, clone(o)); out.orders++; }
+  }
+  const bb = byId(data.batches);
+  for (const x of cur.batches || []) if (!bb.has(x.id) && evById.has(x.eventId)) { data.batches.unshift(clone(x)); out.batches++; }
+  const bpass = byId(data.passes);
+  for (const p of cur.passes || []) {
+    const b = bpass.get(p.id);
+    if (!b) {
+      const ev = evById.get(p.eventId);
+      if (!ev) continue;
+      data.passes.unshift(clone(p)); out.passesAdded++;
+      const tier = (ev.tiers || []).find(t => t.name === p.tierName);
+      if (tier && p.status !== 'cancelled') tier.sold = (tier.sold || 0) + 1;
+      continue;
+    }
+    if (p.status === 'used' && b.status !== 'used') {
+      Object.assign(b, { status: 'used', checkedInAt: p.checkedInAt, checkedInGate: p.checkedInGate, checkedInBy: p.checkedInBy });
+      out.passesUsed++;
+    }
+  }
+  const bl = new Set(data.logs.map(l => l.id));
+  for (const l of cur.logs || []) if (!bl.has(l.id)) { data.logs.push(clone(l)); out.logs++; }
+  data.logs.sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
+  return out;
+}
+
 /** Clés dangereuses retirées d'un fichier importé (pollution de prototype). */
 const safeKeys = (k, v) => (k === '__proto__' || k === 'constructor' || k === 'prototype' ? undefined : v);
 
@@ -163,6 +214,8 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
     // Les secrets chiffrés doivent l'être avec la clé de CE serveur, sinon les billets deviendraient invalides.
     try { openSecret(data.secret); decodeDb(data); } catch (e) { throw new BackupError(422, `Restauration refusée : ${e.message}`); }
     const safety = await create('avant-restauration', by, note);
+    // 2.10.0 : l'argent et les entrées réellement passés depuis la sauvegarde sont repris (jamais effacés).
+    const carried = carryForward(store.read(), data);
     // La version repart au-dessus de l'actuelle : les postes connectés rechargent tout.
     const version = Math.max(store.read().version || 0, data.version || 0) + 1;
     await store.replace({ ...data, version, sessions: [] });
@@ -175,10 +228,13 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
         if (!['pending', 'ceo_approved', 'commercial_approved', 'admin_approved'].includes(p.status)) continue;
         Object.assign(p, { status: 'rejected', completedAt: at, decidedBy: 'Restauration', rejectReason: `Restauration d'une sauvegarde (${note}) : demande à relancer, par précaution contre un double paiement.` });
       }
+      d.audit ||= [];
+      d.audit.unshift({ id: `aud-${crypto.randomBytes(6).toString('hex')}`, at, userName: by || 'Administrateur', action: 'Restauration : faits repris depuis l\'état précédent',
+        details: `${note} — reversements payés : ${carried.payouts} ; virements et dépôts : ${carried.transfers} ; commandes payées ou à rembourser : ${carried.orders} ; billets ajoutés : ${carried.passesAdded} ; entrées au portique : ${carried.passesUsed} ; plages : ${carried.batches}` });
     });
     await store.flush?.();
-    log(`Sauvegarde restaurée (${note}) — état précédent conservé dans ${safety.name}`);
-    return { safety: safety.name };
+    log(`Sauvegarde restaurée (${note}) — état précédent conservé dans ${safety.name} ; repris : ${JSON.stringify(carried)}`);
+    return { safety: safety.name, carried };
   }
   async function restore(name, by) {
     const data = await load(name);
