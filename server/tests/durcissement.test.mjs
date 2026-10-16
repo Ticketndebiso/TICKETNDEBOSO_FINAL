@@ -37,7 +37,7 @@ const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B, newIp());
 let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
 ok(r.status === 201, 'administrateur créé');
-r = await admin('POST', '/api/events', {
+r = await admin('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'],
   title: 'Concert Fleuve', venue: 'Stade des Martyrs', city: 'Kinshasa', eventDate: new Date(Date.now() + 10 * 86400_000).toISOString(),
   standardPriceUSD: 10, standardCap: 200, vipPriceUSD: 0, vipCap: 0, vvipPriceUSD: 0, vvipCap: 0,
 });
@@ -61,11 +61,7 @@ const st = JSON.stringify(r.json);
 ok(sold.every(p => !st.includes(p.passCode)), 'point 1 : aucun code de billet complet dans la liste reçue par l\'agent');
 const agentPass = r.json.passes.find(p => p.id === sold[0].id);
 ok(/^E[^-]*-•+[A-Z2-9]{3}$/.test(agentPass.passCode), 'point 1 : l\'agent voit un code abrégé (affichage)', agentPass.passCode);
-ok(agentPass.offlineKey === '' && !st.includes(sold[0].qrSignature.replace('HMAC-SHA256:', '')), 'point 1 (2.9.3) : sans autorisation de l\'administrateur, aucune empreinte hors ligne ; signature absente');
-r = await admin('PATCH', `/api/events/${ev.id}`, { offlineScan: true, offlineGates: ['Porte A'] });
-ok(r.status === 200 && r.json.result.offlineScan?.by, 'point 1 (2.9.3) : l\'administrateur autorise le contrôle hors ligne');
-r = await agent('GET', '/api/state');
-ok(r.json.passes.find(p => p.id === sold[0].id).offlineKey === offlineKeyOf(sold[0].qrSignature) && r.json.events.find(e => e.id === ev.id).offlineScan, 'point 1 : empreinte hors ligne présente une fois autorisé');
+ok(agentPass.offlineKey === offlineKeyOf(sold[0].qrSignature) && !st.includes(sold[0].qrSignature.replace('HMAC-SHA256:', '')), 'point 1 (2.10.0) : liste reçue à l\'avance (empreinte hors ligne), jamais la signature');
 
 r = await agent('POST', '/api/scan', { code: sold[0].qrPayload, gate: 'Porte A' });
 ok(r.json.result.outcome === 'valid_entry' && !r.json.result.pass.passCode.startsWith(sold[0].passCode.slice(0, 8)), 'point 1 : QR signé accepté ; la réponse ne renvoie pas le code complet');

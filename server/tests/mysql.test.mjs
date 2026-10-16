@@ -71,7 +71,7 @@ try {
   ok(r2.json.result.outcome === 'valid_entry', 'après redémarrage : la clé de signature des billets est conservée');
 
   // Coupure brutale (kill -9) juste après des ventes confirmées : rien n'est perdu (écriture durable).
-  const evK = (await api('POST', '/api/events', { title: 'Coupure MySQL', venue: 'Salle', eventDate: new Date(Date.now() + 9e8).toISOString(), standardPriceUSD: 5, standardCap: 100 })).json.result;
+  const evK = (await api('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Coupure MySQL', venue: 'Salle', eventDate: new Date(Date.now() + 9e8).toISOString(), standardPriceUSD: 5, standardCap: 100 })).json.result;
   let soldK = 0;
   for (let i = 0; i < 15; i++) { const x = await api('POST', '/api/passes/sell', { eventId: evK.id, tierName: 'Standard', holderName: `Coupure ${i}` }); if (x.status === 200) soldK++; }
   const orderBefore = (await api('GET', '/api/state')).json.passes.slice(0, 40).map(p => p.id).join();

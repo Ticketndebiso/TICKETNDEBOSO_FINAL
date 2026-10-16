@@ -120,6 +120,9 @@ class ScanActivity : AppCompatActivity() {
                 if (buildingSpinners) return
                 store.eventId = eventIds.getOrElse(eventSpinner.selectedItemPosition) { "" }
                 store.gate = gates.getOrElse(gateSpinner.selectedItemPosition) { "" }
+                // 2.10.0 : au portique VIP / VVIP, l'agent ne reçoit que les billets VIP et VVIP (liste rechargée).
+                val scope = if (store.gate.equals("VIP", true) || store.gate.equals("VVIP", true)) "premium" else ""
+                if (scope != store.listScope) { store.listScope = scope; store.stateVersion = 0; lifecycleScope.launch { syncNow(manual = false) } }
                 updateStatus()
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -234,7 +237,7 @@ class ScanActivity : AppCompatActivity() {
                     (pass?.optString("checkedInGate")?.ifBlank { null }?.let { " — $it" } ?: "") + "\n$tier")
             "blacklisted" -> showResult(Tone.KO, "BILLET BLOQUÉ", name, "Annulé ou bloqué par l'organisateur.\n$tier")
             else -> when {
-                r.optBoolean("wrongGate") -> showResult(Tone.KO, "MAUVAIS PORTIQUE", name, "Ce billet entre uniquement par : ${r.optString("expectedGate")}\nOrientez la personne vers ce portique.")
+                r.optBoolean("wrongGate") -> showResult(Tone.KO, "MAUVAIS PORTIQUE", name, r.optString("gateMessage").ifBlank { "Veuillez vous présenter au portique : ${r.optString("expectedGate")} pour un scan sécurisé." })
                 r.optBoolean("testPass") -> showResult(Tone.KO, "BILLET DE TEST", name, "Acheté en mode test (paiement simulé) : non valable.")
                 r.optBoolean("eventClosed") -> showResult(Tone.KO, "REFUSÉ", name, "Événement clôturé (${pass?.optString("eventTitle")})")
                 r.optBoolean("wrongEvent") -> showResult(Tone.KO, "AUTRE ÉVÉNEMENT", name, "Ce billet est pour : ${pass?.optString("eventTitle")}")
@@ -263,12 +266,14 @@ class ScanActivity : AppCompatActivity() {
         val pass = if (code.isBlank()) null else store.find(code, sig)
         val suffix = "\n(hors ligne — sera synchronisé)"
         when {
+            pass == null && store.listScope == "premium" -> showResult(Tone.KO, "PAS DANS LA LISTE VIP / VVIP", "", "S'il s'agit d'un billet Standard : veuillez vous présenter à un portique Standard pour un scan sécurisé.\n(hors ligne)")
             pass == null -> showResult(Tone.KO, "BILLET INVALIDE", "", "Code inconnu dans la liste locale.\n(hors ligne)")
             eventId.isNotBlank() && pass.eventId != eventId -> showResult(Tone.KO, "AUTRE ÉVÉNEMENT", pass.holderName, "Ce billet est pour : ${pass.eventTitle}")
             !store.offlineAllowed(pass.eventId) -> showResult(Tone.WARN, "CONNEXION REQUISE", pass.holderName, "Contrôle hors ligne non autorisé pour : ${pass.eventTitle}\nNe laissez pas entrer sans réseau.")
-            // 2.9.5 : chaque lot passe par un seul portique (un billet copié revient donc au même téléphone).
-            pass.status == "valid" && pass.uid !in store.usedLocally() && pass.gate.isNotBlank() && !pass.gate.equals(gate, ignoreCase = true) ->
-                showResult(Tone.KO, "MAUVAIS PORTIQUE", pass.holderName, "Ce billet entre uniquement par : ${pass.gate}\nOrientez la personne vers ce portique.")
+            // 2.9.5 / 2.10.0 : chaque billet passe par son portique (celui de son lot, ou VIP / VVIP) : un billet
+            // copié revient donc au même téléphone.
+            pass.status == "valid" && pass.uid !in store.usedLocally() && store.expectedGates(pass).let { ex -> ex.isNotEmpty() && ex.none { it.equals(gate, ignoreCase = true) } } ->
+                showResult(Tone.KO, "MAUVAIS PORTIQUE", pass.holderName, "Veuillez vous présenter au portique : ${store.expectedGates(pass).joinToString(" ou ")} pour un scan sécurisé.")
             pass.status == "blacklisted" || pass.status == "cancelled" -> showResult(Tone.KO, "BILLET BLOQUÉ", pass.holderName, pass.tierName)
             pass.status == "used" || pass.uid in store.usedLocally() -> showResult(Tone.WARN, "DÉJÀ ENTRÉ", pass.holderName, "${pass.tierName} · ${pass.code}\n(hors ligne)")
             else -> {
@@ -364,7 +369,8 @@ class ScanActivity : AppCompatActivity() {
             val since = store.stateVersion
             // Téléchargement, lecture et enregistrement de la liste : hors du fil d'affichage.
             val (code, updated) = withContext(Dispatchers.IO) {
-                val res = api.call("GET", "/api/state" + if (since > 0) "?since=$since" else "", timeoutMs = 30_000)
+                val q = listOfNotNull(if (since > 0) "since=$since" else null, if (store.listScope == "premium") "liste=premium" else null)
+                val res = api.call("GET", "/api/state" + if (q.isEmpty()) "" else "?" + q.joinToString("&"), timeoutMs = 30_000)
                 val fresh = res.ok && !res.body.optBoolean("unchanged")
                 if (fresh) store.saveState(res.body)
                 res.code to fresh

@@ -69,7 +69,7 @@ ok(r.status === 200, 'API coordonnées valides enregistrées', r);
 await admin('PATCH', `/api/organizers/${orgaId}`, { status: 'approved', plan: 'online' });
 await team.finance('POST', `/api/organizers/${orgaId}/verify-payout`, {});
 const future = new Date(Date.now() + 30 * 86400_000).toISOString();
-r = await orga('POST', '/api/events', { title: 'Concert Filtre', venue: 'Stade', eventDate: future, standardPriceUSD: 20, standardCap: 100 });
+r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert Filtre', venue: 'Stade', eventDate: future, standardPriceUSD: 20, standardCap: 100 });
 const ev = r.json.result;
 const before = JSON.stringify(store.read().passes);
 for (const [label, body] of [

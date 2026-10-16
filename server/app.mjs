@@ -11,7 +11,7 @@ import {
 import {
   CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
-  scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
+  entryGateOf, scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
   setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
   TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, setObjectives, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
@@ -470,7 +470,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         tierName: pass.tierName, holderName: pass.holderName, status: pass.status, qrPayload: pass.qrPayload,
         checkedInAt: pass.checkedInAt || null,
         // 2.9.5 : portique du lot quand le contrôle hors ligne est autorisé (l'acheteur doit s'y présenter).
-        entryGate: pass.offlineGate || null,
+        entryGate: entryGateOf(db, pass),
       });
     }
 
@@ -983,11 +983,13 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (since && since === db.version) return send(res, 200, { unchanged: true, version: db.version });
       // Même vue pour tous les agents, tous les administrateurs, ou un même organisateur : calculée
       // une seule fois par version de la base, puis servie telle quelle (déjà compressée).
-      const scope = user.role === 'agent' ? 'agent' : user.role === 'admin' ? 'admin' : user.role === 'organizer' ? `org:${user.id}` : isTeam(user) ? `team:${user.role}` : null;
-      if (!scope) return send(res, 200, stateFor(db, user));
+      // 2.10.0 : agent à un portique VIP ou VVIP → liste réduite aux billets VIP et VVIP (?liste=premium).
+      const premium = user.role === 'agent' && url.searchParams.get('liste') === 'premium';
+      const scope = user.role === 'agent' ? (premium ? 'agent:premium' : 'agent') : user.role === 'admin' ? 'admin' : user.role === 'organizer' ? `org:${user.id}` : isTeam(user) ? `team:${user.role}` : null;
+      if (!scope) return send(res, 200, stateFor(db, user, { premium }));
       let c = stateCache.get(scope);
       if (!c || c.version !== db.version) {
-        const json = JSON.stringify(stateFor(db, user));
+        const json = JSON.stringify(stateFor(db, user, { premium }));
         c = { version: db.version, json, gz: json.length > 32 * 1024 ? zlib.gzipSync(json, { level: 1 }) : null };
         stateCache.set(scope, c);
         if (stateCache.size > 50) stateCache.delete(stateCache.keys().next().value);

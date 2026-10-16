@@ -7,7 +7,7 @@ import { compressImage } from '../utils/image';
 
 export const EVENT_CATEGORIES = ['Concert & Festival', 'Conférence & Business', 'Formation & Masterclass', 'Sport & Match', 'Soirée & Gala'];
 
-export interface EventEdit { title: string; category: string; venue: string; city: string; eventDate: string; description: string }
+export interface EventEdit { title: string; category: string; venue: string; city: string; eventDate: string; description: string; standardGates?: string[] }
 
 /** Date ISO → valeur d'un champ datetime-local (heure locale). */
 const toLocalInput = (iso: string) => {
@@ -21,6 +21,10 @@ export const EventEditModal: React.FC<{ event: TicketingEvent; onClose: () => vo
     title: event.title, category: event.category as string, venue: event.venue, city: event.city || '',
     eventDate: toLocalInput(event.eventDate), description: event.description || '',
   });
+  // 2.10.0 : portiques Standard (VIP et VVIP gérés d'office). Événement ancien sans portiques : à définir ici.
+  const hasStd = event.tiers.some(t => t.name === 'Standard' && t.capacity > 0);
+  const initialGates = (event.gates || []).filter(g => g.kind === 'Standard').map(g => g.name).join(', ');
+  const [gatesText, setGatesText] = useState(initialGates);
   const [busy, setBusy] = useState(false);
   const input = 'w-full rounded-xl border-2 border-sky-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800';
   // Photo : envoyée tout de suite (indépendamment du bouton Enregistrer).
@@ -51,7 +55,8 @@ export const EventEditModal: React.FC<{ event: TicketingEvent; onClose: () => vo
         onSubmit={async e => {
           e.preventDefault();
           setBusy(true);
-          try { await onSave({ ...f, eventDate: new Date(f.eventDate).toISOString() }); onClose(); } catch { /* message affiché par l'application */ } finally { setBusy(false); }
+          const names = gatesText.split(',').map(x => x.trim()).filter(Boolean);
+          try { await onSave({ ...f, eventDate: new Date(f.eventDate).toISOString(), ...(hasStd && gatesText !== initialGates && names.length ? { standardGates: names } : {}) }); onClose(); } catch { /* message affiché par l'application */ } finally { setBusy(false); }
         }}
       >
         <h2 className="text-base font-black text-slate-950">Modifier l'événement {event.code}</h2>
@@ -90,6 +95,12 @@ export const EventEditModal: React.FC<{ event: TicketingEvent; onClose: () => vo
             <input maxLength={80} value={f.city} onChange={e => setF({ ...f, city: e.target.value })} className={input} />
           </label>
         </div>
+        {hasStd && (
+          <label className="block font-bold text-slate-700">Portiques Standard (séparés par des virgules)
+            <input maxLength={600} value={gatesText} onChange={e => setGatesText(e.target.value)} placeholder="Porte 1, Porte 2, Porte 3" className={input} />
+            <span className="mt-0.5 block text-[11px] font-normal text-slate-500">Les portiques VIP et VVIP sont créés d'office pour ces catégories. En contrôle hors ligne, les billets d'un portique retiré sont répartis à nouveau.</span>
+          </label>
+        )}
         <label className="block font-bold text-slate-700">Présentation (billetterie en ligne)
           <textarea rows={4} maxLength={1500} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} className={input} />
         </label>

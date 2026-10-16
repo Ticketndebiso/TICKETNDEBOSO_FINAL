@@ -44,9 +44,9 @@ for (const o of [orga, other]) {
 }
 
 // --- Sommes dues par événement ----------------------------------------------------------------------------
-r = await orga.c('POST', '/api/events', { title: 'Festival Ndako', venue: 'Salle', eventDate: new Date(Date.now() + 10 * 86400_000).toISOString(), standardPriceUSD: 20, standardCap: 500 });
+r = await orga.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Festival Ndako', venue: 'Salle', eventDate: new Date(Date.now() + 10 * 86400_000).toISOString(), standardPriceUSD: 20, standardCap: 500 });
 const ev = r.json.result;
-r = await other.c('POST', '/api/events', { title: 'Soirée Autre', venue: 'Bar', eventDate: new Date(Date.now() + 10 * 86400_000).toISOString(), standardPriceUSD: 10, standardCap: 100 });
+r = await other.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Soirée Autre', venue: 'Bar', eventDate: new Date(Date.now() + 10 * 86400_000).toISOString(), standardPriceUSD: 10, standardCap: 100 });
 const evOther = r.json.result;
 await admin('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Guichet', quantity: 10 }); // 200 $ espèces administration
 await orga.c('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Guichet orga', quantity: 3 }); // espèces gardées par l'organisateur

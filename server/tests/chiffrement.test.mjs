@@ -59,7 +59,7 @@ await orga('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERS
 await orga('PUT', '/api/organizer/payout', { method: 'mobile', operator: 'M-Pesa', accountNumber: '0815550199', accountName: 'Titulaire Confidentiel' });
 await admin('PATCH', `/api/organizers/${orgaId}`, { status: 'approved', plan: 'online' });
 await team.finance('POST', `/api/organizers/${orgaId}/verify-payout`, {});
-r = await orga('POST', '/api/events', { title: 'Concert Chiffré', venue: 'Stade', eventDate: new Date(Date.now() + 30 * 86400_000).toISOString(), standardPriceUSD: 20, standardCap: 100 });
+r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert Chiffré', venue: 'Stade', eventDate: new Date(Date.now() + 30 * 86400_000).toISOString(), standardPriceUSD: 20, standardCap: 100 });
 const ev = r.json.result;
 await admin('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Acheteur Discret', holderPhone: '0817770777', quantity: 2 });
 const cl = client(B);

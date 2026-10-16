@@ -462,7 +462,7 @@ export const BuyerPortalView: React.FC<BuyerPortalViewProps> = ({
                   </h1>
                   <p className="text-xs text-slate-300 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-rose-400" />
-                    <span>{currentEvent.venue} ({currentEvent.city})</span>
+                    <span>{currentEvent.venue}{currentEvent.city ? ` (${currentEvent.city})` : ''}</span>
                   </p>
                 </div>
               </div>
