@@ -501,6 +501,9 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
     gate?: string;
     scannedBy?: string;
     offlineModeActive?: boolean;
+    wrongGate?: boolean;
+    expectedGate?: string;
+    eventCancelled?: boolean;
   } | null>(null);
 
   // Passes search & filters
