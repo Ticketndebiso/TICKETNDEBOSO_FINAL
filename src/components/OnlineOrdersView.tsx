@@ -10,7 +10,11 @@ export const ORDER_STATUS: Record<OrderStatus, [string, string]> = {
   failed: ['Échouée', 'border-rose-300 bg-rose-50 text-rose-900'],
   expired: ['Expirée', 'border-slate-300 bg-slate-100 text-slate-700'],
   refund_required: ['À rembourser', 'border-rose-500 bg-rose-100 text-rose-950'],
+  refunded: ['Remboursée', 'border-sky-300 bg-sky-50 text-sky-900'],
 };
+
+/** Libellé et couleur d'un statut ; un statut inconnu (version future du serveur) ne casse pas l'affichage. */
+export const orderStatusOf = (s: string): [string, string] => (ORDER_STATUS as Record<string, [string, string]>)[s] || [s, 'border-slate-300 bg-slate-100 text-slate-700'];
 
 export const formatAmount = (amount: number, currency: 'USD' | 'CDF') =>
   currency === 'CDF' ? `${Math.round(amount).toLocaleString('fr-FR')} FC` : `${amount.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
@@ -99,7 +103,7 @@ export const OnlineOrdersView: React.FC<Props> = ({ orders, stats: serverStats, 
                     <td className="text-right font-mono font-bold whitespace-nowrap">{formatAmount(o.amount, o.currency)}</td>
                     <td className="whitespace-nowrap pl-4">{o.provider === 'gratuit' ? 'Gratuit' : o.method === 'card' ? 'Carte bancaire' : `Mobile Money${o.payPhone ? ` +${o.payPhone}` : ''}`}</td>
                     <td>
-                      <span className={`inline-block rounded-md border px-1.5 py-0.5 font-bold ${ORDER_STATUS[o.status][1]}`}>{ORDER_STATUS[o.status][0]}</span>
+                      <span className={`inline-block rounded-md border px-1.5 py-0.5 font-bold ${orderStatusOf(o.status)[1]}`}>{orderStatusOf(o.status)[0]}</span>
                       {o.failureReason && o.status !== 'paid' && <p className="mt-0.5 max-w-[14rem] text-[11px] text-slate-500">{o.failureReason}</p>}
                       {o.gatewayUncertain && o.status !== 'paid' && <p className="mt-0.5 max-w-[14rem] text-[11px] font-semibold text-amber-800">Réponse de la passerelle non reçue : vérifiez dans l'espace marchand ({o.reference}).</p>}
                       {onCheck && (o.status === 'pending' || o.status === 'expired') && o.provider !== 'simulation' && o.provider !== 'gratuit' && (

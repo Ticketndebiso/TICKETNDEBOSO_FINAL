@@ -370,6 +370,7 @@ export interface EventTicketPass {
   transactionReference?: string;
   status: 'valid' | 'used' | 'blacklisted' | 'cancelled';
   blacklistReason?: string;
+  cancelReason?: string;
   blacklistedAt?: string;
   checkedInAt?: string;
   checkedInGate?: string;

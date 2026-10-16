@@ -38,7 +38,7 @@ import { createFileStore, loadFileDb, DataFileError } from './store.mjs';
 import { createBackupManager } from './backups.mjs';
 import { hasDataKey, hashPassword, openSecret, sealDatabaseSecrets, temporaryPassword } from './auth.mjs';
 import { sealMissing } from './fieldcrypto.mjs';
-import { stampSoldByAdmin } from './kolapass.mjs';
+import { fixCancelledSold, stampSoldByAdmin } from './kolapass.mjs';
 import { TEAM_LABEL, TEAM_ROLES, isTeamMemberActive, teamComplete } from './kolapass.mjs';
 import { createPartners } from './partners.mjs';
 
@@ -187,6 +187,9 @@ try {
 {
   const stamped = await store.write(d => stampSoldByAdmin(d));
   if (stamped) console.log(`Comptabilité : ${stamped} billet(s) marqué(s) « vendu par l'administration » ou non (figé à la vente).`);
+  // 2.10.2 : événements annulés en 2.10.1 : les billets annulés ne comptent plus comme places écoulées.
+  const fixed = await store.write(d => fixCancelledSold(d));
+  if (fixed) console.log(`Comptabilité : places écoulées recalculées pour ${fixed} événement(s) annulé(s).`);
 }
 if (hasDataKey()) {
   const sealed = await store.write(d => sealDatabaseSecrets(d));

@@ -1,6 +1,7 @@
 // src/components/PublicSite.tsx — pages du site public : Accueil, carte d'événement (avec photo), Tarifs,
 // Nous contacter, pied de page, lecture du contrat et de l'accord de partenariat.
 import React, { useEffect, useState } from 'react';
+import { BrandMark } from './BrandMark';
 import {
   ArrowRight, BadgeCheck, BarChart3, Calendar, CheckCircle2, Clock, FileText, Handshake, Loader2, Mail, MapPin,
   MessageCircle, Phone, QrCode, ScanLine, Send, ShieldCheck, Smartphone, Store, Ticket, Users, Wallet,
@@ -441,7 +442,7 @@ export const SiteFooter: React.FC<{
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-3">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-500 bg-rose-700 font-mono text-xs font-bold text-white">{brand.logoText}</span>
+            <BrandMark logoUrl={brand.logoUrl} logoText={brand.logoText} brandName={brand.brandName} />
             <span className="text-base font-black text-white">{brand.brandName}</span>
           </div>
           <p>Billetterie en ligne, vente au guichet et contrôle des entrées par QR code signé, pour les événements en RDC.</p>

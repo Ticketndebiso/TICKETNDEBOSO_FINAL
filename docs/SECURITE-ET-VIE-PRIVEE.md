@@ -251,6 +251,25 @@ par l'administrateur, événement par événement) ; l'état complet est renvoy�
 de grands stades) ; la surveillance externe et la copie hors site sont à mettre en place par l'exploitant
 (docs/PRODUCTION.md, section 10).
 
+### Version 2.10.2 (16 octobre 2026) : test global final
+
+Test de bout en bout de la 2.10.1 (tous les rôles, ordinateur et téléphone, impressions, parcours d'annulation et de
+remboursement, suite de tests du serveur). Points corrigés touchant l'argent ou les données :
+
+| Gravité | Défaut | Correction |
+|---|---|---|
+| Critique | Après un remboursement en ligne, l'espace client et les ventes en ligne plantaient | Statut « Remboursée » ajouté ; statut inconnu affiché sans erreur |
+| Élevée | Billet annulé bloqué puis réactivé : redevenait « valide » et son argent était compté deux fois | Blocage et réactivation refusés sur un billet ou un événement annulé |
+| Élevée | Plages de billets encore possibles sur un événement annulé ou terminé | Mêmes contrôles que la vente au guichet |
+| Élevée | « Commissions à virer » négatif après une annulation | Plancher à 0 ; « Commissions à ramener au compte 1 » et retour enregistré (compte 2 → compte 1) |
+| Moyenne | Événement annulé compté comme vendu (places, ventes, « passés pas encore clos ») | Billets annulés retirés des places écoulées (aussi pour les annulations faites en 2.10.1, au démarrage) ; équipe informée de l'annulation ; clôture refusée |
+| Moyenne | Remboursement au guichet impossible avec une référence libre ; deux ventes de même référence fusionnées | Identifiant de remboursement calculé par le serveur |
+| Faible | Nom des acheteurs à rembourser visible par le Chef d'entreprise et le Responsable commercial | Initiales seulement ; nom et téléphone pour l'Admin financier |
+
+Logo de la marque (nouveau) : ajouté par l'administrateur seul ; type et signature du fichier vérifiés (une page
+renommée en image est refusée), SVG refusé, métadonnées JPEG retirées, 300 Ko au plus ; servi avec une politique
+de sécurité qui interdit tout contenu actif ; ajout et retrait tracés au journal d'audit.
+
 ### Version 2.10.1 (16 octobre 2026) : annulation et remboursements, données des agents
 
 - **Annulation d'un événement** : réservée à l'administrateur, confirmée par le code de l'événement et une

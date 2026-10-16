@@ -10,6 +10,8 @@ export const dayOf = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('
 export interface PrintCtx {
   brand: string;
   logoText?: string;
+  /** 2.10.2 : logo de la marque (chemin sur le serveur) ; à défaut, le sigle. */
+  logoUrl?: string;
   organizationName?: string;
   /** Francs congolais pour 1 $ (paramètres). 0 : pas d'équivalent affiché. */
   cdfRate: number;
@@ -44,6 +46,7 @@ body{font:12.5px/1.45 "Segoe UI",system-ui,Arial,sans-serif;color:#0f172a;margin
 header.doc{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:3px solid #be123c;padding-bottom:8px;margin-bottom:14px}
 .logo{display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:38px;padding:0 6px;border-radius:8px;background:#be123c;color:#fff;font:700 13px ui-monospace,monospace;margin-right:10px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .brand{display:flex;align-items:center}
+.logoimg{height:40px;max-width:120px;object-fit:contain;margin-right:10px}
 .brand b{font-size:16px}
 .brand small{display:block;color:#64748b;font-size:11px}
 .meta{text-align:right;font-size:11px;color:#475569}
@@ -80,7 +83,7 @@ export function openPrint(ctx: PrintCtx, opts: { title: string; subtitle?: strin
   if (!w) { window.alert('Fenêtre d\'impression bloquée par le navigateur : autorisez les fenêtres pour ce site, puis recommencez.'); return; }
   const now = new Date().toISOString();
   w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(opts.title)}${opts.reference ? ` ${esc(opts.reference)}` : ''} — ${esc(ctx.brand)}</title><style>${CSS}</style></head><body><div class="wrap">
-<header class="doc"><div class="brand"><span class="logo">${esc(ctx.logoText || 'TNB')}</span><div><b>${esc(ctx.brand)}</b><small>${esc(ctx.organizationName || 'Billetterie et contrôle d\'accès')}</small></div></div>
+<header class="doc"><div class="brand">${ctx.logoUrl ? `<img class="logoimg" alt="" src="${esc(new URL(ctx.logoUrl, window.location.origin).href)}">` : `<span class="logo">${esc(ctx.logoText || 'TNB')}</span>`}<div><b>${esc(ctx.brand)}</b><small>${esc(ctx.organizationName || 'Billetterie et contrôle d\'accès')}</small></div></div>
 <div class="meta"><strong style="font-size:13px;color:#0f172a">${esc(opts.title)}</strong>${opts.reference ? `<br>Réf. ${esc(opts.reference)}` : ''}${opts.subtitle ? `<br>${esc(opts.subtitle)}` : ''}</div></header>
 ${opts.body}
 <footer class="doc"><span>Édité le ${esc(when(now))} par ${esc(ctx.printedBy)} (${esc(ctx.printedRole)})</span><span>${esc(ctx.brand)} — document interne. Pour un PDF : Imprimer → « Enregistrer au format PDF ».</span></footer>

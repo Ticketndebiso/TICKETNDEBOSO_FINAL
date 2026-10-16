@@ -801,12 +801,12 @@ export const BuyerPortalView: React.FC<BuyerPortalViewProps> = ({
                   <div className="rounded-2xl border-2 border-sky-300 bg-sky-50 p-4 space-y-2 font-mono">
                     <div className="flex justify-between text-xs text-slate-600">
                       <span>Sous-total ({quantity}x {selectedTier}) :</span>
-                      <span>${subtotalUSD.toFixed(2)} USD</span>
+                      <span>{formatMoney(subtotalUSD, displayCurrency, settings.rates)}</span>
                     </div>
                     {discountPercent > 0 && (
                       <div className="flex justify-between text-xs text-rose-700 font-bold">
                         <span>Réduction ({discountPercent}%) :</span>
-                        <span>- ${discountUSD.toFixed(2)} USD</span>
+                        <span>- {formatMoney(discountUSD, displayCurrency, settings.rates)}</span>
                       </div>
                     )}
                     <div className="flex justify-between text-sm font-black text-slate-900 border-t border-sky-200 pt-2">

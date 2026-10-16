@@ -67,14 +67,14 @@ export interface TreasuryPart { tickets: number; collectedUSD: number; commissio
 export interface Treasury {
   online: TreasuryPart; cash: TreasuryPart; test: TreasuryPart;
   collectedUSD: number; commissionUSD: number; organizersShareUSD: number; paidOutUSD: number; inProgressUSD: number; inProgress: number;
-  commissionTransferredUSD: number; commissionToTransferUSD: number; expectedCollectionBalanceUSD: number; owedToOrganizersUSD: number;
+  commissionTransferredUSD: number; commissionToTransferUSD: number; commissionToReturnUSD?: number; expectedCollectionBalanceUSD: number; owedToOrganizersUSD: number;
   cashDepositedUSD?: number; cashNotDepositedUSD?: number;
   /** 2.10.0 : argent reçu pour des commandes sans billet, à rendre aux clients ; déjà remboursé. */
   refundDueUSD?: number; refundDue?: number; refundedUSD?: number;
   accounts: { collection: string; commission: string };
 }
 export interface RefundRow { id: string; kind?: 'order' | 'guichet'; tickets?: number; reference: string; eventId: string; eventTitle: string; status: 'refund_required' | 'refunded'; totalUSD: number; amount: number; currency: string; method: string; userName?: string; userPhone?: string; payPhone?: string; failureReason?: string; paidAt?: string; refundedAt?: string; refundedBy?: string; refundReference?: string }
-export interface Transfer { id: string; kind: 'commission' | 'deposit'; eventId?: string; amountUSD: number; reference: string; fromAccount: string; toAccount: string; at: string; by: string; note?: string }
+export interface Transfer { id: string; kind: 'commission' | 'commission_return' | 'deposit'; eventId?: string; amountUSD: number; reference: string; fromAccount: string; toAccount: string; at: string; by: string; note?: string }
 /** Sommes dues par événement (2.7.0). */
 export interface DuesPart { tickets: number; grossUSD: number; commissionUSD: number; netUSD: number }
 export interface DuesRow {
@@ -123,7 +123,7 @@ export interface PromoCode { code: string; percent: number; active?: boolean; /*
 
 /** Textes personnalisables (Administration → Personnalisation). */
 export interface Brand {
-  brandName: string; logoText: string; homeTitle: string; homeSubtitle: string; footerText: string;
+  brandName: string; logoText: string; /** 2.10.2 : logo ajouté par l'administrateur ('' : sigle) */ logoUrl?: string; homeTitle: string; homeSubtitle: string; footerText: string;
   organizationName?: string; phone?: string;
   contactEmail?: string; contactAddress?: string; whatsapp?: string; contactHours?: string;
   plans?: Plan[]; partnerLevels?: PartnerLevel[];
@@ -170,7 +170,7 @@ export interface PublicEvent {
 export interface PaymentInfo { provider: 'simulation' | 'flexpay' | 'off'; label: string; testMode: boolean; methods: Array<'mobile' | 'card'>; available: boolean }
 export interface PublicCatalog { organizationName: string; phone: string; brand?: Brand; rates: { CDF: number }; payment: PaymentInfo; events: PublicEvent[] }
 
-export type OrderStatus = 'pending' | 'paid' | 'failed' | 'expired' | 'refund_required';
+export type OrderStatus = 'pending' | 'paid' | 'failed' | 'expired' | 'refund_required' | 'refunded';
 export interface OnlineOrder {
   id: string; reference: string; userId: string; userName: string; userPhone: string;
   eventId: string; eventCode: string; eventTitle: string; eventDate: string; venue: string;

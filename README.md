@@ -31,6 +31,17 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.10.2 — test global final et corrections
+
+Un test global de toute l'application (8 rôles, site public, espace client, ordinateur et téléphone, environ 90 pages, toutes les impressions, la suite de tests du serveur) a trouvé 12 points, tous corrigés :
+
+- **Plantage corrigé** : après un remboursement en ligne enregistré, « Mes commandes » (client) et « Ventes en ligne » (admin, organisateur) n'affichaient plus rien. Un statut inconnu ne peut plus casser l'affichage.
+- **Événement annulé, argent juste** : un billet annulé ne peut plus être bloqué puis réactivé (il était recompté comme encaissé) ; aucune plage ni vente sur un événement annulé ou terminé ; les billets annulés ne comptent plus dans les places écoulées ni les ventes ; un événement annulé ne se déclare pas clos.
+- **Commissions** : plus de « Commissions à virer » négatif. Si des commissions ont été virées sur des billets annulés depuis, la Finance voit « Commissions à ramener au compte 1 » et enregistre le retour (compte 2 → compte 1) pour rembourser les acheteurs.
+- **Remboursements au guichet** : identifiant calculé par le serveur (une référence de vente libre avec espaces ou « / » se rembourse) ; téléphone du porteur visible par l'Admin financier ; nom de l'acheteur sans « (invité 1) » ; initiales seulement pour le Chef d'entreprise et le Responsable commercial.
+- **Logo de Ticket Nde Biso** : l'administrateur ajoute, remplace ou retire l'image du logo dans **Administration → Personnalisation du site** (PNG, JPEG ou WebP, 300 Ko au plus, carré conseillé). Il s'affiche dans les en-têtes, le site public, la page de connexion, l'espace client et sur les rapports et bons imprimés ; sans logo, le sigle « TNB » reste affiché.
+- **Affichage** : badge « Annulé » sur les cartes et pour l'équipe ; plus de bouton Plage ni Reversement sur un événement annulé ; billet annulé sans QR code ni partage dans l'espace client ; « Rapports et impressions » ne déborde plus sur téléphone ; formats de montants harmonisés ; libellés en français dans le journal.
+
 ## Nouveautés 2.10.1 — annulation d'un événement et remboursement des acheteurs
 
 - **Annuler un événement** (administrateur ; motif et code de l'événement à saisir ; irréversible) : vente fermée, tous les billets annulés (refusés au portique : « événement annulé »), paiements en cours abandonnés, **commandes en ligne et ventes au guichet de l'administration « à rembourser »**, demandes de reversement ouvertes refusées, aucun reversement possible. Les acheteurs reçoivent un SMS ; l'organisateur et le service financier un e-mail. Refusé si un reversement a déjà été payé (fonds à restituer d'abord).

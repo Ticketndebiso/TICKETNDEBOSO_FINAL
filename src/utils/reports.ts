@@ -40,7 +40,7 @@ ${stampOf(p)}
 <tr><td class="k">Événement</td><td>${esc(eventCode)} ${esc(p.eventTitle)}</td></tr>
 <tr><td class="k">Montant</td><td><span class="big">${usdOnly(p.amountUSD)}</span>${ctx.cdfRate > 0 ? `<br><span class="sub">Équivalent : ${cdfOnly(ctx, p.amountUSD)} (1 $ = ${ctx.cdfRate.toLocaleString('fr-FR')} FC au jour d'impression)</span>` : ''}</td></tr>
 <tr><td class="k">Montant en toutes lettres</td><td>${esc(usdInWords(p.amountUSD))}</td></tr>
-<tr><td class="k">Canal et compte de destination</td><td>${esc(p.paymentRail)} — <b>${esc(p.destinationAccount)}</b></td></tr>
+<tr><td class="k">Canal et compte de destination</td><td>${String(p.destinationAccount || '').toLowerCase().startsWith(String(p.paymentRail || '').toLowerCase()) ? '' : `${esc(p.paymentRail)} — `}<b>${esc(p.destinationAccount)}</b></td></tr>
 <tr><td class="k">Demande</td><td>${esc(when(p.requestedAt))}${p.requestedBy ? ` par ${esc(p.requestedBy)}` : ''}${p.initiatedBy === 'finance' ? ' (service financier, pour le compte du bénéficiaire)' : ''}</td></tr>
 <tr><td class="k">Statut</td><td><b>${esc(PAYOUT_STATUS_LABEL[p.status] || p.status)}</b>${p.rejectReason ? ` — ${esc(p.rejectReason)}` : ''}</td></tr>
 ${p.transferReference ? `<tr><td class="k">Référence du transfert</td><td><b>${esc(p.transferReference)}</b> — ${esc(when(p.completedAt))}</td></tr>` : ''}
@@ -116,7 +116,7 @@ export function printTreasuryReport(t: Treasury, transfers: Transfer[], ctx: Pri
 <tr><td class="k">Compte 1 — encaissement (achats en ligne)</td><td>${esc(t.accounts.collection || 'non renseigné')}</td></tr>
 <tr><td class="k">Compte 2 — commissions</td><td>${esc(t.accounts.commission || 'non renseigné')}</td></tr>
 </table>
-<div class="kpis">${kpi('Encaissé', amount(ctx, t.collectedUSD))}${kpi('Commissions à virer', amount(ctx, t.commissionToTransferUSD))}${kpi('Dû aux organisateurs', amount(ctx, t.owedToOrganizersUSD))}${kpi('Solde attendu compte 1', amount(ctx, t.expectedCollectionBalanceUSD))}</div>
+<div class="kpis">${kpi('Encaissé', amount(ctx, t.collectedUSD))}${(t.commissionToReturnUSD || 0) > 0 ? kpi('Commissions à ramener au compte 1', amount(ctx, t.commissionToReturnUSD || 0)) : kpi('Commissions à virer', amount(ctx, t.commissionToTransferUSD))}${kpi('Dû aux organisateurs', amount(ctx, t.owedToOrganizersUSD))}${kpi('Solde attendu compte 1', amount(ctx, t.expectedCollectionBalanceUSD))}</div>
 <table><thead><tr><th>Poste</th><th class="n">Billets</th><th class="n">Encaissé</th><th class="n">Commission</th><th class="n">Part organisateurs</th></tr></thead><tbody>
 <tr><td>Ventes en ligne</td><td class="n">${int(t.online.tickets)}</td><td class="n">${amount(ctx, t.online.collectedUSD)}</td><td class="n">${amount(ctx, t.online.commissionUSD)}</td><td class="n">${amount(ctx, t.online.organizersShareUSD)}</td></tr>
 <tr><td>Guichet de l'administration (espèces)</td><td class="n">${int(t.cash.tickets)}</td><td class="n">${amount(ctx, t.cash.collectedUSD)}</td><td class="n">${amount(ctx, t.cash.commissionUSD)}</td><td class="n">${amount(ctx, t.cash.organizersShareUSD)}</td></tr>
@@ -220,7 +220,7 @@ export function printAnalyticsReport(a: Analytics, ctx: PrintCtx) {
   const periods = (['month', 'quarter', 'year'] as const).map(k => {
     const p = a.periods[k];
     const title = { month: 'Mois en cours', quarter: 'Trimestre en cours', year: 'Année en cours' }[k];
-    return `<h2>${title} <span class="sub">(${esc(dayOf(p.start))} → ${esc(dayOf(p.end))}, ${p.remainingDays} j restants)</span></h2>
+    return `<h2>${title} <span class="sub">(${esc(dayOf(p.start))} → ${esc(dayOf(p.end))}, ${Math.ceil(p.remainingDays).toLocaleString('fr-FR')} j restants)</span></h2>
 <table><thead><tr><th>Indicateur</th><th class="n">Objectif</th><th class="n">Réalisé</th><th class="n">Prévision fin de période</th><th class="n">Atteinte prévue</th></tr></thead><tbody>
 ${METRICS.map(([m, label, money]) => {
       const target = p.target[m] as number | undefined;
@@ -266,7 +266,7 @@ export function printGateAssignment(ev: TicketingEvent, passes: EventTicketPass[
 <table><thead><tr><th>Portique</th><th class="n">Billets</th><th class="n">Déjà entrés</th><th class="n">Commandes en ligne</th><th class="n">Ventes au guichet</th><th>Plages (revendeurs)</th></tr></thead><tbody>
 ${rows.map(r => `<tr><td><b>${esc(r.g)}</b></td><td class="n">${int(r.n)}</td><td class="n">${int(r.used)}</td><td class="n">${int(r.orders)}</td><td class="n">${int(r.sales)}</td><td>${r.plages.map(b => `${esc(b.batchNumber)} — ${esc(b.name)}${b.distributorName ? ` (${esc(b.distributorName)})` : ''}, N° ${b.startNumber} à ${b.endNumber}`).join('<br>') || '—'}</td></tr>`).join('')}
 </tbody><tfoot><tr><td>Total</td><td class="n">${int(sum(rows, r => r.n))}</td><td class="n">${int(sum(rows, r => r.used))}</td><td class="n">${int(sum(rows, r => r.orders))}</td><td class="n">${int(sum(rows, r => r.sales))}</td><td></td></tr></tfoot></table>
-${none ? `<p class="muted"><b>${int(none)} billet(s) sans portique</b> : rechargez la page ; s'il en reste, retirez puis autorisez de nouveau le contrôle hors ligne.</p>` : ''}
+${none ? `<p class="muted"><b>${int(none)} billet(s) sans portique</b> : rechargez la page ; s'il en reste, retirez puis autorisez de nouveau le contrôle hors ligne (c'est aussi ainsi que l'on change les portiques).</p>` : ''}
 <h2>À communiquer</h2>
 <p>Aux revendeurs : le portique de chacune de leurs plages. Aux agents : leur portique, à choisir sur le téléphone. Aux acheteurs en ligne : le portique figure sur leur billet (« Entrée par : … »).</p>`;
   openPrint(ctx, { title: 'Répartition des portiques', reference: ev.code, body });

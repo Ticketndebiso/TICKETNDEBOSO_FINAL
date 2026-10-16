@@ -16,7 +16,7 @@ interface Props {
   currency: 'USD' | 'CDF';
 }
 
-const card = 'space-y-3 rounded-2xl border-2 border-sky-200 bg-white p-4 shadow-xs';
+const card = 'space-y-3 rounded-2xl border-2 border-sky-200 bg-white p-4 shadow-xs min-w-0';
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border-2 border-slate-800 bg-slate-800 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-700 disabled:opacity-40';
 const field = 'rounded-lg border-2 border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900';
 // Date du jour à Kinshasa (pas en UTC : le 1er du mois à 00 h serait encore le mois précédent en UTC).
@@ -34,7 +34,7 @@ export const ReportsView: React.FC<Props> = ({ state, user, roleLabel, currency 
   const [anomalies, setAnomalies] = useState(false);
 
   const ctx: PrintCtx = {
-    brand: state.settings.brandName || 'Ticket Nde Biso', logoText: state.settings.logoText, organizationName: state.settings.organizationName,
+    brand: state.settings.brandName || 'Ticket Nde Biso', logoText: state.settings.logoText, logoUrl: state.settings.logoUrl, organizationName: state.settings.organizationName,
     cdfRate: Number(state.settings.rates?.CDF) || 0, currency: cur, printedBy: user.name, printedRole: roleLabel,
   };
   const start = Date.parse(`${from}T00:00:00+01:00`), end = Date.parse(`${to}T23:59:59+01:00`);
@@ -61,7 +61,7 @@ export const ReportsView: React.FC<Props> = ({ state, user, roleLabel, currency 
           <label className="grid gap-1 font-bold text-slate-700">Du<input type="date" value={from} max={to} onChange={e => setFrom(e.target.value)} className={field} /></label>
           <label className="grid gap-1 font-bold text-slate-700">Au<input type="date" value={to} min={from} onChange={e => setTo(e.target.value)} className={field} /></label>
           <label className="grid gap-1 font-bold text-slate-700">Événement
-            <select value={eventId} onChange={e => setEventId(e.target.value)} className={`${field} max-w-[260px]`}>
+            <select value={eventId} onChange={e => setEventId(e.target.value)} className={`${field} w-full max-w-[260px]`}>
               <option value="">Tous les événements</option>
               {events.map(e => <option key={e.id} value={e.id}>{e.code} — {e.title}</option>)}
             </select>
@@ -77,14 +77,14 @@ export const ReportsView: React.FC<Props> = ({ state, user, roleLabel, currency 
         </div>
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className={card}>
           <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Receipt className="h-4 w-4 text-rose-700" /> Bon de reversement</h2>
           <p className="text-xs text-slate-600">Bon officiel d'une demande : montant en chiffres et en lettres, compte de destination, les quatre validations, cachet du statut (« ne pas payer » tant que la validation finale manque) et cases de signature.</p>
           {sortedPayouts.length ? (
             <div className="flex flex-wrap items-center gap-2">
-              <select aria-label="Demande de reversement" value={selectedPayout?.id || ''} onChange={e => setPayoutId(e.target.value)} className={`${field} min-w-0 flex-1`}>
-                {sortedPayouts.map(p => <option key={p.id} value={p.id}>{p.reference || p.id} — {p.organizerName} — {p.amountUSD.toFixed(2)} $ — {PAYOUT_STATUS_LABEL[p.status] || p.status}</option>)}
+              <select aria-label="Demande de reversement" value={selectedPayout?.id || ''} onChange={e => setPayoutId(e.target.value)} className={`${field} w-full min-w-0 max-w-full flex-1 truncate`}>
+                {sortedPayouts.map(p => <option key={p.id} value={p.id}>{p.reference || p.id} — {p.organizerName} — {p.amountUSD.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $ — {PAYOUT_STATUS_LABEL[p.status] || p.status}</option>)}
               </select>
               <button type="button" className={btn} disabled={!selectedPayout} onClick={() => selectedPayout && printPayoutVoucher(selectedPayout, ctx, codeOf(selectedPayout.eventId))}><Printer className="h-3.5 w-3.5" /> Imprimer le bon</button>
             </div>

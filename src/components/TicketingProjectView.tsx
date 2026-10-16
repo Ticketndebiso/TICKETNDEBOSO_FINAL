@@ -1045,7 +1045,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 </div>
                 <p className="mt-1 text-xs text-slate-600 leading-snug">
                   Les billets générés par plage/lot sont <strong>enregistrés et comptabilisés comme places vendues</strong>{' '}
-                  au Dashboard de l&apos;événement, et chaque billet individuel est <strong>vérifiable au scanner avant l&apos;entrée</strong>.
+                  au tableau de bord de l&apos;événement, et chaque billet individuel est <strong>vérifiable au scanner avant l&apos;entrée</strong>.
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-2.5 text-xs font-mono">
                   <span className="rounded-lg border border-purple-200 bg-white px-2.5 py-1 text-purple-900 font-bold">
@@ -1224,6 +1224,10 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                             <span title={ev.approvalReason} className="rounded-md border border-rose-400 bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-900">
                               Refusé{ev.approvalReason ? ` : ${ev.approvalReason}` : ''}
                             </span>
+                          ) : ev.cancelled ? (
+                            <span className="rounded-md border border-rose-500 bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-950 font-mono">
+                              ✕ Annulé
+                            </span>
                           ) : ev.status === 'completed' ? (
                             <span className="rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 font-mono">
                               ⏳ Clôturé
@@ -1387,7 +1391,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                           className="inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-slate-300 bg-slate-200 py-2.5 px-3 text-xs font-bold text-slate-500 cursor-not-allowed shadow-2xs"
                         >
                           <Lock className="h-3.5 w-3.5" />
-                          <span>Clôturé</span>
+                          <span>{ev.cancelled ? 'Annulé' : 'Clôturé'}</span>
                         </button>
                       ) : (
                         <button
@@ -1408,7 +1412,8 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                         </button>
                       )}
 
-                      <button
+                      {/* 2.10.2 : pas de reversement sur un événement annulé ; l'administrateur ne lance pas de demande. */}
+                      {!ev.cancelled && role !== 'admin' && <button
                         type="button"
                         onClick={() => {
                           setPayoutEvent(ev);
@@ -1418,10 +1423,10 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                       >
                         <Wallet className="h-3.5 w-3.5 text-sky-700" />
                         <span>Reversement{balances?.[ev.id] !== undefined ? ` (${formatMoney(balances[ev.id], displayCurrency, settings.rates)})` : ''}</span>
-                      </button>
+                      </button>}
                     </div>
 
-                    <button
+                    {ev.status !== 'completed' && <button
                       type="button"
                       onClick={() => {
                         setBatchModalMode('create');
@@ -1432,7 +1437,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                     >
                       <Layers className="h-3.5 w-3.5 text-purple-700" />
                       <span>🏷️ Générer une Plage de Billets (Guichet / Lot)</span>
-                    </button>
+                    </button>}
 
                   </div>
                 </div>
@@ -1454,7 +1459,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 </h2>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Chaque plage générée est enregistrée au Dashboard comme places vendues et chaque billet individuel est vérifiable au scanner avant l&apos;entrée.
+                Chaque plage générée est enregistrée au tableau de bord comme places vendues et chaque billet individuel est vérifiable au scanner avant l&apos;entrée.
               </p>
             </div>
 
@@ -2978,7 +2983,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
             <div className="flex items-center justify-between border-b border-sky-100 pb-4">
               <div>
                 <span className="rounded-md border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-800 uppercase">
-                  Paiement Mobile Money Obligatoire
+                  {buyerRail === 'Espèces' ? 'Vente au guichet · espèces' : `Paiement ${buyerRail}`}
                 </span>
                 <h3 className="mt-1 text-base font-extrabold text-slate-900">
                   {buyingEvent.title}
@@ -3152,12 +3157,12 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                     <div className="rounded-xl border-2 border-sky-300 bg-sky-50/70 p-3 space-y-1 text-xs font-mono">
                       <div className="flex justify-between text-slate-600">
                         <span>Sous-total ({ticketQuantity} place(s)) :</span>
-                        <span>${subtotal.toFixed(2)} USD</span>
+                        <span>{formatMoney(subtotal, displayCurrency, settings.rates)}</span>
                       </div>
                       {appliedPromoPercent > 0 && (
                         <div className="flex justify-between text-rose-700 font-bold">
                           <span>Remise ({appliedPromoPercent}%) :</span>
-                          <span>- ${discount.toFixed(2)} USD</span>
+                          <span>- {formatMoney(discount, displayCurrency, settings.rates)}</span>
                         </div>
                       )}
                       <div className="flex justify-between text-sm font-black text-slate-900 border-t border-sky-200 pt-1">
