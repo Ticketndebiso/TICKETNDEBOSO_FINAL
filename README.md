@@ -31,6 +31,12 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.10.1 — annulation d'un événement et remboursement des acheteurs
+
+- **Annuler un événement** (administrateur ; motif et code de l'événement à saisir ; irréversible) : vente fermée, tous les billets annulés (refusés au portique : « événement annulé »), paiements en cours abandonnés, **commandes en ligne et ventes au guichet de l'administration « à rembourser »**, demandes de reversement ouvertes refusées, aucun reversement possible. Les acheteurs reçoivent un SMS ; l'organisateur et le service financier un e-mail. Refusé si un reversement a déjà été payé (fonds à restituer d'abord).
+- **Remboursements suivis** dans Finance : une ligne par commande en ligne et par vente au guichet ; l'Admin financier enregistre chaque remboursement avec sa référence ; la trésorerie montre ce qui reste dû aux acheteurs. Les billets vendus par l'organisateur ou ses revendeurs sont remboursés par l'organisateur (l'argent n'est pas passé par la plateforme).
+- **Téléphones des agents** : sur les listes reçues à l'avance, seulement les initiales du porteur (nom complet pour les événements en contrôle hors ligne autorisé, et dans la réponse d'un scan en ligne) ; liste effacée après 48 h sans synchronisation ; captures d'écran bloquées dans l'application. **Mettez à jour l'application Android (2.10.1).**
+
 ## Nouveautés 2.10.0 — portiques par catégorie, robustesse des données et de l'argent
 
 **Portiques par catégorie (Standard, VIP, VVIP)**

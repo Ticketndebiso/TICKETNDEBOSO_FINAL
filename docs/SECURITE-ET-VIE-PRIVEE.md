@@ -251,6 +251,17 @@ par l'administrateur, événement par événement) ; l'état complet est renvoy�
 de grands stades) ; la surveillance externe et la copie hors site sont à mettre en place par l'exploitant
 (docs/PRODUCTION.md, section 10).
 
+### Version 2.10.1 (16 octobre 2026) : annulation et remboursements, données des agents
+
+- **Annulation d'un événement** : réservée à l'administrateur, confirmée par le code de l'événement et une
+  confirmation d'identité, irréversible, tracée au journal d'audit. Les billets sont annulés avant toute autre
+  opération ; aucun reversement n'est possible ensuite ; annulation refusée si un reversement est déjà payé.
+- **Remboursements** : enregistrés par l'Admin financier seul, avec référence, une seule fois ; le numéro de
+  téléphone de l'acheteur n'est visible que par l'Admin financier.
+- **Téléphones des agents** : les listes envoyées à l'avance ne contiennent plus que les initiales des porteurs
+  (sauf événement en contrôle hors ligne autorisé) ; effacées après 48 h sans synchronisation et à la
+  déconnexion ; capture d'écran interdite dans l'application.
+
 ### Version 2.10.0 (16 octobre 2026) : test de robustesse des données et de l'argent
 
 Un test indépendant (arrêts brutaux du serveur, disque plein réel, restaurations, paiements désordonnés, ventes et

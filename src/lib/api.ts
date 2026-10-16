@@ -73,7 +73,7 @@ export interface Treasury {
   refundDueUSD?: number; refundDue?: number; refundedUSD?: number;
   accounts: { collection: string; commission: string };
 }
-export interface RefundRow { id: string; reference: string; eventId: string; eventTitle: string; status: 'refund_required' | 'refunded'; totalUSD: number; amount: number; currency: string; method: string; userName?: string; userPhone?: string; payPhone?: string; failureReason?: string; paidAt?: string; refundedAt?: string; refundedBy?: string; refundReference?: string }
+export interface RefundRow { id: string; kind?: 'order' | 'guichet'; tickets?: number; reference: string; eventId: string; eventTitle: string; status: 'refund_required' | 'refunded'; totalUSD: number; amount: number; currency: string; method: string; userName?: string; userPhone?: string; payPhone?: string; failureReason?: string; paidAt?: string; refundedAt?: string; refundedBy?: string; refundReference?: string }
 export interface Transfer { id: string; kind: 'commission' | 'deposit'; eventId?: string; amountUSD: number; reference: string; fromAccount: string; toAccount: string; at: string; by: string; note?: string }
 /** Sommes dues par événement (2.7.0). */
 export interface DuesPart { tickets: number; grossUSD: number; commissionUSD: number; netUSD: number }

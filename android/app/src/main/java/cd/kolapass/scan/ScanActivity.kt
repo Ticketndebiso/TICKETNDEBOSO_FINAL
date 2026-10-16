@@ -14,6 +14,7 @@ import android.os.Vibrator
 import android.text.InputFilter
 import android.text.InputType
 import android.view.View
+import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -91,6 +92,8 @@ class ScanActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 2.10.1 : noms des porteurs à l'écran : ni capture d'écran ni aperçu dans les applications récentes.
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.activity_scan)
         store = Store(this)
         api = Api(store)
@@ -239,6 +242,7 @@ class ScanActivity : AppCompatActivity() {
             else -> when {
                 r.optBoolean("wrongGate") -> showResult(Tone.KO, "MAUVAIS PORTIQUE", name, r.optString("gateMessage").ifBlank { "Veuillez vous présenter au portique : ${r.optString("expectedGate")} pour un scan sécurisé." })
                 r.optBoolean("testPass") -> showResult(Tone.KO, "BILLET DE TEST", name, "Acheté en mode test (paiement simulé) : non valable.")
+                r.optBoolean("eventCancelled") -> showResult(Tone.KO, "ÉVÉNEMENT ANNULÉ", name, "Billet annulé et remboursable : entrée refusée.\n${pass?.optString("eventTitle")}")
                 r.optBoolean("eventClosed") -> showResult(Tone.KO, "REFUSÉ", name, "Événement clôturé (${pass?.optString("eventTitle")})")
                 r.optBoolean("wrongEvent") -> showResult(Tone.KO, "AUTRE ÉVÉNEMENT", name, "Ce billet est pour : ${pass?.optString("eventTitle")}")
                 else -> showResult(Tone.KO, "BILLET INVALIDE", "", "Code inconnu ou QR falsifié.")
@@ -373,6 +377,7 @@ class ScanActivity : AppCompatActivity() {
                 val res = api.call("GET", "/api/state" + if (q.isEmpty()) "" else "?" + q.joinToString("&"), timeoutMs = 30_000)
                 val fresh = res.ok && !res.body.optBoolean("unchanged")
                 if (fresh) store.saveState(res.body)
+                else if (res.ok) store.lastSyncAt = System.currentTimeMillis()
                 res.code to fresh
             }
             if (code == 401) return sessionExpired()

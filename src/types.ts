@@ -301,6 +301,8 @@ export interface TicketingEvent {
   /** Clôture (2.8.0) : fin signalée par l'auteur, puis événement déclaré clos par l'administrateur. */
   endSignaled?: { at: string; by: string; byId?: string };
   closed?: { at: string; by: string; byId?: string };
+  /** 2.10.1 : événement annulé par l'administrateur (irréversible ; acheteurs remboursés). */
+  cancelled?: { at: string; by: string; byId?: string; reason: string };
   /** 2.10.0 : portiques de l'événement (Standard, puis VIP et VVIP créés d'office). */
   gates?: Array<{ name: string; kind: 'Standard' | 'VIP' | 'VVIP' }>;
   /** 2.9.3 : contrôle hors ligne autorisé par l'administrateur (désactivé par défaut). */

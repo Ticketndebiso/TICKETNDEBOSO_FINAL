@@ -254,12 +254,16 @@ export function stateFor(db, u, opts = {}) {
   // ou VVIP (opts.premium) : seulement les billets VIP et VVIP.
   const offlineOk = new Set(db.events.filter(e => active.has(e.id)).map(e => e.id));
   const inList = p => !opts.premium || gateKindOf(p.tierName) !== 'Standard';
+  // 2.10.1 : sur les listes reçues à l'avance, le nom complet du porteur n'est envoyé que pour les événements en
+  // contrôle hors ligne autorisé (il sert alors à l'écran sans réseau) ; ailleurs, initiales seulement. En ligne,
+  // la réponse du serveur au scan donne le nom complet.
+  const namesOk = new Set(db.events.filter(e => e.offlineScan?.gates?.length).map(e => e.id));
   return {
     version: db.version,
     settings: { ...brandOf(settings), gates: [...new Set([...(settings.gates || []), ...db.events.filter(e => active.has(e.id)).flatMap(e => [...(e.gates || []).map(g => g.name), ...(e.offlineScan?.gates || [])])])], rates: settings.rates },
     events: db.events.filter(e => active.has(e.id)).map(agentEventView),
     batches: [],
-    passes: db.passes.filter(p => active.has(p.eventId) && inList(p)).map(p => agentPassView(p, offlineOk.has(p.eventId))),
+    passes: db.passes.filter(p => active.has(p.eventId) && inList(p)).map(p => agentPassView(p, offlineOk.has(p.eventId), namesOk.has(p.eventId))),
     logs: db.logs.filter(l => active.has(l.eventId)).slice(0, 1000).map(agentLogView),
     payouts: [], orders: [], users: [], audit: [],
   };
@@ -283,11 +287,13 @@ export const codeHint = code => {
 export const MAX_MANUAL_SCANS_PER_HOUR = 30;
 
 /** Billet vu par un agent de contrôle (liste blanche) : jamais de signature, de code complet, de téléphone ni de montant. */
-export function agentPassView(p, offlineAllowed = true) {
+/** « Jean-Paul Mukendi » → « J.-P. M. » (liste d'un agent hors des événements en contrôle hors ligne). */
+export const initialsOf = name => String(name || '').trim().split(/\s+/).filter(w => /^\p{L}/u.test(w)).slice(0, 4).map(w => w.split('-').filter(x => /^\p{L}/u.test(x)).map(x => `${x[0].toUpperCase()}.`).join('-')).join(' ');
+export function agentPassView(p, offlineAllowed = true, fullName = true) {
   return {
     id: p.id, passCode: codeHint(p.passCode), offlineKey: offlineAllowed && p.qrSignature ? offlineKeyOf(p.qrSignature) : '',
     eventId: p.eventId, eventTitle: p.eventTitle, eventDate: p.eventDate, venue: p.venue,
-    tierName: p.tierName, holderName: p.holderName, status: p.status, checkedInAt: p.checkedInAt, checkedInGate: p.checkedInGate,
+    tierName: p.tierName, holderName: fullName ? p.holderName : initialsOf(p.holderName), status: p.status, checkedInAt: p.checkedInAt, checkedInGate: p.checkedInGate,
     checkedInBy: p.checkedInBy, blacklistReason: p.blacklistReason, rangeIndex: p.rangeIndex, batchNumber: p.batchNumber,
     isBatchTicket: p.isBatchTicket, testPayment: p.testPayment, scanAttempts: p.scanAttempts,
     offlineGate: p.offlineGate,
@@ -416,6 +422,8 @@ export function updateEvent(db, u, id, body) {
     next.eventDate = d.toISOString();
   }
   if (body.status !== undefined && !['upcoming', 'completed'].includes(body.status)) throw new HttpError(400, 'Statut invalide.');
+  if (body.status !== undefined && ev.cancelled) throw new HttpError(409, 'Événement annulé : il ne peut pas être rouvert (les acheteurs sont remboursés).');
+  if (body.onlineSale && ev.cancelled) throw new HttpError(409, 'Événement annulé : vente impossible.');
   if (body.status !== undefined) {
     if (ev.closed && !isAdmin(u)) throw new HttpError(409, 'Événement déclaré clos par l\'administrateur : seul lui peut le rouvrir.');
     if (ev.closed && body.status === 'upcoming') {
@@ -837,6 +845,10 @@ export function scan(db, u, body, opts = {}) {
     return { outcome: 'not_found', pass, testPass: true };
   }
   const passEvent = db.events.find(e => e.id === pass.eventId);
+  if (passEvent?.cancelled) {
+    log('invalid_unknown', `Événement ANNULÉ (${pass.eventTitle}) : billet remboursable, entrée refusée`, pass);
+    return { outcome: 'not_found', pass, eventClosed: true, eventCancelled: true };
+  }
   if (passEvent && passEvent.status === 'completed') {
     log('invalid_unknown', `Événement clôturé (${pass.eventTitle})`, pass);
     return { outcome: 'not_found', pass, eventClosed: true };
@@ -1078,12 +1090,89 @@ export function issueOrder(db, order, note) {
 
 /** Commandes à rembourser ou remboursées (2.10.0) ; le numéro qui a payé n'est montré qu'à l'Admin financier. */
 export function refundsView(db, u) {
-  return unwrap(db.orders || []).filter(o => !o.testMode && (o.status === 'refund_required' || o.status === 'refunded')).slice(0, 300).map(o => ({
-    id: o.id, reference: o.reference, eventId: o.eventId, eventTitle: db.events.find(e => e.id === o.eventId)?.title || '', status: o.status,
+  const online = unwrap(db.orders || []).filter(o => !o.testMode && (o.status === 'refund_required' || o.status === 'refunded')).slice(0, 300).map(o => ({
+    id: o.id, kind: 'order', reference: o.reference, eventId: o.eventId, eventTitle: db.events.find(e => e.id === o.eventId)?.title || '', status: o.status,
     totalUSD: o.totalUSD, amount: o.amount, currency: o.currency, method: o.method, userName: o.userName, userPhone: u.role === 'finance' ? o.userPhone : undefined,
     payPhone: u.role === 'finance' ? o.payPhone : undefined, failureReason: o.failureReason, paidAt: o.paidAt,
     refundedAt: o.refundedAt, refundedBy: o.refundedBy, refundReference: o.refundReference,
   }));
+  return [...online, ...guichetRefunds(db, u, 300)];
+}
+/**
+ * 2.10.1 : ventes au guichet de l'administration d'un événement annulé, à rembourser (une ligne par vente,
+ * c'est-à-dire par référence de vente). L'argent des ventes de l'organisateur et des plages n'est jamais passé
+ * par la plateforme : c'est l'organisateur qui rembourse ses acheteurs.
+ */
+export function guichetRefunds(db, u = { role: 'admin' }, limit = Infinity) {
+  const sales = new Map();
+  for (const p of unwrap(db.passes)) {
+    if (!p.refund) continue;
+    const k = p.transactionReference || p.id;
+    let r = sales.get(k);
+    if (!r) {
+      r = { id: `vente:${k}`, kind: 'guichet', reference: k, eventId: p.eventId, eventTitle: p.eventTitle, status: 'refund_required', totalUSD: 0, amount: 0, currency: 'USD', method: p.paymentRail,
+        userName: p.holderName, userPhone: u.role === 'finance' ? p.holderPhone : undefined, failureReason: p.refund.reason, paidAt: p.purchasedAt, tickets: 0 };
+      sales.set(k, r);
+    }
+    r.tickets++; r.totalUSD = round2(r.totalUSD + (p.pricePaidUSD || 0)); r.amount = r.totalUSD;
+    if (p.refund.status === 'done') Object.assign(r, { status: 'refunded', refundedAt: p.refund.at, refundedBy: p.refund.by, refundReference: p.refund.reference });
+  }
+  return [...sales.values()].slice(0, limit);
+}
+/** L'Admin financier enregistre le remboursement d'une vente au guichet d'un événement annulé. */
+export function markSaleRefunded(db, u, saleRef, body) {
+  requireRole(u, 'finance');
+  const reference = str(body?.reference, 80);
+  if (!reference) throw new HttpError(400, 'Référence du remboursement (Mobile Money, banque ou reçu d\'espèces) obligatoire.');
+  const passes = db.passes.filter(p => p.refund && (p.transactionReference || p.id) === saleRef);
+  if (!passes.length) throw new HttpError(404, 'Vente à rembourser introuvable.');
+  if (passes.every(p => p.refund.status === 'done')) throw new HttpError(409, 'Vente déjà remboursée.');
+  const at = nowIso();
+  for (const p of passes) p.refund = { ...p.refund, status: 'done', at, by: u.name, byId: u.id, reference };
+  audit(db, u, 'Remboursement effectué (guichet)', `${saleRef} — ${round2(passes.reduce((n, p) => n + (p.pricePaidUSD || 0), 0))} $ — ${passes.length} billet(s) — réf. ${reference}`);
+  return { saleRef, tickets: passes.length };
+}
+
+/**
+ * 2.10.1 : annulation d'un événement par l'administrateur. Irréversible : vente fermée, billets annulés (refusés
+ * au portique), paiements en cours abandonnés, commandes payées « à rembourser », ventes au guichet de
+ * l'administration « à rembourser », demandes de reversement ouvertes refusées, aucun reversement possible.
+ */
+export function cancelEvent(db, u, id, body) {
+  requireRole(u, 'admin');
+  const ev = findEvent(db, id);
+  notArchived(ev);
+  if (ev.cancelled) throw new HttpError(409, 'Événement déjà annulé.');
+  const reason = str(body?.reason, 300);
+  if (!reason) throw new HttpError(400, 'Motif de l\'annulation obligatoire (communiqué aux acheteurs).');
+  if (str(body?.confirmCode, 40).toUpperCase() !== ev.code.toUpperCase()) throw new HttpError(400, `Pour confirmer, saisissez le code de l'événement (${ev.code}).`);
+  if (db.payouts.some(p => p.eventId === ev.id && p.status === 'completed')) throw new HttpError(409, 'Un reversement a déjà été payé pour cet événement : annulation impossible ici. Contactez le service financier (l\'organisateur doit d\'abord restituer les fonds).');
+  const at = nowIso();
+  const admins = adminIds(db);
+  const counts = { tickets: 0, ordersToRefund: 0, ordersAbandoned: 0, guichetToRefund: 0, organizerTickets: 0, payoutsRejected: 0 };
+  for (const p of db.passes) {
+    if (p.eventId !== ev.id || p.status === 'cancelled') continue;
+    const wasTest = p.testPayment;
+    p.statusBeforeCancel = p.status;
+    p.status = 'cancelled';
+    p.cancelReason = `Événement annulé : ${reason}`;
+    counts.tickets++;
+    if (!wasTest && !p.onlineSale && !p.isBatchTicket && soldByAdmin(p, admins)) { p.refund = { status: 'due', reason: `Événement annulé : ${reason}` }; counts.guichetToRefund++; }
+    else if (!p.onlineSale) counts.organizerTickets++;
+  }
+  for (const o of db.orders || []) {
+    if (o.eventId !== ev.id) continue;
+    if (o.status === 'pending') { Object.assign(o, { status: 'failed', failureReason: `Événement annulé : ${reason}` }); counts.ordersAbandoned++; }
+    else if (o.status === 'paid' && !o.testMode) { Object.assign(o, { status: 'refund_required', failureReason: `Événement annulé : ${reason}`, cancelledAt: at }); counts.ordersToRefund++; }
+  }
+  for (const p of db.payouts) {
+    if (p.eventId !== ev.id || !PAYOUT_OPEN.has(p.status)) continue;
+    Object.assign(p, { status: 'rejected', completedAt: at, decidedBy: u.name, rejectReason: `Événement annulé : ${reason}` });
+    counts.payoutsRejected++;
+  }
+  Object.assign(ev, { cancelled: { at, by: u.name, byId: u.id, reason }, status: 'completed', onlineSale: false });
+  audit(db, u, 'Événement ANNULÉ', `${ev.code} ${ev.title} — ${reason} — ${counts.tickets} billet(s) annulé(s), ${counts.ordersToRefund} commande(s) en ligne et ${counts.guichetToRefund} billet(s) du guichet à rembourser`);
+  return { event: ev, counts };
 }
 /** Argent reçu mais aucun billet émis : la commande est à rembourser au client (2.10.0). */
 export function refundOrder(db, order, reason) {
@@ -1166,6 +1255,7 @@ export function hasAuthorAccount(db, ev) {
 }
 /** Raison pour laquelle aucun reversement n'est encore possible sur cet événement (null = possible). */
 export function payoutClosureProblem(db, ev) {
+  if (ev.cancelled) return 'Événement annulé : les acheteurs sont remboursés, aucun reversement n\'est possible.';
   const author = hasAuthorAccount(db, ev);
   if (author && !ev.endSignaled) return 'Reversement possible après la clôture de l\'événement : l\'organisateur doit d\'abord en signaler la fin, puis l\'administrateur le déclarer clos.';
   if (!ev.closed) return 'Reversement possible après la clôture de l\'événement : l\'administrateur doit le déclarer clos.';
@@ -1519,6 +1609,10 @@ export function treasuryOf(db) {
     if (o.testMode) continue;
     if (o.status === 'refund_required') { refundDueUSD += Number(o.totalUSD) || 0; refundDue++; }
     else if (o.status === 'refunded') refundedUSD += Number(o.totalUSD) || 0;
+  }
+  // 2.10.1 : ventes au guichet de l'administration d'un événement annulé.
+  for (const r of guichetRefunds(db)) {
+    if (r.status === 'refund_required') { refundDueUSD += r.totalUSD; refundDue++; } else refundedUSD += r.totalUSD;
   }
   const r2 = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k.endsWith('USD') ? round2(v) : v]));
   return {
