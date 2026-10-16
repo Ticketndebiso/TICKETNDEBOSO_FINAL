@@ -101,9 +101,20 @@ class Store(context: Context) {
 
     val hasState: Boolean get() = cached != null || stateFile.exists()
 
+    /** 2.10.1 : la liste des billets est effacée du téléphone après 48 h sans synchronisation réussie (téléphone perdu). */
+    private val maxListAgeMs = 48L * 3600_000L
+    var lastSyncAt: Long
+        get() = prefs.getLong("lastSyncAt", 0)
+        set(v) = prefs.edit().putLong("lastSyncAt", v).apply()
+
     /** Charge l'état depuis le fichier (à appeler hors du fil d'affichage). */
     fun load() {
         if (cached != null || !stateFile.exists()) return
+        if (lastSyncAt > 0 && System.currentTimeMillis() - lastSyncAt > maxListAgeMs) {
+            stateFile.delete()
+            prefs.edit().remove("version").apply()
+            return
+        }
         val json = runCatching { JSONObject(stateFile.readText(Charsets.UTF_8)) }.getOrNull() ?: return
         index(json)
     }
@@ -115,6 +126,7 @@ class Store(context: Context) {
         tmp.renameTo(stateFile)
         index(json)
         stateVersion = json.optLong("version", 0)
+        lastSyncAt = System.currentTimeMillis()
     }
 
     private fun index(json: JSONObject) {
@@ -195,7 +207,7 @@ class Store(context: Context) {
     fun logout() {
         val keepQueue = queue().length() > 0
         prefs.edit().apply {
-            remove("cookie"); remove("user"); remove("version")
+            remove("cookie"); remove("user"); remove("version"); remove("lastSyncAt")
             if (!keepQueue) remove("usedLocal")
         }.apply()
         stateFile.delete()

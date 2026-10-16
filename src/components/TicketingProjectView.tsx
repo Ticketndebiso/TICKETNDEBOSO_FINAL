@@ -175,6 +175,8 @@ interface TicketingProjectViewProps {
   onSetEventStatus?: (eventId: string, status: 'upcoming' | 'completed') => void;
   /** Ouvre / ferme la vente en ligne d'un événement. */
   onSetOnlineSale?: (eventId: string, open: boolean) => void;
+  /** 2.10.1 : annulation d'un événement (administrateur) : billets annulés, acheteurs remboursés. */
+  onCancelEvent?: (eventId: string, reason: string, confirmCode: string) => void;
   /** 2.9.3 : autorise / retire le contrôle hors ligne d'un événement (administrateur seul) ; 2.9.5 : avec ses portiques. */
   onSetOfflineScan?: (eventId: string, allowed: boolean, gates?: string[]) => void;
   /** Modification d'un événement (titre, lieu, date…). */
@@ -213,6 +215,7 @@ export interface ScanOutcome {
   /** 2.9.5 : contrôle hors ligne autorisé → ce billet passe par un autre portique. */
   wrongGate?: boolean;
   expectedGate?: string;
+  eventCancelled?: boolean;
 }
 
 /** Code du billet contenu dans ce qui a été scanné (QR JSON signé, code seul ou code#suffixe). */
@@ -288,6 +291,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   onSetEventStatus,
   onSetOnlineSale,
   onSetOfflineScan,
+  onCancelEvent,
   balances,
   defaultCommissionPercent = 10,
   plans = [],
@@ -1287,7 +1291,24 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                         </div>
                       ))}
                     </div>
-                    {canManage && onSetEventStatus && (
+                    {ev.cancelled && (
+                      <p className="rounded-lg border-2 border-rose-400 bg-rose-50 px-2 py-1.5 text-[11px] font-bold text-rose-900">ANNULÉ le {new Date(ev.cancelled.at).toLocaleDateString('fr-FR')} par {ev.cancelled.by} : {ev.cancelled.reason}. Billets annulés ; remboursements dans l'onglet Finance.</p>
+                    )}
+                    {role === 'admin' && onCancelEvent && !ev.cancelled && !ev.archived && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const reason = window.prompt(`ANNULER « ${ev.title} » ?\n\nIrréversible : tous les billets sont annulés (refusés au portique), la vente est fermée, les commandes en ligne et les ventes au guichet de l'administration passent « à rembourser », les acheteurs reçoivent un SMS.\n\nMotif (communiqué aux acheteurs) :`);
+                          if (!reason?.trim()) return;
+                          const code = window.prompt(`Pour confirmer, saisissez le code de l'événement : ${ev.code}`);
+                          if (code) onCancelEvent(ev.id, reason.trim(), code.trim());
+                        }}
+                        className="w-full rounded-lg border border-rose-300 bg-white px-2 py-1 text-[11px] font-bold text-rose-800 hover:bg-rose-50"
+                      >
+                        Annuler l'événement (remboursement des acheteurs)
+                      </button>
+                    )}
+                    {canManage && onSetEventStatus && !ev.cancelled && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1914,7 +1935,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                         <AlertCircle className="h-6 w-6 text-slate-500 shrink-0" />
                         <div>
                           <div className="text-base font-black">
-                            {scanResult.wrongGate ? `MAUVAIS PORTIQUE → ${scanResult.expectedGate}` : scanResult.wrongEvent ? 'AUTRE ÉVÉNEMENT' : scanResult.eventClosed ? 'ÉVÉNEMENT CLÔTURÉ' : scanResult.testPass ? 'BILLET DE TEST' : 'BILLET NON RÉPERTORIÉ'}
+                            {scanResult.wrongGate ? `MAUVAIS PORTIQUE → ${scanResult.expectedGate}` : scanResult.eventCancelled ? 'ÉVÉNEMENT ANNULÉ' : scanResult.wrongEvent ? 'AUTRE ÉVÉNEMENT' : scanResult.eventClosed ? 'ÉVÉNEMENT CLÔTURÉ' : scanResult.testPass ? 'BILLET DE TEST' : 'BILLET NON RÉPERTORIÉ'}
                           </div>
                           <div className="text-xs text-slate-600">
                             {scanResult.wrongGate ? `Veuillez vous présenter au portique : ${scanResult.expectedGate} pour un scan sécurisé.`

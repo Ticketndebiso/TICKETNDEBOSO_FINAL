@@ -11,7 +11,7 @@ import {
 import {
   CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
-  entryGateOf, markRefunded, refundOrder, scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
+  cancelEvent, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
   setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
   TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, setObjectives, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
@@ -345,6 +345,29 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     ].filter(Boolean).join('\n\n');
     for (const a of db.users.filter(u => u.role === 'admin' && u.active !== false && u.email)) await mailTo(a.email, `[${brand}] Alerte portique : anomalies à la synchronisation hors ligne`,
       `Synchronisation envoyée par ${r.by}.\n\n${lines}\n\nDétails (portique, heure, agent) : journal des accès.`);
+  }
+
+  /**
+   * 2.10.1 : événement annulé → SMS aux acheteurs (remboursement à venir), e-mail à l'organisateur et au service
+   * financier. Au mieux : un message qui échoue n'empêche pas l'annulation.
+   */
+  async function notifyCancellation(r) {
+    const ev = r?.event; if (!ev) return;
+    const db = store.read();
+    const brand = brandOf(db.settings).brandName;
+    const phones = new Map();
+    for (const o of db.orders || []) if (o.eventId === ev.id && o.status === 'refund_required' && o.cancelledAt && o.userPhone) phones.set(o.userPhone, (phones.get(o.userPhone) || 0) + (Number(o.totalUSD) || 0));
+    for (const p of db.passes) if (p.eventId === ev.id && p.refund?.status === 'due' && p.holderPhone) phones.set(p.holderPhone, (phones.get(p.holderPhone) || 0) + (p.pricePaidUSD || 0));
+    let sent = 0;
+    if (notifier?.sms && notifier.mode !== 'off') {
+      for (const [phone, usd] of phones) {
+        try { await notifier.sms(phone, `${brand} : l'événement « ${ev.title} » est ANNULÉ (${ev.cancelled.reason}). Vous serez remboursé de ${Math.round(usd * 100) / 100} $. Votre billet n'est plus valable.`); sent++; } catch { /* au mieux */ }
+      }
+    }
+    const author = db.users.find(u => u.id === ev.ownerId && u.role === 'organizer');
+    const text = `L'événement ${ev.code} ${ev.title} a été annulé par ${ev.cancelled.by} : ${ev.cancelled.reason}.\nBillets annulés : ${r.counts.tickets}. À rembourser par ${brand} : ${r.counts.ordersToRefund} commande(s) en ligne, ${r.counts.guichetToRefund} billet(s) vendus au guichet de l'administration. Billets vendus par l'organisateur ou par ses revendeurs : ${r.counts.organizerTickets} (à rembourser par l'organisateur).\nSMS envoyés aux acheteurs : ${sent}.`;
+    if (author?.email) await mailTo(author.email, `[${brand}] Événement annulé : ${ev.code} ${ev.title}`, text);
+    if (db.settings.financeEmail) await mailTo(db.settings.financeEmail, `[${brand}] Remboursements à faire : ${ev.code} ${ev.title}`, text);
   }
 
   /** Clôture : fin signalée → e-mail aux administrateurs ; événement clos → e-mail à l'auteur (reversement possible). */
@@ -1241,6 +1264,9 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       ['POST', /^\/api\/transfers$/, (d, u, b) => recordCommissionTransfer(d, u, b)],
       // 2.10.0 : remboursement d'une commande payée sans billet, enregistré par l'Admin financier.
       ['POST', /^\/api\/orders\/([\w-]+)\/refunded$/, (d, u, b, id) => markRefunded(d, u, id, b)],
+      // 2.10.1 : annulation d'un événement (administrateur) et remboursement des ventes au guichet (Admin financier).
+      ['POST', /^\/api\/events\/([\w-]+)\/cancel$/, (d, u, b, id) => cancelEvent(d, u, id, b), notifyCancellation],
+      ['POST', /^\/api\/sales\/([\w-]+)\/refunded$/, (d, u, b, ref) => markSaleRefunded(d, u, ref, b)],
       ['POST', /^\/api\/deposits$/, (d, u, b) => recordCashDeposit(d, u, b)],
       ['PUT', /^\/api\/objectives$/, (d, u, b) => setObjectives(d, u, b)],
       ['PUT', /^\/api\/settings$/, (d, u, b) => updateSettings(d, u, b)],
@@ -1252,7 +1278,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const { user } = s;
         const body = await readBody(req);
         // Décision d'un reversement (argent), ou levée de la double authentification obligatoire.
-        if ((/^\/api\/(payouts|transfers|deposits)(\/|$)/.test(p) || /^\/api\/orders\/[\w-]+\/refunded$/.test(p)) || (p === '/api/settings' && (body.require2fa === false || body.bankAccounts || body.financeEmail !== undefined))) requireConfirmed(s);
+        if ((/^\/api\/(payouts|transfers|deposits)(\/|$)/.test(p) || /^\/api\/(orders|sales)\/[\w-]+\/refunded$/.test(p) || /^\/api\/events\/[\w-]+\/cancel$/.test(p)) || (p === '/api/settings' && (body.require2fa === false || body.bankAccounts || body.financeEmail !== undefined))) requireConfirmed(s);
         let result = await store.write(d => fn(d, d.users.find(x => x.id === user.id), body, match[1]));
         if (after) await after(result);
         if (user.role === 'agent') result = redactForAgent(result);

@@ -45,8 +45,8 @@ export function fakeFlexPay() {
 }
 
 /** Application en mémoire + administrateur + équipe + un organisateur validé (coordonnées vérifiées). */
-export async function bootApp({ payment, store = createMemoryStore(), backups } = {}) {
-  const srv = await new Promise(r => { const s = http.createServer(createApp({ store, setupCode: 'code-qa', trustProxy: true, payment, backups })); s.listen(0, '127.0.0.1', () => r(s)); });
+export async function bootApp({ payment, store = createMemoryStore(), backups, notifier } = {}) {
+  const srv = await new Promise(r => { const s = http.createServer(createApp({ store, setupCode: 'code-qa', trustProxy: true, payment, backups, notifier })); s.listen(0, '127.0.0.1', () => r(s)); });
   const B = `http://127.0.0.1:${srv.address().port}`;
   const admin = client(B);
   const setup = await admin('POST', '/api/setup', { setupCode: 'code-qa', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026', team: TEAM });

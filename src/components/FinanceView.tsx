@@ -266,13 +266,13 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
       {(state.refunds || []).length > 0 && (
         <section className={box}>
           <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Wallet className="h-4 w-4 text-rose-700" /> Remboursements aux clients ({(state.refunds || []).filter(r => r.status === 'refund_required').length} à faire)</h2>
-          <p className="text-xs text-slate-600">Argent reçu sans billet émis (catégorie complète, montant ou devise différents). Il reste sur le compte d'encaissement jusqu'au remboursement, enregistré par l'Admin financier avec sa référence.</p>
+          <p className="text-xs text-slate-600">Argent reçu sans billet valable : catégorie complète, montant ou devise différents, ou événement annulé (commandes en ligne et ventes au guichet de l'administration). Il reste sur le compte d'encaissement jusqu'au remboursement, enregistré par l'Admin financier avec sa référence.</p>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead><tr className="border-b-2 border-slate-200 text-left text-slate-500"><th className="py-1.5 pr-2">Commande</th><th className="pr-2">Client</th><th className="pr-2">Événement</th><th className="pr-2">Montant</th><th className="pr-2">Motif</th><th>État</th></tr></thead>
               <tbody>{(state.refunds || []).map(r => (
                 <tr key={r.id} className="border-b border-slate-100 align-top">
-                  <td className="py-1.5 pr-2 font-mono">{r.reference}</td>
+                  <td className="py-1.5 pr-2 font-mono">{r.reference}<span className="block font-sans text-[10px] text-slate-500">{r.kind === 'guichet' ? `Guichet · ${r.tickets} billet(s)` : 'En ligne'}</span></td>
                   <td className="pr-2">{r.userName}{r.payPhone ? <span className="block font-mono text-slate-500">{r.payPhone}</span> : null}</td>
                   <td className="pr-2">{r.eventTitle}</td>
                   <td className="pr-2 font-mono font-bold">{usd(r.totalUSD)}<span className="block font-normal text-slate-500">{r.amount} {r.currency}</span></td>
@@ -280,7 +280,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
                   <td>{r.status === 'refunded' ? <span className="font-semibold text-emerald-800">Remboursé — {r.refundReference} ({r.refundedBy})</span> : isFinance ? (
                     <span className="flex flex-wrap items-center gap-1">
                       <input aria-label={`Référence du remboursement ${r.reference}`} placeholder="Référence" value={refundRefs[r.id] || ''} onChange={e => setRefundRefs({ ...refundRefs, [r.id]: e.target.value })} className={`${input} w-32`} />
-                      <button type="button" disabled={busy || !(refundRefs[r.id] || '').trim()} onClick={() => run(() => op('POST', `/api/orders/${r.id}/refunded`, { reference: refundRefs[r.id].trim() }), `${r.reference} : remboursement enregistré.`)} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}>Remboursé</button>
+                      <button type="button" disabled={busy || !(refundRefs[r.id] || '').trim()} onClick={() => run(() => op('POST', r.kind === 'guichet' ? `/api/sales/${encodeURIComponent(r.reference)}/refunded` : `/api/orders/${r.id}/refunded`, { reference: refundRefs[r.id].trim() }), `${r.reference} : remboursement enregistré.`)} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}>Remboursé</button>
                     </span>
                   ) : <span className="font-semibold text-rose-800">À rembourser</span>}</td>
                 </tr>
