@@ -162,11 +162,10 @@ export function filterPayoutDecision(body) {
 /** Coordonnées de transfert de l'organisateur (là où part l'argent). */
 export function filterPayoutInfo(body, operators) {
   const b = plain(body);
-  const method = oneOf(b.method, 'type de compte', ['mobile', 'bank'], 'mobile');
+  const method = oneOf(b.method, 'type de compte', ['mobile'], 'mobile');
   return {
     method,
     operator: method === 'mobile' ? oneOf(b.operator, 'opérateur', operators) : undefined,
-    bankName: method === 'bank' ? text(b.bankName, 'banque', { max: 80, required: true }) : undefined,
     accountNumber: text(b.accountNumber, 'numéro de compte', { max: 40, required: true }),
     accountName: text(b.accountName, 'titulaire du compte', { max: 120, required: true, min: 3 }),
   };

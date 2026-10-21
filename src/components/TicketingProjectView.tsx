@@ -1178,7 +1178,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 Événements Programmés & Guichet Mobile Money
               </h2>
               <p className="text-xs text-slate-500">
-                Achat immédiat sécurisé par M-Pesa, Orange Money, Airtel Money, Wave ou Carte bancaire.
+                Achat immédiat sécurisé par M-Pesa, Orange Money, Airtel Money ou Afrimoney.
               </p>
             </div>
             <button

@@ -81,26 +81,36 @@ En rendez-vous, l'administrateur :
 À la première connexion, l'organisateur choisit son mot de passe, confirme son e-mail par un code, accepte le
 contrat et l'accord de partenariat, puis saisit ses coordonnées de transfert, que l'administrateur vérifie.
 
-## 3. Les deux comptes bancaires de l'entreprise
+## 3. Les quatre comptes Mobile Money de l'entreprise (2.11.0 : plus de compte bancaire)
 
-À renseigner dans **Administration › Comptes bancaires de l'entreprise** :
+Ticket Nde Biso encaisse et verse uniquement par Mobile Money. À renseigner par le **Chef d'entreprise** ou
+l'**Admin financier**, dans l'onglet **Finance › Comptes Mobile Money de l'entreprise**, dès la création ou la
+configuration de l'entreprise :
 
-1. **Compte d'encaissement** : reçoit le paiement de chaque achat en ligne. C'est le compte à déclarer chez
+1. **Les quatre opérateurs sont obligatoires** : M-Pesa, Orange Money, Airtel Money et Afrimoney, chacun avec son
+   numéro (quatre numéros différents) et le nom de son titulaire.
+2. **Compte d'encaissement** : reçoit le paiement de chaque achat en ligne. C'est le compte à déclarer chez
    FlexPay. Les reversements aux organisateurs partent de ce compte.
-2. **Compte des commissions** : reçoit le pourcentage de Ticket Nde Biso. L'Admin financier y vire les
-   commissions depuis le compte d'encaissement et enregistre chaque virement (montant, référence bancaire) dans
-   l'onglet **Finance**.
+3. **Compte des commissions** : reçoit le pourcentage de Ticket Nde Biso. Ce doit être un autre opérateur que le
+   compte d'encaissement. L'Admin financier y transfère les commissions depuis le compte d'encaissement et enregistre
+   chaque transfert (montant, référence Mobile Money) dans l'onglet **Finance**.
+4. Les deux autres comptes servent de **relais** (plafonds journaliers, opérateur indisponible).
+
+Tant que les quatre comptes ne sont pas configurés, aucun versement n'est possible. Les numéros sont chiffrés et
+masqués à l'écran (••••) ; chaque configuration ou modification est inscrite au journal. Côté organisateur, un compte
+bancaire n'est plus accepté : il indique un compte Mobile Money, vérifié par l'Admin financier avant le premier
+reversement.
 
 Chaque commande payée en ligne garde la trace du compte d'encaissement, de la commission et de la part de
 l'organisateur. L'onglet **Finance** montre en permanence : l'argent encaissé (en ligne et au guichet de
-l'administration), les commissions à virer et déjà virées, ce qui est dû aux organisateurs, ce qui est reversé, et
-le **solde attendu** sur le compte d'encaissement, à rapprocher chaque semaine du relevé bancaire. Les paiements
-simulés (mode test) sont affichés à part et jamais comptés.
+l'administration), les commissions à transférer et déjà transférées, ce qui est dû aux organisateurs, ce qui est
+reversé, et le **solde attendu** sur le compte d'encaissement, à rapprocher chaque semaine de l'historique de
+transactions de l'opérateur. Les paiements simulés (mode test) sont affichés à part et jamais comptés.
 
 ![Onglet Finance vu par le Responsable commercial : demande à l'étape 2, trésorerie, virement des commissions](images/validation/finance-etape-2.png)
 
 > La plateforme ne déplace pas l'argent elle-même : FlexPay verse les paiements sur le compte d'encaissement, et
-> les transferts (reversements, commissions) sont faits par l'Admin financier depuis la banque ou le Mobile Money.
+> les transferts (reversements, commissions) sont faits par l'Admin financier par Mobile Money, depuis les comptes de l'entreprise.
 > La plateforme garde la trace, contrôle les montants et bloque ce qui n'a pas été validé.
 
 ## 4. Demande de reversement : non modifiable par l'organisateur
@@ -135,7 +145,7 @@ Le tableau de bord de chaque organisateur et partenaire, et l'onglet **Finance**
 - billets vendus **en ligne** et **au guichet de l'administration** (montant brut, commission, part nette) ;
 - billets **validés au portique** (preuve que l'événement a eu lieu) ;
 - **déjà reversé**, **en cours de validation**, **reste à reverser** ;
-- espèces du guichet **pas encore déposées** en banque.
+- espèces du guichet **pas encore versées** sur le compte d'encaissement Mobile Money.
 
 Les ventes faites par l'organisateur lui-même (guichet, plages) sont affichées à part : l'argent est déjà chez lui.
 L'organisateur demande un reversement directement depuis la carte de l'événement, dans la limite du reste.
@@ -163,8 +173,8 @@ sa demande est payée, refusée ou modifiée. Au plus 10 demandes par 24 h.
 
 ### Dépôt des espèces
 
-L'Admin financier enregistre chaque dépôt en banque des espèces encaissées au guichet (événement, montant,
-référence du bordereau). Le montant ne peut pas dépasser les espèces non déposées.
+L'Admin financier enregistre chaque versement Mobile Money des espèces encaissées au guichet (événement, montant,
+référence du transfert). Le montant ne peut pas dépasser les espèces non versées.
 
 ### Validations signées
 

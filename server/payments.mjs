@@ -88,7 +88,7 @@ function createFlexPay(env) {
     name: 'flexpay',
     label: mode === 'live' ? 'FlexPay' : 'FlexPay (sandbox)',
     testMode: mode !== 'live',
-    methods: ['mobile', 'card'],
+    methods: ['mobile'],
     configProblem: !merchant || !token ? 'FLEXPAY_MERCHANT et FLEXPAY_TOKEN sont obligatoires.'
       : !publicUrl ? 'PUBLIC_URL (adresse https du site) est obligatoire pour les retours FlexPay.' : null,
 
@@ -148,7 +148,7 @@ function createSimulation() {
     name: 'simulation',
     label: 'Paiement simulé (MODE TEST)',
     testMode: true,
-    methods: ['mobile', 'card'],
+    methods: ['mobile'],
     configProblem: null,
     async initiate(order) {
       return {

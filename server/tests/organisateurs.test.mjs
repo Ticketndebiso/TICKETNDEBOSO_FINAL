@@ -41,7 +41,7 @@ const visitor = client(B);
 // ----- Tarifs et documents publics -----
 r = await visitor('GET', '/api/public/events');
 const plans = r.json.brand.plans;
-ok(plans.map(p => `${p.name}:${p.percent}`).join('|') === 'Concerts:15|Concerts Pro:22|Billetterie en ligne:10', 'onglet Tarifs : Concerts 15 %, Concerts Pro 22 %, Billetterie en ligne 10 %', plans);
+ok(plans.map(p => `${p.name}:${p.percent}`).join('|') === 'Concerts:12|Concerts Pro:22|Billetterie en ligne:8', 'onglet Tarifs : Concerts 12 %, Concerts Pro 22 %, Billetterie en ligne 8 %', plans);
 ok(r.json.brand.partnerLevels.map(l => l.percent).join(',') === '8,7,5', 'niveaux de partenariat publiés (Bronze 8 %, Argent 7 %, Or 5 %)');
 // Contrat et accord de partenariat : jamais publics.
 r = await visitor('GET', '/api/public/documents');
@@ -118,7 +118,7 @@ ok(r.status === 200, 'vente au guichet possible');
 r = await orga('PATCH', `/api/events/${ev.id}`, { title: 'Concert Fleuve — 2e édition' });
 ok(r.status === 200 && r.json.result.approval === 'approved', 'l\'organisateur modifie son événement librement (toujours publié)');
 r = await admin('PATCH', `/api/events/${ev.id}`, { plan: 'online' });
-ok(r.status === 200 && r.json.result.commissionRatePercent === 10, 'admin : peut changer la formule d\'un événement');
+ok(r.status === 200 && r.json.result.commissionRatePercent === 8, 'admin : peut changer la formule d\'un événement');
 await admin('PATCH', `/api/events/${ev.id}`, { plan: 'concert-pro' });
 r = await admin('POST', `/api/events/${ev.id}/approval`, { decision: 'rejected' });
 ok(r.status === 400, 'admin : retrait d\'un événement sans motif impossible');
@@ -139,7 +139,7 @@ const { c: other, id: otherId } = await createOrganizer(admin, () => client(B), 
 await admin('PATCH', `/api/organizers/${otherId}`, { status: 'pending' });
 ok(true, 'second organisateur ouvert par l\'administrateur');
 await other('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: true });
-await other('PUT', '/api/organizer/payout', { method: 'bank', bankName: 'Rawbank', accountNumber: '0001234567890', accountName: 'Autre SARL' });
+await other('PUT', '/api/organizer/payout', { method: 'mobile', operator: 'Airtel Money', accountNumber: '0991234567', accountName: 'Autre SARL' });
 r = await other('PUT', `/api/events/${ev.id}/image`, { dataUrl: `data:image/jpeg;base64,${JPEG}` });
 ok(r.status === 403, 'un autre organisateur ne peut pas changer la photo', r);
 // Photo jointe dès la création (facultative) : avec, sans, et refusée sans rien créer.

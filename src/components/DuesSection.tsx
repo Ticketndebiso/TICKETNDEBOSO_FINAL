@@ -135,7 +135,7 @@ export const DuesSection: React.FC<Props> = ({ dues, money, mode, financeEmail, 
                   {r.organizerSales.tickets > 0 && <div><dt className="text-slate-500">Vos ventes en espèces</dt><dd className="font-semibold text-slate-600">{r.organizerSales.tickets} · {money(r.organizerSales.grossUSD)} (non dû)</dd></div>}
                 </dl>
                 {!forOrganizer && r.cashNotDepositedUSD > 0 && (
-                  <p className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] font-semibold text-amber-900"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {money(r.cashNotDepositedUSD)} d'espèces du guichet administration pas encore déposés en banque : contrôlez avant de payer.</p>
+                  <p className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] font-semibold text-amber-900"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {money(r.cashNotDepositedUSD)} d'espèces du guichet administration pas encore versés sur le compte d'encaissement Mobile Money : contrôlez avant de payer.</p>
                 )}
                 {canAsk && (ask?.eventId === r.eventId ? (
                   <form className="space-y-2 rounded-xl border border-sky-200 bg-white p-2.5" onSubmit={async e => {
@@ -174,7 +174,7 @@ export const DuesSection: React.FC<Props> = ({ dues, money, mode, financeEmail, 
                     <button disabled={busy} className="rounded-lg border-2 border-emerald-700 bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white">Enregistrer</button>
                   </form>
                 ) : (
-                  <button type="button" onClick={() => setDep({ eventId: r.eventId, amount: String(r.cashNotDepositedUSD), reference: '' })} className="inline-flex items-center gap-1.5 rounded-lg border-2 border-emerald-700 px-3 py-1.5 text-xs font-bold text-emerald-800"><Landmark className="h-3.5 w-3.5" /> Espèces déposées en banque</button>
+                  <button type="button" onClick={() => setDep({ eventId: r.eventId, amount: String(r.cashNotDepositedUSD), reference: '' })} className="inline-flex items-center gap-1.5 rounded-lg border-2 border-emerald-700 px-3 py-1.5 text-xs font-bold text-emerald-800"><Landmark className="h-3.5 w-3.5" /> Espèces versées (Mobile Money)</button>
                 ))}
               </li>
             );

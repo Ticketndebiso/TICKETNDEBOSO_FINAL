@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { KeyRound, Landmark, Plus, Save, Settings, ShieldCheck, Users, Wallet } from 'lucide-react';
-import { api, ApiError, op, PAYOUT_STATUS_LABEL, TEAM_LABEL, isPayoutOpen, type BankAccount, type ServerState, type ServerUser, type PromoCode } from '../lib/api';
+import { api, ApiError, op, PAYOUT_STATUS_LABEL, TEAM_LABEL, isPayoutOpen, type ServerState, type ServerUser, type PromoCode } from '../lib/api';
 import type { UserRole } from '../types';
 import { BackupPanel } from './BackupPanel';
 import { BrandMark } from './BrandMark';
@@ -54,7 +54,7 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
   const [form, setForm] = useState({
     organizationName: s.organizationName || '',
     phone: s.phone || '',
-    defaultCommissionPercent: String(s.defaultCommissionPercent ?? 10),
+    defaultCommissionPercent: String(s.defaultCommissionPercent ?? 8),
     maxDiscountPercent: String(s.maxDiscountPercent ?? 20),
     gates: (s.gates || []).join('\n'),
     require2fa: s.require2fa === true,
@@ -131,12 +131,11 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
   // ----- Reversements (validés par l'équipe : onglet Finance) -----
   const pending = state.payouts.filter(p => isPayoutOpen(p.status));
   const teamMissing = state.team ? (['ceo', 'commercial', 'finance'] as const).filter(r => !state.team![r].length) : [];
-  // ----- Comptes bancaires de l'entreprise -----
-  const emptyAcc: BankAccount = { bankName: '', accountName: '', accountNumber: '' };
-  const [accounts, setAccounts] = useState({ collection: { ...emptyAcc, ...(s.bankAccounts?.collection || {}) }, commission: { ...emptyAcc, ...(s.bankAccounts?.commission || {}) }, financeEmail: s.financeEmail || '' });
+  // ----- E-mail du service financier (les comptes Mobile Money se configurent dans l'onglet Finance, 2.11.0) -----
+  const [accounts, setAccounts] = useState({ financeEmail: s.financeEmail || '' });
   const saveAccounts = (e: React.FormEvent) => {
     e.preventDefault();
-    run(() => op('PUT', '/api/settings', { bankAccounts: { collection: accounts.collection, commission: accounts.commission }, financeEmail: accounts.financeEmail }), 'Comptes bancaires enregistrés.');
+    run(() => op('PUT', '/api/settings', { financeEmail: accounts.financeEmail }), 'E-mail du service financier enregistré.');
   };
   const staff = state.users.filter(u => u.role !== 'client');
   const clients = state.users.filter(u => u.role === 'client');
@@ -310,23 +309,15 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
         )}
       </section>
 
-      {/* COMPTES BANCAIRES */}
+      {/* SERVICE FINANCIER : l'argent passe uniquement par Mobile Money (comptes configurés dans l'onglet Finance) */}
       <section className={box}>
-        <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Landmark className="h-4 w-4 text-sky-700" /> Comptes bancaires de l'entreprise</h2>
-        <p className="text-xs text-slate-600">Le compte 1 reçoit le paiement de chaque achat en ligne (c'est le compte à déclarer chez FlexPay) ; le compte 2 reçoit le pourcentage de Ticket Nde Biso, viré depuis le compte 1 par l'Admin financier. Visibles de l'équipe financière seulement, jamais des organisateurs.</p>
-        <form onSubmit={saveAccounts} className="grid gap-3 text-xs md:grid-cols-2">
-          {(['collection', 'commission'] as const).map((k, i) => (
-            <fieldset key={k} className="space-y-2 rounded-xl border-2 border-slate-200 p-3">
-              <legend className="px-1 font-black text-slate-900">{i + 1}. {k === 'collection' ? 'Compte d\'encaissement des achats en ligne' : 'Compte des commissions'}</legend>
-              <input aria-label={`Banque du compte ${i + 1}`} required placeholder="Banque (ex. Rawbank)" value={accounts[k].bankName} onChange={e => setAccounts({ ...accounts, [k]: { ...accounts[k], bankName: e.target.value } })} className={`${input} w-full`} />
-              <input aria-label={`Intitulé du compte ${i + 1}`} required placeholder="Intitulé (ex. Ticket Nde Biso SARL)" value={accounts[k].accountName} onChange={e => setAccounts({ ...accounts, [k]: { ...accounts[k], accountName: e.target.value } })} className={`${input} w-full`} />
-              <input aria-label={`Numéro du compte ${i + 1}`} required placeholder="Numéro de compte" value={accounts[k].accountNumber} onChange={e => setAccounts({ ...accounts, [k]: { ...accounts[k], accountNumber: e.target.value } })} className={`${input} w-full font-mono`} />
-            </fieldset>
-          ))}
-          <label className="font-bold text-slate-700 md:col-span-2">E-mail du service financier (demandes de reversement et demandes de modification)
+        <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Landmark className="h-4 w-4 text-sky-700" /> Service financier et comptes Mobile Money</h2>
+        <p className="text-xs text-slate-600">Ticket Nde Biso encaisse et verse uniquement par <strong>Mobile Money</strong> (plus de compte bancaire). Les quatre comptes Mobile Money de l'entreprise sont configurés par le <strong>Chef d'entreprise</strong> ou l'<strong>Admin financier</strong>, dans l'onglet <strong>Finance</strong>. {state.treasury?.momo?.configured ? <span className="font-bold text-emerald-700">Configurés.</span> : <span className="font-bold text-rose-700">Pas encore configurés : aucun transfert possible.</span>}</p>
+        <form onSubmit={saveAccounts} className="grid gap-3 text-xs">
+          <label className="font-bold text-slate-700">E-mail du service financier (demandes de reversement et demandes de modification)
             <input aria-label="E-mail du service financier" type="email" value={accounts.financeEmail} onChange={e => setAccounts({ ...accounts, financeEmail: e.target.value })} className={`${input} w-full`} />
           </label>
-          <div className="md:col-span-2"><button disabled={busy} className={`${btn} border-slate-800 bg-slate-800 text-white`}><Save className="h-3.5 w-3.5" /> Enregistrer les comptes</button></div>
+          <div><button disabled={busy} className={`${btn} border-slate-800 bg-slate-800 text-white`}><Save className="h-3.5 w-3.5" /> Enregistrer</button></div>
         </form>
       </section>
 

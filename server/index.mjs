@@ -38,7 +38,7 @@ import { createFileStore, loadFileDb, DataFileError } from './store.mjs';
 import { createBackupManager } from './backups.mjs';
 import { hasDataKey, hashPassword, openSecret, sealDatabaseSecrets, temporaryPassword } from './auth.mjs';
 import { sealMissing } from './fieldcrypto.mjs';
-import { fixCancelledSold, stampSoldByAdmin } from './kolapass.mjs';
+import { fixCancelledSold, migrateMobileMoney, stampSoldByAdmin } from './kolapass.mjs';
 import { TEAM_LABEL, TEAM_ROLES, isTeamMemberActive, teamComplete } from './kolapass.mjs';
 import { createPartners } from './partners.mjs';
 
@@ -190,6 +190,9 @@ try {
   // 2.10.2 : événements annulés en 2.10.1 : les billets annulés ne comptent plus comme places écoulées.
   const fixed = await store.write(d => fixCancelledSold(d));
   if (fixed) console.log(`Comptabilité : places écoulées recalculées pour ${fixed} événement(s) annulé(s).`);
+  // 2.11.0 : nouveaux taux, Mobile Money seul (plus de compte bancaire).
+  const momo = await store.write(d => migrateMobileMoney(d));
+  if (momo) console.log(`2.11.0 : ${momo} réglage(s) mis à jour (taux de commission, comptes bancaires retirés).`);
 }
 if (hasDataKey()) {
   const sealed = await store.write(d => sealDatabaseSecrets(d));

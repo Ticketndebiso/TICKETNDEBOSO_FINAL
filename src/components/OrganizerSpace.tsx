@@ -13,10 +13,10 @@ const OPERATORS = ['M-Pesa', 'Orange Money', 'Airtel Money', 'Afrimoney'];
 const input = 'w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-800 focus:outline-none';
 const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
-/** Coordonnées de transfert (Mobile Money ou banque). */
+/** Coordonnées de transfert : Mobile Money uniquement (2.11.0 : plus de compte bancaire). */
 export const PayoutForm: React.FC<{ current?: PayoutInfo; onSaved: (u: ServerUser) => void; onCancel?: () => void }> = ({ current, onSaved, onCancel }) => {
   const [f, setF] = useState({
-    method: current?.method || 'mobile', operator: current?.operator || OPERATORS[0], bankName: current?.bankName || '',
+    method: 'mobile', operator: current?.operator || OPERATORS[0],
     accountNumber: current?.method === 'mobile' && current.accountNumber ? `0${current.accountNumber.slice(3)}` : current?.accountNumber || '',
     accountName: current?.accountName || '',
   });
@@ -30,32 +30,16 @@ export const PayoutForm: React.FC<{ current?: PayoutInfo; onSaved: (u: ServerUse
       catch (err) { setError(err instanceof ApiError ? err.message : 'Erreur inattendue.'); }
       finally { setBusy(false); }
     }}>
-      <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm font-bold" role="radiogroup" aria-label="Type de compte">
-        {([['mobile', 'Mobile Money'], ['bank', 'Compte bancaire']] as const).map(([id, label]) => (
-          <button key={id} type="button" role="radio" aria-checked={f.method === id} onClick={() => setF(x => ({ ...x, method: id }))} className={`rounded-lg py-1.5 ${f.method === id ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500'}`}>{label}</button>
-        ))}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block text-xs font-bold text-slate-700">Opérateur Mobile Money
+          <select value={f.operator} onChange={set('operator')} className={input}>{OPERATORS.map(o => <option key={o}>{o}</option>)}</select>
+        </label>
+        <label className="block text-xs font-bold text-slate-700">Numéro Mobile Money
+          <input required inputMode="tel" value={f.accountNumber} onChange={set('accountNumber')} className={`${input} font-mono`} placeholder="0812345678" />
+        </label>
       </div>
-      {f.method === 'mobile' ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block text-xs font-bold text-slate-700">Opérateur
-            <select value={f.operator} onChange={set('operator')} className={input}>{OPERATORS.map(o => <option key={o}>{o}</option>)}</select>
-          </label>
-          <label className="block text-xs font-bold text-slate-700">Numéro Mobile Money
-            <input required inputMode="tel" value={f.accountNumber} onChange={set('accountNumber')} className={`${input} font-mono`} placeholder="0812345678" />
-          </label>
-        </div>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block text-xs font-bold text-slate-700">Banque
-            <input required value={f.bankName} onChange={set('bankName')} className={input} placeholder="Ex. Rawbank" />
-          </label>
-          <label className="block text-xs font-bold text-slate-700">Numéro de compte / IBAN
-            <input required value={f.accountNumber} onChange={set('accountNumber')} className={`${input} font-mono`} />
-          </label>
-        </div>
-      )}
       <label className="block text-xs font-bold text-slate-700">Nom du titulaire du compte
-        <input required value={f.accountName} onChange={set('accountName')} className={input} placeholder="Exactement comme chez l'opérateur ou la banque" />
+        <input required value={f.accountName} onChange={set('accountName')} className={input} placeholder="Exactement comme chez l'opérateur" />
       </label>
       <p className="text-[11px] text-slate-500">Vos reversements partent uniquement vers ces coordonnées. Toute modification est revérifiée par l'Admin financier avant le prochain reversement{current ? ' et vous demande de confirmer votre identité' : ''}.</p>
       {error && <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{error}</p>}
@@ -149,7 +133,7 @@ export const OrganizerOnboarding: React.FC<{ user: ServerUser; onUserChange: (u:
         ) : (
           <section className="space-y-3 rounded-3xl border-2 border-sky-200 bg-white p-5 shadow-sm">
             <h2 className="flex items-center gap-2 text-base font-black text-slate-950"><Wallet className="h-5 w-5 text-rose-700" /> Où vous verser l'argent de vos ventes ?</h2>
-            <p className="text-sm text-slate-700">Les sommes encaissées en ligne pour vos événements vous sont reversées sur demande (contrat, article 7). Indiquez le compte Mobile Money ou bancaire qui les recevra.</p>
+            <p className="text-sm text-slate-700">Les sommes encaissées en ligne pour vos événements vous sont reversées sur demande (contrat, article 7). Indiquez le compte Mobile Money qui les recevra (les comptes bancaires ne sont plus acceptés).</p>
             <PayoutForm current={user.payoutInfo} onSaved={onUserChange} />
           </section>
         )}

@@ -235,12 +235,7 @@ r = await cf('GET', `/api/orders/${under.id}`);
 ok(r.json.order.status === 'refund_required' && !r.json.order.passes.length, 'montant payé inférieur au prix : aucun billet, argent reçu « à rembourser » (2.10.0)');
 
 r = await cf('POST', '/api/orders', { eventId: boot.ev.id, tierName: 'Standard', quantity: 1, method: 'card', currency: 'USD' });
-ok(r.status === 201 && r.json.order.paymentAction.type === 'redirect' && r.json.order.paymentAction.url.startsWith('https://carte.flexpay.test/'), 'carte bancaire : redirection vers la page FlexPay');
-const cardReq = fx.requests.find(x => x.url === '/card/pay');
-ok(cardReq.body.approve_url === `https://billets.test/?commande=${r.json.order.id}`, 'carte : retour vers la commande du client');
-fx.tx.get(r.json.order.providerOrderNumber).status = '1';
-r = await cf('GET', `/api/orders/${r.json.order.id}`);
-ok(r.json.order.status === 'failed', 'carte refusée → commande échouée');
+ok(r.status === 400 && /Mobile Money/.test(r.json.error) && !fx.requests.some(x => x.url === '/card/pay'), 'carte bancaire : refusée (2.11.0, Mobile Money seul), aucune requête vers FlexPay', r.json);
 
 fx.failNext = 'Solde insuffisant';
 r = await cf('POST', '/api/orders', { eventId: boot.ev.id, tierName: 'Standard', quantity: 1, method: 'mobile' });

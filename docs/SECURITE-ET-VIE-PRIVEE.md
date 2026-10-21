@@ -251,6 +251,13 @@ par l'administrateur, événement par événement) ; l'état complet est renvoy�
 de grands stades) ; la surveillance externe et la copie hors site sont à mettre en place par l'exploitant
 (docs/PRODUCTION.md, section 10).
 
+### Version 2.11.0 (21 octobre 2026) : Mobile Money seul, quatre comptes, nouveaux taux
+
+- **Moins de données sensibles** : plus aucun compte bancaire (ni de l'entreprise, ni des organisateurs) n'est enregistré ; les anciens sont supprimés au démarrage et la suppression est tracée.
+- **Comptes de l'entreprise** : quatre comptes Mobile Money, configurés seulement par le Chef d'entreprise ou l'Admin financier (les autres rôles reçoivent 403), numéros jamais envoyés aux organisateurs ni aux clients, et masqués (••••) dans le journal et les messages de l'application ; chaque création ou modification est inscrite au journal. **Limite connue** : contrairement aux coordonnées des organisateurs, ces quatre numéros ne sont pas chiffrés champ par champ dans la base (ils le sont dans les sauvegardes) ; à prévoir dans une prochaine version. Quatre numéros différents, un opérateur d'encaissement et un opérateur de commissions distincts.
+- **Garde-fou** : aucun versement tant que les quatre comptes ne sont pas configurés.
+- **Taux** : migration unique au démarrage, qui ne touche pas un taux fixé par l'administrateur. Vérifié par `momo.test.mjs`.
+
 ### Version 2.10.2 (16 octobre 2026) : test global final
 
 Test de bout en bout de la 2.10.1 (tous les rôles, ordinateur et téléphone, impressions, parcours d'annulation et de
@@ -376,10 +383,10 @@ copie de `TNB_DATA_KEY` hors du serveur.
 - **Comptes ouverts après vérification des documents** : plus aucune inscription en ligne d'organisateur ou de
   partenaire ; liste des pièces vérifiées, date et auteur conservés.
 - **Moindre accès** : l'équipe ne voit ni les billets ni les acheteurs ; seul l'Admin financier voit les
-  coordonnées complètes de destination ; les comptes bancaires de l'entreprise ne sont jamais envoyés aux
-  organisateurs.
+  coordonnées complètes de destination ; les comptes Mobile Money de l'entreprise (qui remplacent les comptes bancaires depuis la 2.11.0) ne sont jamais
+  envoyés aux organisateurs.
 - **Traçabilité** : chaque commande payée porte le compte d'encaissement, la commission et la part de
-  l'organisateur ; chaque virement de commission est scellé ; la trésorerie se rapproche du relevé bancaire.
+  l'organisateur ; chaque virement de commission est scellé ; la trésorerie se rapproche de l'historique de transactions Mobile Money.
 
 ### Version 2.5.0 (14 octobre 2026) : chiffrement au repos, sceaux, filtrage, tests avancés
 

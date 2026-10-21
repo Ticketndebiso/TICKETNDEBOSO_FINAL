@@ -40,7 +40,7 @@ async function suite(label, store, dataDir) {
   await orga('POST', '/api/auth/password', { currentPassword: orgaPw, newPassword: 'Lingwala-77-ok' });
 
   // Ancien événement (il y a 60 jours) avec des ventes au guichet de l'administration, et un événement récent.
-  const old = (await admin('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert d\'été', venue: 'Stade', eventDate: days(-60), standardPriceUSD: 10, standardCap: 100, ownerId: (await admin('GET', '/api/state')).json.users.find(u => u.login === 'orga').id })).json.result;
+  const old = (await admin('POST', '/api/events', { commissionRatePercent: 10, standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert d\'été', venue: 'Stade', eventDate: days(-60), standardPriceUSD: 10, standardCap: 100, ownerId: (await admin('GET', '/api/state')).json.users.find(u => u.login === 'orga').id })).json.result;
   const recent = (await admin('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Récent', venue: 'Salle', eventDate: days(-5), standardPriceUSD: 5, standardCap: 10 })).json.result;
   let r = await admin('POST', '/api/passes/sell', { eventId: old.id, tierName: 'Standard', holderName: 'Marie Kabila', holderPhone: '+243810000001', quantity: 3 });
   ok(r.status === 200, `[${label}] 3 billets vendus (noms et téléphones des participants)`);

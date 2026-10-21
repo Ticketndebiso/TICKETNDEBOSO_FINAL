@@ -38,7 +38,7 @@ const A = await organizer(1), Bo = await organizer(2), C = await organizer(3, fa
 const future = new Date(Date.now() + 30 * 86400_000).toISOString();
 let r = await A.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert A', venue: 'Stade', eventDate: future, standardPriceUSD: 20, standardCap: 5, approval: 'approved', ownerId: Bo.id, commissionRatePercent: 0, plan: 'concert', status: 'completed', id: 'evt-pirate', code: 'X', tiers: [{ name: 'Standard', priceUSD: 1, capacity: 999999, sold: -50 }] });
 const evA = r.json.result;
-check(evA.ownerId === A.id && evA.commissionRatePercent === 10 && evA.id !== 'evt-pirate' && evA.tiers[0].capacity === 5 && evA.tiers[0].sold === 0 && evA.status === 'upcoming', 'création : champs internes imposés ignorés (propriétaire, commission, id, ventes)', evA);
+check(evA.ownerId === A.id && evA.commissionRatePercent === 8 && evA.id !== 'evt-pirate' && evA.tiers[0].capacity === 5 && evA.tiers[0].sold === 0 && evA.status === 'upcoming', 'création : champs internes imposés ignorés (propriétaire, commission, id, ventes)', evA);
 r = await C.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert C', venue: 'Salle', eventDate: future, standardPriceUSD: 10, standardCap: 10 });
 const evC = r.json.result;
 // IDOR
@@ -91,7 +91,7 @@ await closeForPayout(admin, A.c, evM.id);
 // Reversements simultanés au-delà du solde, après clôture
 const pays = await Promise.all([1, 2, 3, 4, 5].map(() => A.c('POST', '/api/payouts', { eventId: evM.id, amountUSD: 20 })));
 const totalReq = store.read().payouts.filter(p => p.eventId === evM.id).reduce((n, p) => n + p.amountUSD, 0);
-check(totalReq <= 90 && totalReq > 0, `5 demandes de reversement simultanées après clôture : ${totalReq} $ demandés (solde net 90 $)`, pays.map(p => p.status));
+check(totalReq <= 92 && totalReq > 0, `5 demandes de reversement simultanées après clôture : ${totalReq} $ demandés (solde net 92 $)`, pays.map(p => p.status));
 r = await A.c('PATCH', `/api/events/${evM.id}`, { status: 'upcoming' });
 check(r.status === 409, 'événement clos : l\'organisateur ne peut pas le rouvrir');
 // Inondation : billets générés en masse par un organisateur validé

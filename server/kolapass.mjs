@@ -72,9 +72,9 @@ export function brandOf(settings = {}) {
 // Tarifs (contrat de billetterie, article 6.1) : chaque événement relève d'une formule, qui fixe sa commission.
 // ---------------------------------------------------------------------------
 export const DEFAULT_PLANS = [
-  { id: 'concert', name: 'Concerts', percent: 15, description: 'Partenariat billetterie concerts : vous indiquez le nombre de places, Ticket Nde Biso gère la vente (en ligne, guichet et revendeurs) et le contrôle des entrées.' },
+  { id: 'concert', name: 'Concerts', percent: 12, description: 'Partenariat billetterie concerts : vous indiquez le nombre de places, Ticket Nde Biso gère la vente (en ligne, guichet et revendeurs) et le contrôle des entrées.' },
   { id: 'concert-pro', name: 'Concerts Pro', percent: 22, description: 'Formule complète : billetterie en salle et en ligne, gestion des comptes, émission des billets, contrôle d\'accès aux portes avec l\'application des agents, suivi des paiements et des reversements.' },
-  { id: 'online', name: 'Billetterie en ligne', percent: 10, description: 'Événement standard : page dédiée sur la billetterie, paiement Mobile Money et carte bancaire, billets électroniques nominatifs à QR code signé.' },
+  { id: 'online', name: 'Billetterie en ligne', percent: 8, description: 'Événement standard : page dédiée sur la billetterie, paiement Mobile Money, billets électroniques nominatifs à QR code signé.' },
 ];
 /** Niveaux de l'accord de partenariat (annexe A) : commission réduite sur les événements du Partenaire. */
 export const DEFAULT_PARTNER_LEVELS = [
@@ -102,7 +102,7 @@ export function partnerLevelsOf(settings = {}) {
 // Tant que l'administrateur n'a pas personnalisé les textes, ce sont les modèles livrés avec l'application
 // (docs/entreprise) ; toute modification crée une nouvelle version, à accepter de nouveau.
 // ---------------------------------------------------------------------------
-export const DEFAULT_DOCUMENTS_VERSION = 'modele-2026-10b';
+export const DEFAULT_DOCUMENTS_VERSION = 'modele-2026-11';
 // Modèles livrés avec le serveur (server/modeles). Ils ne sont JAMAIS publics : seuls les organisateurs connectés
 // et l'administrateur les reçoivent (GET /api/organizer/documents).
 const MODELES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'modeles');
@@ -218,7 +218,7 @@ export function stateFor(db, u, opts = {}) {
   }
   if (u.role === 'organizer') {
     const mine = new Set(db.events.filter(e => e.ownerId === u.id).map(e => e.id));
-    const { bankAccounts, ...orgSettings } = settings; // comptes bancaires de l'entreprise : réservés à l'équipe
+    const { bankAccounts, momoAccounts, collectionOperator, commissionOperator, momoUpdatedAt, momoUpdatedBy, ...orgSettings } = settings; // comptes Mobile Money de l'entreprise : réservés à l'équipe
     return { ...staffView(mine), settings: orgSettings, users: [], audit: [], dues: duesOf(db, mine) };
   }
   if (isTeam(u)) {
@@ -1010,7 +1010,8 @@ export function createOrder(db, u, input, { provider }) {
   const left = seatsLeft(db, ev, tier);
   if (qty > left) throw new HttpError(409, left ? `Plus que ${left} place(s) en ${tier.name}.` : `${tier.name} : complet.`);
 
-  const method = body.method === 'card' ? 'card' : 'mobile';
+  if (body.method === 'card') throw new HttpError(400, 'Seul le paiement par Mobile Money est accepté.');
+  const method = 'mobile';
   if (!provider.methods.includes(method)) throw new HttpError(400, 'Moyen de paiement indisponible.');
   const currency = body.currency === 'CDF' ? 'CDF' : 'USD';
   let payPhone = null;
@@ -1089,7 +1090,7 @@ export function issueOrder(db, order, note) {
   const commissionUSD = round2(fee * passes.length);
   Object.assign(order, {
     status: 'paid', paidAt: nowIso(), passIds: passes.map(p => p.id), paymentNote: note || undefined, failureReason: undefined,
-    collectionAccount: accountLabel(db.settings.bankAccounts?.collection) || 'Compte d\'encaissement (à renseigner)',
+    collectionAccount: accountLabel(momoCollection(db.settings)) || 'Compte d\'encaissement Mobile Money (à renseigner)',
     commissionUSD, organizerNetUSD: round2(order.totalUSD - commissionUSD),
   });
   audit(db, null, 'Vente en ligne payée', `${order.reference} — ${passes.length} billet(s) — ${order.amount} ${order.currency}`);
@@ -1141,7 +1142,7 @@ export function guichetRefunds(db, u = { role: 'admin' }, limit = Infinity) {
 export function markSaleRefunded(db, u, saleRef, body) {
   requireRole(u, 'finance');
   const reference = str(body?.reference, 80);
-  if (!reference) throw new HttpError(400, 'Référence du remboursement (Mobile Money, banque ou reçu d\'espèces) obligatoire.');
+  if (!reference) throw new HttpError(400, 'Référence du remboursement (Mobile Money ou reçu d\'espèces) obligatoire.');
   const passes = db.passes.filter(p => p.refund && saleRefundId(p) === saleRef);
   if (!passes.length) throw new HttpError(404, 'Vente à rembourser introuvable.');
   if (passes.every(p => p.refund.status === 'done')) throw new HttpError(409, 'Vente déjà remboursée.');
@@ -1212,7 +1213,7 @@ export function markRefunded(db, u, id, body) {
   if (!order) throw new HttpError(404, 'Commande introuvable.');
   if (order.status !== 'refund_required') throw new HttpError(409, 'Cette commande n\'est pas à rembourser.');
   const reference = str(body?.reference, 80);
-  if (!reference) throw new HttpError(400, 'Référence du remboursement (Mobile Money ou banque) obligatoire.');
+  if (!reference) throw new HttpError(400, 'Référence du remboursement (Mobile Money) obligatoire.');
   Object.assign(order, { status: 'refunded', refundedAt: nowIso(), refundedBy: u.name, refundedById: u.id, refundReference: reference });
   audit(db, u, 'Remboursement effectué', `${order.reference} — ${order.totalUSD} $ — réf. ${reference}`);
   return order;
@@ -1376,7 +1377,7 @@ export function requestPayout(db, u, input) {
     if (!beneficiary.payoutInfo) throw new HttpError(409, byFinance ? `${who}coordonnées de transfert pas encore renseignées par l'organisateur.` : 'Renseignez d\'abord vos coordonnées de transfert.');
     if (!beneficiary.payoutInfo.verifiedAt) throw new HttpError(409, `${who}coordonnées de transfert en cours de vérification par l'Admin financier : reversement possible dès leur validation.`);
     dest = payoutLabel(beneficiary.payoutInfo);
-    rail = beneficiary.payoutInfo.method === 'bank' ? 'Virement bancaire' : beneficiary.payoutInfo.operator;
+    rail = beneficiary.payoutInfo.operator;
   }
   if (!dest) throw new HttpError(400, 'Compte de destination obligatoire.');
   const p = {
@@ -1528,17 +1529,18 @@ export function decidePayout(db, u, id, input) {
     Object.assign(p, { approvals, status: 'rejected', completedAt: at, rejectReason: reason, decidedBy: u.name });
   } else if (u.role === 'finance') {
     if (body.status !== 'completed') throw new HttpError(400, 'Admin financier : indiquez la référence du transfert effectué pour valider.');
+    requireMomoConfigured(db); // 2.11.0 : les quatre comptes Mobile Money de l'entreprise doivent être configurés avant tout transfert
     // 2.9.0 : on ne reverse que l'argent réellement arrivé sur le compte d'encaissement : ventes en ligne, plus les
-    // espèces du guichet de l'administration DÉJÀ déposées en banque (sinon une vente fictive au guichet gonflerait
+    // espèces du guichet de l'administration DÉJÀ versées sur le compte d'encaissement (sinon une vente fictive au guichet gonflerait
     // le reversement, payé avec l'argent des autres organisateurs).
     const due = duesOf(db, new Set([p.eventId])).events[0];
     if (due) {
       const depositedShare = due.adminCash.grossUSD > 0 ? Math.min(1, due.cashDepositedUSD / due.adminCash.grossUSD) : 0;
       const payable = round2(due.online.netUSD + due.adminCash.netUSD * depositedShare - due.paidOutUSD);
-      if (p.amountUSD > payable + 0.005) throw new HttpError(409, `Espèces du guichet pas encore déposées en banque (${round2(due.cashNotDepositedUSD)} $ pour cet événement) : enregistrez le dépôt avant ce transfert. Payable maintenant : ${Math.max(0, payable)} $.`);
+      if (p.amountUSD > payable + 0.005) throw new HttpError(409, `Espèces du guichet pas encore versées sur le compte d'encaissement Mobile Money (${round2(due.cashNotDepositedUSD)} $ pour cet événement) : enregistrez le versement avant ce transfert. Payable maintenant : ${Math.max(0, payable)} $.`);
     }
     approvals.push(signApproval(p, { step: step.status, role: u.role, byId: u.id, by: u.name, at, decision: 'completed' }));
-    Object.assign(p, { approvals, status: 'completed', completedAt: at, transferReference: body.reference, decidedBy: u.name, paidFrom: accountLabel(db.settings.bankAccounts?.collection) || undefined });
+    Object.assign(p, { approvals, status: 'completed', completedAt: at, transferReference: body.reference, decidedBy: u.name, paidFrom: accountLabel(momoCollection(db.settings)) || undefined });
   } else {
     if (body.status !== 'approved') throw new HttpError(400, `${TEAM_LABEL[u.role] || 'Administrateur'} : confirmez (ou refusez) ; le transfert est fait par l'Admin financier.`);
     approvals.push(signApproval(p, { step: step.status, role: u.role, byId: u.id, by: u.name, at, decision: 'approved' }));
@@ -1579,7 +1581,7 @@ export function amendPayout(db, u, id, input = {}) {
     const verified = ben?.payoutInfo?.verifiedAt ? payoutLabel(ben.payoutInfo) : null;
     if (ben && dest !== verified) throw new HttpError(409, 'Destination : seules les coordonnées vérifiées du bénéficiaire sont acceptées. L\'organisateur modifie ses coordonnées, elles sont revérifiées, puis vous les reprenez ici.');
     after.destinationAccount = dest;
-    if (ben) after.paymentRail = ben.payoutInfo.method === 'bank' ? 'Virement bancaire' : ben.payoutInfo.operator;
+    if (ben) after.paymentRail = ben.payoutInfo.operator;
   }
   if (after.amountUSD === before.amountUSD && after.destinationAccount === before.destinationAccount) throw new HttpError(400, 'Aucune modification.');
   if (after.paymentRail === undefined) delete after.paymentRail;
@@ -1595,26 +1597,86 @@ export function amendPayout(db, u, id, input = {}) {
 // Comptes bancaires de l'entreprise et trésorerie
 // ---------------------------------------------------------------------------
 /**
- * Deux comptes bancaires :
+ * 2.11.0 : plus de compte bancaire. L'entreprise encaisse et verse uniquement par Mobile Money.
+ * Quatre comptes Mobile Money (un par opérateur) sont à configurer par le Chef d'entreprise ou l'Admin financier :
  *   collection  reçoit le paiement de chaque achat en ligne (compte déclaré chez FlexPay) ;
- *   commission  reçoit le pourcentage de Ticket Nde Biso sur chaque paiement en ligne (virement depuis le
- *               compte d'encaissement, enregistré par l'Admin financier avec sa référence bancaire).
- * Les reversements aux organisateurs partent du compte d'encaissement.
+ *   commission  reçoit le pourcentage de Ticket Nde Biso sur chaque paiement en ligne (transfert depuis le
+ *               compte d'encaissement, enregistré par l'Admin financier avec sa référence Mobile Money).
+ * Les reversements aux organisateurs partent du compte d'encaissement. Les deux autres comptes servent de
+ * relais (plafonds journaliers, indisponibilité d'un opérateur).
  */
-export const BANK_ACCOUNT_KEYS = ['collection', 'commission'];
-export const BANK_ACCOUNT_LABEL = { collection: 'Compte d\'encaissement des achats en ligne', commission: 'Compte des commissions Ticket Nde Biso' };
+export const MOMO_OPERATORS = ['M-Pesa', 'Orange Money', 'Airtel Money', 'Afrimoney'];
+export const MOMO_ROLE_LABEL = { collection: 'Compte d\'encaissement des achats en ligne', commission: 'Compte des commissions Ticket Nde Biso' };
+/** Numéro Mobile Money RDC → 243XXXXXXXXX, ou '' si invalide. */
+export function normalizeMomoNumber(v) {
+  const d = String(v ?? '').replace(/\D/g, '');
+  return d.startsWith('243') && d.length === 12 ? d : d.startsWith('0') && d.length === 10 ? `243${d.slice(1)}` : d.length === 9 ? `243${d}` : '';
+}
 export function accountLabel(a) {
   if (!a?.accountNumber) return '';
   const n = String(a.accountNumber);
-  return `${a.bankName} — ${a.accountName} — ••••${n.slice(-4)}`;
+  return `${a.operator} +${n.slice(0, 3)}••••${n.slice(-4)} — ${a.accountName}`;
 }
-function bankAccountInput(v, key) {
-  if (v === null) return null;
-  const label = BANK_ACCOUNT_LABEL[key];
+const momoAccountOf = (settings, operator) => (Array.isArray(settings?.momoAccounts) ? settings.momoAccounts : []).find(a => a && a.operator === operator && a.accountNumber) || null;
+export const momoCollection = settings => momoAccountOf(settings, settings?.collectionOperator);
+export const momoCommission = settings => momoAccountOf(settings, settings?.commissionOperator);
+/** Les quatre comptes sont renseignés, avec un compte d'encaissement et un compte des commissions distincts. */
+export function momoConfigured(settings) {
+  const ok = MOMO_OPERATORS.every(o => momoAccountOf(settings, o));
+  return ok && !!momoCollection(settings) && !!momoCommission(settings) && settings.collectionOperator !== settings.commissionOperator;
+}
+export function momoStatus(settings) {
+  const accounts = MOMO_OPERATORS.map(o => { const a = momoAccountOf(settings, o); return a ? { operator: o, label: accountLabel(a) } : { operator: o, label: '' }; });
+  return { configured: momoConfigured(settings), accounts, missing: accounts.filter(a => !a.label).map(a => a.operator), collectionOperator: settings?.collectionOperator || '', commissionOperator: settings?.commissionOperator || '', updatedAt: settings?.momoUpdatedAt || null, updatedBy: settings?.momoUpdatedBy || null };
+}
+export function requireMomoConfigured(db) {
+  if (!momoConfigured(db.settings)) throw new HttpError(409, 'Configurez d\'abord les quatre comptes Mobile Money de l\'entreprise (Finance → Comptes Mobile Money).');
+}
+/**
+ * Chef d'entreprise ou Admin financier : configure les quatre comptes Mobile Money (un par opérateur), et désigne
+ * lequel encaisse les achats en ligne et lequel reçoit les commissions. Les quatre sont obligatoires.
+ */
+export function setMomoAccounts(db, u, body = {}) {
+  requireRole(u, 'ceo', 'finance');
+  if (u.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
   const clean = (x, max) => str(x, max).replace(/[<>\u0000-\u001f]/g, '');
-  const a = { bankName: clean(v?.bankName, 80), accountName: clean(v?.accountName, 120), accountNumber: clean(v?.accountNumber, 40).replace(/\s+/g, ' '), currency: v?.currency === 'CDF' ? 'CDF' : 'USD' };
-  if (a.bankName.length < 2 || a.accountName.length < 3 || !/^[A-Za-z0-9 -]{6,40}$/.test(a.accountNumber)) throw new HttpError(400, `${label} : banque, intitulé et numéro de compte (6 à 40 caractères) obligatoires.`);
-  return a;
+  const given = Array.isArray(body.accounts) ? body.accounts : [];
+  const accounts = MOMO_OPERATORS.map(op => {
+    const a = given.find(x => x && x.operator === op);
+    const accountNumber = normalizeMomoNumber(a?.accountNumber);
+    const accountName = clean(a?.accountName, 120);
+    if (!accountNumber) throw new HttpError(400, `${op} : numéro Mobile Money invalide (ex. 0812345678).`);
+    if (accountName.length < 3) throw new HttpError(400, `${op} : nom du titulaire du compte obligatoire.`);
+    return { operator: op, accountNumber, accountName };
+  });
+  if (new Set(accounts.map(a => a.accountNumber)).size !== accounts.length) throw new HttpError(400, 'Les quatre comptes Mobile Money doivent avoir des numéros différents.');
+  const collectionOperator = str(body.collectionOperator, 40), commissionOperator = str(body.commissionOperator, 40);
+  if (!MOMO_OPERATORS.includes(collectionOperator) || !MOMO_OPERATORS.includes(commissionOperator)) throw new HttpError(400, 'Choisissez le compte d\'encaissement et le compte des commissions parmi les quatre opérateurs.');
+  if (collectionOperator === commissionOperator) throw new HttpError(400, 'Le compte d\'encaissement et le compte des commissions doivent être deux opérateurs différents.');
+  const before = momoConfigured(db.settings) ? MOMO_OPERATORS.map(o => accountLabel(momoAccountOf(db.settings, o))).join(' | ') : null;
+  Object.assign(db.settings, { momoAccounts: accounts, collectionOperator, commissionOperator, momoUpdatedAt: nowIso(), momoUpdatedBy: u.name });
+  delete db.settings.bankAccounts;
+  audit(db, u, before ? 'Comptes Mobile Money modifiés' : 'Comptes Mobile Money configurés', `${accounts.map(a => accountLabel(a)).join(' | ')} — encaissement : ${collectionOperator}, commissions : ${commissionOperator}${before ? ` (avant : ${before})` : ''}`);
+  return momoStatus(db.settings);
+}
+
+/**
+ * 2.11.0 (une fois, au démarrage) : nouveaux taux de commission (en ligne 10 → 8 %, concerts 15 → 12 %), seulement
+ * là où l'administrateur n'avait pas fixé un autre taux ; plus de compte bancaire (les anciens comptes sont retirés) ;
+ * les organisateurs qui avaient indiqué un compte bancaire doivent renseigner un compte Mobile Money.
+ */
+export function migrateMobileMoney(db) {
+  let n = 0;
+  const s = db.settings;
+  const OLD = { online: 10, concert: 15 }, NEW = { online: 8, concert: 12 };
+  if (Array.isArray(s.plans)) for (const p of s.plans) if (p && OLD[p.id] === p.percent) { p.percent = NEW[p.id]; n++; }
+  if (s.defaultCommissionPercent === 10) { s.defaultCommissionPercent = 8; n++; }
+  if (s.bankAccounts) { delete s.bankAccounts; n++; }
+  for (const u of db.users) if (u.role === 'organizer' && u.payoutInfo?.method === 'bank') {
+    audit(db, null, 'Coordonnées bancaires retirées', `${u.name} : à remplacer par un compte Mobile Money (la banque n'est plus acceptée)`);
+    delete u.payoutInfo; n++;
+  }
+  return n;
 }
 
 /**
@@ -1671,7 +1733,8 @@ export function treasuryOf(db) {
       cashDepositedUSD, cashNotDepositedUSD: Math.max(0, cash.collectedUSD - cashDepositedUSD),
     }),
     inProgress, refundDue,
-    accounts: { collection: accountLabel(db.settings.bankAccounts?.collection), commission: accountLabel(db.settings.bankAccounts?.commission) },
+    accounts: { collection: accountLabel(momoCollection(db.settings)), commission: accountLabel(momoCommission(db.settings)) },
+    momo: momoStatus(db.settings),
   };
 }
 
@@ -1723,7 +1786,7 @@ export function duesOf(db, eventIds = null) {
     return {
       ...d, paidOutUSD: r2(d.paidOutUSD), inProgressUSD: r2(d.inProgressUSD), cashDepositedUSD: r2(d.cashDepositedUSD),
       netUSD, remainingUSD: r2(netUSD - d.paidOutUSD - d.inProgressUSD),
-      // Espèces du guichet de l'administration pas encore déposées en banque (à contrôler avant de payer).
+      // Espèces du guichet de l'administration pas encore versées sur le compte d'encaissement (à contrôler avant de payer).
       cashNotDepositedUSD: r2(Math.max(0, d.adminCash.grossUSD - d.cashDepositedUSD)),
     };
   }).filter(d => d.netUSD > 0 || d.paidOutUSD > 0 || d.inProgressUSD > 0 || d.organizerSales.tickets > 0)
@@ -1855,19 +1918,20 @@ export function setObjectives(db, u, input = {}) {
   return db.settings.objectives;
 }
 
-/** Admin financier : dépôt en banque des espèces encaissées au guichet de l'administration pour un événement. */
+/** Admin financier : versement (Mobile Money) des espèces encaissées au guichet de l'administration pour un événement. */
 export function recordCashDeposit(db, u, input = {}) {
   requireRole(u, 'finance');
   if (u.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
+  requireMomoConfigured(db);
   const ev = findEvent(db, str(input.eventId, 80));
   const amount = round2(num(input.amountUSD));
   if (!(amount > 0) || !/^\d{1,9}(\.\d{1,2})?$/.test(String(input.amountUSD ?? '').replace(',', '.'))) throw new HttpError(400, 'Montant invalide.');
   const due = duesOf(db, new Set([ev.id])).events[0]?.cashNotDepositedUSD || 0;
   if (amount > due) throw new HttpError(409, `Montant supérieur aux espèces du guichet restant à déposer pour cet événement (${due} $).`);
   const reference = str(input.reference, 80).replace(/[<>]/g, '');
-  if (reference.length < 3) throw new HttpError(400, 'Référence du bordereau de dépôt obligatoire.');
+  if (reference.length < 3) throw new HttpError(400, 'Référence du transfert Mobile Money (versement des espèces) obligatoire.');
   db.transfers ||= [];
-  const t = { id: newId('dep'), kind: 'deposit', eventId: ev.id, amountUSD: amount, reference, fromAccount: 'Espèces du guichet (administration)', toAccount: accountLabel(db.settings.bankAccounts?.collection) || 'Compte d\'encaissement', at: nowIso(), by: u.name, byId: u.id };
+  const t = { id: newId('dep'), kind: 'deposit', eventId: ev.id, amountUSD: amount, reference, fromAccount: 'Espèces du guichet (administration)', toAccount: accountLabel(momoCollection(db.settings)) || 'Compte d\'encaissement', at: nowIso(), by: u.name, byId: u.id };
   sealRecord('transfers', t);
   db.transfers.unshift(t);
   audit(db, u, 'Dépôt des espèces du guichet', `${ev.code} — ${amount} $ — ${reference}`);
@@ -1879,8 +1943,8 @@ export function recordCommissionTransfer(db, u, input = {}) {
   requireRole(u, 'finance');
   if (u.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
   requireTeam(db);
-  const accounts = db.settings.bankAccounts || {};
-  if (!accounts.collection || !accounts.commission) throw new HttpError(409, 'Renseignez d\'abord les deux comptes bancaires (Administration → Paramètres).');
+  requireMomoConfigured(db);
+  const accounts = { collection: momoCollection(db.settings), commission: momoCommission(db.settings) };
   const amount = round2(num(input.amountUSD));
   if (!(amount > 0) || !/^\d{1,9}(\.\d{1,2})?$/.test(String(input.amountUSD ?? '').replace(',', '.'))) throw new HttpError(400, 'Montant invalide.');
   const back = input.direction === 'return';
@@ -1888,7 +1952,7 @@ export function recordCommissionTransfer(db, u, input = {}) {
   const due = back ? tr.commissionToReturnUSD : tr.commissionToTransferUSD;
   if (amount > due) throw new HttpError(409, back ? `Montant supérieur aux commissions à ramener sur le compte d'encaissement (${due} $).` : `Montant supérieur aux commissions restant à virer (${due} $).`);
   const reference = str(input.reference, 80).replace(/[<>]/g, '');
-  if (reference.length < 3) throw new HttpError(400, 'Référence bancaire du virement obligatoire.');
+  if (reference.length < 3) throw new HttpError(400, 'Référence du transfert Mobile Money obligatoire.');
   db.transfers ||= [];
   const t = {
     id: newId('vir'), kind: back ? 'commission_return' : 'commission', amountUSD: amount, reference,
@@ -1996,13 +2060,6 @@ export function updateSettings(db, u, body) {
       b.keep = k;
     }
     s.backup = b;
-  }
-  // Comptes bancaires de l'entreprise (encaissement des achats en ligne, commissions).
-  if (body.bankAccounts && typeof body.bankAccounts === 'object') {
-    const a = { ...(s.bankAccounts || {}) };
-    for (const k of BANK_ACCOUNT_KEYS) if (body.bankAccounts[k] !== undefined) a[k] = bankAccountInput(body.bankAccounts[k], k);
-    if (a.collection && a.commission && a.collection.accountNumber === a.commission.accountNumber) throw new HttpError(400, 'Les deux comptes bancaires doivent être différents.');
-    s.bankAccounts = a;
   }
   // Adresse du service financier : demandes de reversement et demandes de modification.
   if (body.financeEmail !== undefined) {
@@ -2164,7 +2221,7 @@ export const PAYOUT_OPERATORS = ['M-Pesa', 'Orange Money', 'Airtel Money', 'Afri
 /** Coordonnées de transfert lisibles (relevés, demandes de reversement). */
 export function payoutLabel(info) {
   if (!info) return '';
-  return info.method === 'bank'
+  return info.method === 'bank' // anciens comptes (avant 2.11.0)
     ? `${info.bankName} — ${info.accountNumber} — ${info.accountName}`
     : `${info.operator} +${info.accountNumber} — ${info.accountName}`;
 }
@@ -2186,19 +2243,11 @@ export function setPayoutInfo(db, u, input) {
   const body = filterPayoutInfo(input, PAYOUT_OPERATORS);
   const accountName = str(body.accountName, 120);
   if (accountName.length < 3) throw new HttpError(400, 'Nom du titulaire du compte obligatoire.');
-  let info;
-  if (body.method === 'bank') {
-    const bankName = str(body.bankName, 80);
-    const accountNumber = str(body.accountNumber, 40).replace(/\s+/g, ' ');
-    if (!bankName || !/^[A-Za-z0-9 -]{6,40}$/.test(accountNumber)) throw new HttpError(400, 'Banque et numéro de compte (6 à 40 caractères) obligatoires.');
-    info = { method: 'bank', bankName, accountNumber, accountName };
-  } else {
-    if (!PAYOUT_OPERATORS.includes(body.operator)) throw new HttpError(400, 'Opérateur Mobile Money invalide.');
-    const d = String(body.accountNumber ?? '').replace(/\D/g, '');
-    const number = d.startsWith('243') && d.length === 12 ? d : d.startsWith('0') && d.length === 10 ? `243${d.slice(1)}` : d.length === 9 ? `243${d}` : '';
-    if (!number) throw new HttpError(400, 'Numéro Mobile Money invalide (ex. 0812345678).');
-    info = { method: 'mobile', operator: body.operator, accountNumber: number, accountName };
-  }
+  if (body.method === 'bank') throw new HttpError(400, 'Le compte bancaire n\'est plus accepté : indiquez un compte Mobile Money.');
+  if (!PAYOUT_OPERATORS.includes(body.operator)) throw new HttpError(400, 'Opérateur Mobile Money invalide.');
+  const number = normalizeMomoNumber(body.accountNumber);
+  if (!number) throw new HttpError(400, 'Numéro Mobile Money invalide (ex. 0812345678).');
+  const info = { method: 'mobile', operator: body.operator, accountNumber: number, accountName };
   const before = u.payoutInfo ? payoutLabel(u.payoutInfo) : null;
   u.payoutInfo = { ...info, updatedAt: nowIso() }; // verifiedAt effacé : l'administrateur doit revérifier
   audit(db, u, before ? 'Coordonnées de transfert modifiées' : 'Coordonnées de transfert enregistrées', before ? `${before} → ${payoutLabel(info)}` : payoutLabel(info));

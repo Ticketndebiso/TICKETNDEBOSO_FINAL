@@ -329,7 +329,7 @@ Faites d'abord une sauvegarde manuelle. Les données (MySQL) sont conservées.
    - **Ventes en ligne** : aucune commande « à rembourser », aucune commande en attente depuis plus d'une heure ;
    - **Administration › Sauvegardes** : dernière sauvegarde de moins de 24 h, pas d'avertissement ;
    - journal du serveur : aucune ligne `ÉCHEC de la sauvegarde SQL` ni `INTÉGRITÉ` ;
-   - **Tableau de bord financier** : solde attendu du compte d'encaissement comparé au relevé bancaire (chaque semaine).
+   - **Tableau de bord financier** : solde attendu du compte d'encaissement Mobile Money comparé à l'historique de transactions de l'opérateur (chaque semaine).
 3. **Copie hors site** : chaque semaine, une sauvegarde chiffrée copiée hors du serveur (disque externe, autre
    hébergeur). La clé `TNB_DATA_KEY` est gardée à part (coffre-fort de mots de passe et copie papier sous clé).
 4. **Restauration testée** : une fois avant l'ouverture, restaurez une sauvegarde sur une machine vierge et notez le

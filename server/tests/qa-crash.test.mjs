@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { check, finish, client, startServer, kill9, sleep } from './qa-outils.mjs';
-import { TEAM, NEW_PW, activate } from './equipe.mjs';
+import { TEAM, NEW_PW, activate, configureMomo } from './equipe.mjs';
 import { DEFAULT_DOCUMENTS_VERSION } from '../kolapass.mjs';
 import { loadFileDb } from '../store.mjs';
 
@@ -23,6 +23,7 @@ let admin = mk();
 const setup = await admin('POST', '/api/setup', { setupCode: 'code-qa-crash', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026', team: TEAM });
 for (const t of setup.json.team) await activate(mk, t.login, t.temporaryPassword, NEW_PW[t.role]);
 let team = { ceo: await logIn(TEAM.ceo.login, NEW_PW.ceo), commercial: await logIn(TEAM.commercial.login, NEW_PW.commercial), finance: await logIn(TEAM.finance.login, NEW_PW.finance), admin };
+await configureMomo(team.finance); // 2.11.0
 const orgLogin = 'orga.crash@ex.cd';
 let r = await admin('POST', '/api/users', { role: 'organizer', name: 'Orga Crash', login: orgLogin, email: orgLogin, phone: '0814000001', organizationName: 'Crash SARL', plan: 'online', onboarding: true, documents: ['RCCM'] });
 const orgId = r.json.user.id;

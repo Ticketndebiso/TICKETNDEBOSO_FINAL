@@ -13,7 +13,7 @@ import {
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
   cancelEvent, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
-  setBrandLogo, setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
+  setBrandLogo, setMomoAccounts, setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
   TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, setObjectives, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
 } from './kolapass.mjs';
 import { PaymentError, createPaymentProvider, normalizePhone } from './payments.mjs';
@@ -1233,6 +1233,14 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const docs = await store.write(d => updateDocuments(d, d.users.find(x => x.id === s.user.id), body));
       return send(res, 200, { documents: docs });
     }
+    // 2.11.0 : quatre comptes Mobile Money de l'entreprise (Chef d'entreprise ou Admin financier).
+    if (p === '/api/settings/momo' && m === 'PUT') {
+      const s = await requireUser(req);
+      requireConfirmed(s);
+      const body = await readBody(req, 16 * 1024);
+      const momo = await store.write(d => setMomoAccounts(d, d.users.find(x => x.id === s.user.id), body));
+      return send(res, 200, { momo, version: store.read().version });
+    }
     // 2.10.2 : logo de la marque (administrateur).
     if (p === '/api/settings/logo' && m === 'PUT') {
       const { user } = await requireUser(req);
@@ -1285,7 +1293,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const { user } = s;
         const body = await readBody(req);
         // Décision d'un reversement (argent), ou levée de la double authentification obligatoire.
-        if ((/^\/api\/(payouts|transfers|deposits)(\/|$)/.test(p) || /^\/api\/(orders|sales)\/[\w-]+\/refunded$/.test(p) || /^\/api\/events\/[\w-]+\/cancel$/.test(p)) || (p === '/api/settings' && (body.require2fa === false || body.bankAccounts || body.financeEmail !== undefined))) requireConfirmed(s);
+        if ((/^\/api\/(payouts|transfers|deposits)(\/|$)/.test(p) || /^\/api\/(orders|sales)\/[\w-]+\/refunded$/.test(p) || /^\/api\/events\/[\w-]+\/cancel$/.test(p)) || (p === '/api/settings' && (body.require2fa === false || body.financeEmail !== undefined))) requireConfirmed(s);
         let result = await store.write(d => fn(d, d.users.find(x => x.id === user.id), body, match[1]));
         if (after) await after(result);
         if (user.role === 'agent') result = redactForAgent(result);

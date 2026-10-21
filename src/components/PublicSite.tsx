@@ -20,9 +20,9 @@ const btnPrimary = 'inline-flex items-center justify-center gap-2 rounded-xl bor
 const btnOutline = 'inline-flex items-center justify-center gap-2 rounded-xl border-2 border-slate-800 bg-white px-4 py-2.5 text-sm font-bold text-slate-900 hover:bg-slate-50';
 
 export const DEFAULT_PLANS: Plan[] = [
-  { id: 'concert', name: 'Concerts', percent: 15, description: 'Partenariat billetterie concerts : vous indiquez le nombre de places, nous gérons la vente (en ligne, guichet et revendeurs) et le contrôle des entrées.' },
+  { id: 'concert', name: 'Concerts', percent: 12, description: 'Partenariat billetterie concerts : vous indiquez le nombre de places, nous gérons la vente (en ligne, guichet et revendeurs) et le contrôle des entrées.' },
   { id: 'concert-pro', name: 'Concerts Pro', percent: 22, description: 'Formule complète : billetterie en salle et en ligne, gestion des comptes, émission des billets, contrôle d\'accès aux portes, suivi des paiements et des reversements.' },
-  { id: 'online', name: 'Billetterie en ligne', percent: 10, description: 'Événement standard : page dédiée sur la billetterie, paiement Mobile Money et carte bancaire, billets électroniques nominatifs à QR code signé.' },
+  { id: 'online', name: 'Billetterie en ligne', percent: 8, description: 'Événement standard : page dédiée sur la billetterie, paiement Mobile Money, billets électroniques nominatifs à QR code signé.' },
 ];
 
 /** Carte d'un événement : photo, catégorie, titre, date, lieu, prix, bouton d'achat. */
@@ -173,7 +173,7 @@ export const HomeSection: React.FC<{
 }> = ({ brand, catalog, onGo, onOpenEvent, onRegisterOrganizer }) => {
   const next = (catalog?.events || []).slice(0, 3);
   const features: Array<[React.ReactNode, string, string]> = [
-    [<Smartphone className="h-5 w-5" />, 'Achat en quelques minutes', 'Mobile Money (M-Pesa, Orange Money, Airtel Money) ou carte bancaire, en dollars ou en francs congolais.'],
+    [<Smartphone className="h-5 w-5" />, 'Achat en quelques minutes', 'Mobile Money (M-Pesa, Orange Money, Airtel Money, Afrimoney), en dollars ou en francs congolais.'],
     [<QrCode className="h-5 w-5" />, 'Billets à QR code signé', 'Chaque billet est nominatif et infalsifiable : il arrive aussitôt dans « Mes billets » et se partage par WhatsApp.'],
     [<ScanLine className="h-5 w-5" />, 'Contrôle des entrées', 'Application Android pour les agents : un billet n\'entre qu\'une seule fois, même avec plusieurs portes, et même sans réseau.'],
     [<Store className="h-5 w-5" />, 'Guichet et revendeurs', 'Vente au guichet et plages de billets imprimés pour vos points de vente, en plus de la vente en ligne.'],
@@ -199,7 +199,7 @@ export const HomeSection: React.FC<{
           </div>
           <ul className="space-y-2 text-sm">
             {[
-              'Paiement Mobile Money et carte bancaire',
+              'Paiement par Mobile Money',
               'Billet QR envoyé immédiatement',
               'Une seule entrée par billet, contrôlée aux portes',
               'Données protégées et jamais revendues',
@@ -231,7 +231,7 @@ export const HomeSection: React.FC<{
       <section aria-labelledby="comment" className="grid gap-4 lg:grid-cols-2">
         <div className={`${card} space-y-3 p-5`}>
           <h2 id="comment" className="text-lg font-black text-slate-950">Vous achetez un billet</h2>
-          <Steps items={['Choisissez un événement dans l\'onglet Événements.', 'Créez votre compte client (ou connectez-vous), puis payez par Mobile Money ou par carte.', 'Présentez le QR code de « Mes billets » à l\'entrée : c\'est tout.']} />
+          <Steps items={['Choisissez un événement dans l\'onglet Événements.', 'Créez votre compte client (ou connectez-vous), puis payez par Mobile Money.', 'Présentez le QR code de « Mes billets » à l\'entrée : c\'est tout.']} />
           <button type="button" onClick={() => onGo('events')} className={btnOutline}>Voir les événements</button>
         </div>
         <div className={`${card} space-y-3 p-5`}>
@@ -279,7 +279,7 @@ export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () =>
   const plans = brand.plans?.length ? brand.plans : DEFAULT_PLANS;
   const levels: PartnerLevel[] = brand.partnerLevels || [];
   const included = [
-    'Frais Mobile Money et carte bancaire inclus dans la commission (contrat, article 6.2)',
+    'Frais Mobile Money inclus dans la commission (contrat, article 6.2)',
     'Billets électroniques nominatifs à QR code signé',
     'Contrôle des entrées avec l\'application Android, même sans réseau',
     'Tableau de bord des ventes et des entrées en temps réel',

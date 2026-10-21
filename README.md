@@ -31,6 +31,13 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.11.0 — nouveaux taux et Mobile Money seul
+
+- **Nouveaux taux de commission** : Billetterie en ligne **8 %** (avant 10 %), Concerts **12 %** (avant 15 %), Concerts Pro **22 %** (inchangé). Au démarrage, la mise à jour ne change que les taux restés à leur valeur d'origine : un taux fixé par l'administrateur est conservé. Les niveaux partenaires (Bronze 8 %, Argent 7 %, Or 5 %) sont inchangés ; Bronze égale désormais la formule en ligne.
+- **Plus de compte bancaire** : l'entreprise encaisse et verse uniquement par Mobile Money. Les organisateurs indiquent un compte Mobile Money pour leurs reversements (un compte bancaire est refusé) ; les anciens comptes bancaires sont retirés au démarrage et tracés au journal.
+- **Quatre comptes Mobile Money à configurer** par le Chef d'entreprise ou l'Admin financier (onglet **Finance › Comptes Mobile Money de l'entreprise**) : M-Pesa, Orange Money, Airtel Money et Afrimoney, avec numéro et titulaire. L'un reçoit les achats en ligne, un autre les commissions ; les deux autres servent de relais. Tant qu'ils ne sont pas tous configurés, aucun versement n'est possible. Numéros masqués dans le journal, jamais envoyés aux organisateurs, modifications tracées (chiffrement champ par champ à prévoir).
+- Contrat, accord de partenariat, plan d'affaires (prévisions recalculées : besoin de financement d'environ 30 000 $, 40 000 $ pour le scénario prudent), guides et présentations adaptés. Nouveau test : `server/tests/momo.test.mjs`.
+
 ## Nouveautés 2.10.2 — test global final et corrections
 
 Un test global de toute l'application (8 rôles, site public, espace client, ordinateur et téléphone, environ 90 pages, toutes les impressions, la suite de tests du serveur) a trouvé 12 points, tous corrigés :
@@ -307,7 +314,7 @@ Audit de la volatilité des données, avec des pannes réellement provoquées, e
 
 ## Nouveautés 2.3 — site public et organisateurs
 
-- **Site public** avec barre de navigation : **Accueil** (présentation de la plateforme), **Événements** (photo, prix, date, achat après création d'un compte client), **Tarifs** (Concerts 15 %, Concerts Pro 22 %, Billetterie en ligne 10 %, niveaux de partenariat), **Nous contacter** (coordonnées et formulaire), boutons **S'inscrire** et **Se connecter**, pied de page complet. Adresses partageables : `/#evenements`, `/#tarifs`, `/#contact`.
+- **Site public** avec barre de navigation : **Accueil** (présentation de la plateforme), **Événements** (photo, prix, date, achat après création d'un compte client), **Tarifs** (Concerts 12 %, Concerts Pro 22 %, Billetterie en ligne 8 %, niveaux de partenariat), **Nous contacter** (coordonnées et formulaire), boutons **S'inscrire** et **Se connecter**, pied de page complet. Adresses partageables : `/#evenements`, `/#tarifs`, `/#contact`.
 - **Inscription au choix** : *client* (achat de billets, réservation) ou *organisateur* (connexion par e-mail).
 - **Organisateur inscrit en ligne** : à sa première connexion, il lit et accepte le **contrat de billetterie** et l'**accord de partenariat**, puis renseigne ses **coordonnées de transfert**. Il dispose ensuite de son propre espace (tableau de bord, événements, ventes, portique), mais l'administrateur garde la main : validation du compte, vérification des coordonnées de transfert, **validation de chaque événement** avant sa mise en vente, suspension. Les reversements partent uniquement vers les coordonnées vérifiées.
 - **Administration → Contrôle des organisateurs et du site public** : organisateurs, événements à valider, messages du formulaire de contact, grille tarifaire et coordonnées publiques, contrat et accord de partenariat (version finale à publier : chaque nouvelle version doit être acceptée de nouveau).
