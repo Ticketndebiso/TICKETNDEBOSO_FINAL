@@ -251,6 +251,21 @@ par l'administrateur, événement par événement) ; l'état complet est renvoy�
 de grands stades) ; la surveillance externe et la copie hors site sont à mettre en place par l'exploitant
 (docs/PRODUCTION.md, section 10).
 
+### Version 2.12.0 (26 octobre 2026) : audit des encaissements et corrections
+
+Revue du circuit d'argent (paiement, rappels, reversements, comptes de l'entreprise, sauvegardes) avec essais défensifs. Corrigé ou ajouté :
+
+| Gravité | Constat | Correction |
+| --- | --- | --- |
+| Élevée | Les rappels FlexPay se déclenchaient avec une simple référence devinable : un tiers pouvait provoquer des centaines de vérifications chez FlexPay | jeton HMAC par commande ; rappel sans jeton ignoré sans appel sortant ; plafond propre aux rappels ; 3 vérifications simultanées au plus déclenchées par rappel |
+| Élevée | Une seule personne pouvait changer les comptes qui reçoivent l'argent | modification confirmée par l'autre du Chef d'entreprise et de l'Admin financier (72 h) ; auteur désactivé : confirmation refusée |
+| Moyenne | Une restauration de sauvegarde pouvait remettre d'anciens comptes Mobile Money | les comptes en vigueur sont conservés |
+| Moyenne | Numéros Mobile Money de l'entreprise en clair dans les réglages | chiffrés en base ; clair seulement pour le Chef d'entreprise et l'Admin financier |
+| Moyenne | Taux de change sans bornes (10^308 accepté) | bornes par devise, montant fini exigé à la commande |
+| Faible | Aucun moyen de comparer les paiements au relevé | export de rapprochement (CSV masqué, protégé contre les formules) |
+
+Vérifié solide, sans modification : aucune évaluation de code ni exécution de commande à partir de données ; secrets comparés en temps constant ; cookies HttpOnly, SameSite=Strict et HSTS ; en-têtes et CSP ; limites de taille des corps ; clés dangereuses retirées des JSON ; paiement jamais cru sur la foi d'un rappel ; montant, devise et référence recoupés ; démarrage refusé en production avec un réglage dangereux. **Reste à faire** : audit externe, relevé FlexPay automatisé, support PostgreSQL (voir docs/POSTGRESQL-PRODUCTION.md).
+
 ### Version 2.11.0 (21 octobre 2026) : Mobile Money seul, quatre comptes, nouveaux taux
 
 - **Moins de données sensibles** : plus aucun compte bancaire (ni de l'entreprise, ni des organisateurs) n'est enregistré ; les anciens sont supprimés au démarrage et la suppression est tracée.

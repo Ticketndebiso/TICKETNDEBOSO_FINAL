@@ -64,7 +64,7 @@ export const TEAM_ROLES = ['ceo', 'commercial', 'finance'] as const;
 export const TEAM_LABEL: Record<'ceo' | 'commercial' | 'finance', string> = { ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial (région)', finance: 'Admin financier' };
 /** 2.11.0 : compte Mobile Money de l'entreprise (un par opérateur). */
 export interface MomoAccount { operator: string; accountNumber: string; accountName: string }
-export interface MomoStatus { configured: boolean; accounts: Array<{ operator: string; label: string }>; missing: string[]; collectionOperator: string; commissionOperator: string; updatedAt: string | null; updatedBy: string | null }
+export interface MomoStatus { configured: boolean; accounts: Array<{ operator: string; label: string }>; missing: string[]; collectionOperator: string; commissionOperator: string; updatedAt: string | null; updatedBy: string | null; pending?: { by: string; byRole: string; at: string; collectionOperator: string; commissionOperator: string; accounts: string[] } | null }
 export const MOMO_OPERATORS = ['M-Pesa', 'Orange Money', 'Airtel Money', 'Afrimoney'] as const;
 export interface TreasuryPart { tickets: number; collectedUSD: number; commissionUSD: number; organizersShareUSD: number }
 export interface Treasury {

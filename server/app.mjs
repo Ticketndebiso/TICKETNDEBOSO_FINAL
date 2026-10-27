@@ -13,10 +13,10 @@ import {
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
   cancelEvent, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
-  setBrandLogo, setMomoAccounts, setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
+  setBrandLogo, setMomoAccounts, decideMomoChange, reconciliationCsv, setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
   TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, setObjectives, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
 } from './kolapass.mjs';
-import { PaymentError, createPaymentProvider, normalizePhone } from './payments.mjs';
+import { PaymentError, callbackTokenValid, createPaymentProvider, normalizePhone } from './payments.mjs';
 import { BackupError, validBackupData } from './backups.mjs';
 import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed } from './verification.mjs';
@@ -80,7 +80,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   const ipSignups = new Map();
   // Limitation de débit par adresse IP (anti-saturation) : fenêtres d'une minute.
   const ipRate = new Map();
-  const RATE = { api: 1200, sensitive: 40 }; // un portique entier derrière une même box reste sous 1 200/min
+  const RATE = { api: 1200, sensitive: 40, callback: 6000 }; // 2.12.0 : les retours de l'agrégateur ont leur propre plafond (un pic de ventes ne les bloque plus, ni ne bloque les autres requêtes) // un portique entier derrière une même box reste sous 1 200/min
   function rateLimited(req, kind) {
     const ip = clientIp(req);
     // Le serveur lui-même (supervision, tests) : seulement une vraie connexion locale SANS en-tête de proxy.
@@ -113,7 +113,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (!manual && o.status === 'expired' && Date.now() - Date.parse(o.expiresAt) > 24 * 3600_000) return o;
     const last = lastCheck.get(id) || 0;
     if (Date.now() - last < (force || manual ? 1000 : 4000)) return o;
-    if (checksInFlight >= 5) return o;
+    // 2.12.0 : les vérifications déclenchées par un rappel n'occupent que 3 des 5 créneaux ; les 2 autres restent au balayage de fond et aux clients.
+    if (checksInFlight >= (force && !manual ? 3 : 5)) return o;
     lastCheck.set(id, Date.now());
     let outcome = 'pending';
     let adopted = null;
@@ -563,6 +564,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const ref = pickAny('reference');
       const num = pickAny('ordernumber', 'order_number');
       let o = (store.read().orders || []).find(x => (ref && x.reference === ref) || (num && x.providerOrderNumber === num));
+      // 2.12.0 : rappel sans le jeton de CETTE commande : ignoré (aucune requête sortante).
+      if (o && !callbackTokenValid(o.reference, url.searchParams.get('t'))) o = undefined;
       if (o && payment.name === 'flexpay' && o.provider === 'flexpay') {
         // Numéro FlexPay inconnu (réponse initiale perdue) : gardé comme CANDIDAT. Il n'est adopté que lorsque
         // FlexPay confirme qu'il correspond à cette commande (référence identique) — un faux numéro reste sans effet.
@@ -1241,6 +1244,22 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const momo = await store.write(d => setMomoAccounts(d, d.users.find(x => x.id === s.user.id), body));
       return send(res, 200, { momo, version: store.read().version });
     }
+    // 2.12.0 : rapprochement (CSV des paiements en ligne) — Chef d'entreprise, Admin financier, administrateur.
+    if (p === '/api/reconciliation' && m === 'GET') {
+      const s = await requireUser(req);
+      requireConfirmed(s);
+      const csv = await store.write(d => reconciliationCsv(d, d.users.find(x => x.id === s.user.id), { from: url.searchParams.get('from'), to: url.searchParams.get('to') }));
+      res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="rapprochement-paiements.csv"', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+      return res.end(csv);
+    }
+    // 2.12.0 : seconde validation d'une modification des comptes (l'autre de Chef d'entreprise / Admin financier).
+    if ((p === '/api/settings/momo/confirm' || p === '/api/settings/momo/reject') && m === 'POST') {
+      const s = await requireUser(req);
+      requireConfirmed(s);
+      const body = await readBody(req, 4 * 1024);
+      const momo = await store.write(d => decideMomoChange(d, d.users.find(x => x.id === s.user.id), p.endsWith('/confirm') ? 'confirm' : 'reject', body.at));
+      return send(res, 200, { momo, version: store.read().version });
+    }
     // 2.10.2 : logo de la marque (administrateur).
     if (p === '/api/settings/logo' && m === 'PUT') {
       const { user } = await requireUser(req);
@@ -1447,7 +1466,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (secureCookies) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     if (url.pathname.startsWith('/api/')) {
       try {
-        if (rateLimited(req, 'api')) throw new HttpError(429, 'Trop de requêtes depuis cette connexion : patientez une minute.');
+        if (rateLimited(req, url.pathname === '/api/payments/flexpay/callback' ? 'callback' : 'api')) throw new HttpError(429, 'Trop de requêtes depuis cette connexion : patientez une minute.');
         // Actions sensibles (connexion, inscription, commandes, paiement) : limite plus stricte.
         if (req.method === 'POST' && /^\/api\/(auth\/login|setup|public\/register|orders$|auth\/2fa|auth\/password|auth\/confirm$|me\/supprimer|verify\/)/.test(url.pathname) && rateLimited(req, 'sensitive')) {
           throw new HttpError(429, 'Trop de tentatives depuis cette connexion : patientez une minute.');

@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomPassCode, signPass, verifyPassSignature } from './auth.mjs';
+import { openSecret, randomPassCode, sealSecret, signPass, verifyPassSignature } from './auth.mjs';
 import { findBy, unwrap } from './tracking.mjs';
 import { amountIn, normalizePhone } from './payments.mjs';
 import { filterOrder, filterPayoutDecision, filterPayoutInfo, filterPayoutRequest, filterSale } from './filters.mjs';
@@ -189,7 +189,13 @@ function findEvent(db, id) {
 // Vue des données selon le rôle
 // ---------------------------------------------------------------------------
 export function stateFor(db, u, opts = {}) {
+  // 2.12.0 : les numéros Mobile Money de l'entreprise sont chiffrés en base ; seuls le Chef d'entreprise et l'Admin
+  // financier les reçoivent en clair (pour les modifier). Tous les autres rôles n'en voient que le libellé masqué.
   const settings = { ...db.settings, ...brandOf(db.settings) };
+  if (u && (u.role === 'ceo' || u.role === 'finance')) {
+    if (Array.isArray(settings.momoAccounts)) settings.momoAccounts = momoPlain(db.settings);
+    if (settings.momoPending) settings.momoPending = { ...settings.momoPending, accounts: momoPlain({ momoAccounts: settings.momoPending.accounts }) };
+  } else { delete settings.momoAccounts; delete settings.momoPending; }
   if (!isAdmin(u)) settings.promoCodes = (settings.promoCodes || []).filter(p => p.active).map(({ code, percent }) => ({ code, percent }));
   if (!isAdmin(u) && u.role !== 'ceo') delete settings.objectives; // objectifs de l'entreprise : direction seulement
   const orders = db.orders || [];
@@ -218,7 +224,7 @@ export function stateFor(db, u, opts = {}) {
   }
   if (u.role === 'organizer') {
     const mine = new Set(db.events.filter(e => e.ownerId === u.id).map(e => e.id));
-    const { bankAccounts, momoAccounts, collectionOperator, commissionOperator, momoUpdatedAt, momoUpdatedBy, ...orgSettings } = settings; // comptes Mobile Money de l'entreprise : réservés à l'équipe
+    const { bankAccounts, momoAccounts, momoPending, collectionOperator, commissionOperator, momoUpdatedAt, momoUpdatedBy, ...orgSettings } = settings; // comptes Mobile Money de l'entreprise : réservés à l'équipe
     return { ...staffView(mine), settings: orgSettings, users: [], audit: [], dues: duesOf(db, mine) };
   }
   if (isTeam(u)) {
@@ -1030,6 +1036,7 @@ export function createOrder(db, u, input, { provider }) {
   const unit = round2(tier.priceUSD * (1 - discount.percent / 100));
   const totalUSD = round2(unit * qty);
   if (currency === 'CDF' && !(db.settings.rates?.CDF > 0)) throw new HttpError(400, 'Paiement en francs congolais indisponible (taux non défini).');
+  if (!Number.isFinite(amountIn(currency, totalUSD, db.settings.rates))) throw new HttpError(400, 'Montant invalide : vérifiez le taux de change.');
   const names = Array.isArray(body.holderNames) ? body.holderNames : [];
   const holderNames = Array.from({ length: qty }, (_, i) => str(names[i], 120) || (i === 0 ? u.name : `${u.name} (invité ${i})`));
 
@@ -1617,7 +1624,11 @@ export function accountLabel(a) {
   const n = String(a.accountNumber);
   return `${a.operator} +${n.slice(0, 3)}••••${n.slice(-4)} — ${a.accountName}`;
 }
-const momoAccountOf = (settings, operator) => (Array.isArray(settings?.momoAccounts) ? settings.momoAccounts : []).find(a => a && a.operator === operator && a.accountNumber) || null;
+/** Comptes tels qu'enregistrés (numéro et titulaire chiffrés en base par la clé TNB_DATA_KEY) → en clair, en mémoire. */
+const openAccount = a => ({ operator: a.operator, accountNumber: openSecret(a.accountNumber), accountName: openSecret(a.accountName) });
+const sealAccount = a => ({ operator: a.operator, accountNumber: sealSecret(a.accountNumber), accountName: sealSecret(a.accountName) });
+export const momoPlain = settings => (Array.isArray(settings?.momoAccounts) ? settings.momoAccounts : []).filter(a => a && a.accountNumber).map(openAccount);
+const momoAccountOf = (settings, operator) => momoPlain(settings).find(a => a.operator === operator) || null;
 export const momoCollection = settings => momoAccountOf(settings, settings?.collectionOperator);
 export const momoCommission = settings => momoAccountOf(settings, settings?.commissionOperator);
 /** Les quatre comptes sont renseignés, avec un compte d'encaissement et un compte des commissions distincts. */
@@ -1627,18 +1638,19 @@ export function momoConfigured(settings) {
 }
 export function momoStatus(settings) {
   const accounts = MOMO_OPERATORS.map(o => { const a = momoAccountOf(settings, o); return a ? { operator: o, label: accountLabel(a) } : { operator: o, label: '' }; });
-  return { configured: momoConfigured(settings), accounts, missing: accounts.filter(a => !a.label).map(a => a.operator), collectionOperator: settings?.collectionOperator || '', commissionOperator: settings?.commissionOperator || '', updatedAt: settings?.momoUpdatedAt || null, updatedBy: settings?.momoUpdatedBy || null };
+  return { configured: momoConfigured(settings), accounts, missing: accounts.filter(a => !a.label).map(a => a.operator), collectionOperator: settings?.collectionOperator || '', commissionOperator: settings?.commissionOperator || '', updatedAt: settings?.momoUpdatedAt || null, updatedBy: settings?.momoUpdatedBy || null, pending: momoPendingView(settings) };
 }
 export function requireMomoConfigured(db) {
   if (!momoConfigured(db.settings)) throw new HttpError(409, 'Configurez d\'abord les quatre comptes Mobile Money de l\'entreprise (Finance → Comptes Mobile Money).');
 }
-/**
- * Chef d'entreprise ou Admin financier : configure les quatre comptes Mobile Money (un par opérateur), et désigne
- * lequel encaisse les achats en ligne et lequel reçoit les commissions. Les quatre sont obligatoires.
- */
-export function setMomoAccounts(db, u, body = {}) {
-  requireRole(u, 'ceo', 'finance');
-  if (u.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
+const MOMO_PENDING_MS = 72 * 3600_000;
+/** Modification en attente de la seconde validation (libellés masqués seulement). */
+function momoPendingView(settings) {
+  const p = settings?.momoPending;
+  if (!p || Date.now() - Date.parse(p.at) > MOMO_PENDING_MS) return null;
+  return { by: p.by, byRole: p.byRole, at: p.at, collectionOperator: p.collectionOperator, commissionOperator: p.commissionOperator, accounts: (p.accounts || []).map(a => accountLabel(openAccount(a))) };
+}
+function cleanMomoBody(body) {
   const clean = (x, max) => str(x, max).replace(/[<>\u0000-\u001f]/g, '');
   const given = Array.isArray(body.accounts) ? body.accounts : [];
   const accounts = MOMO_OPERATORS.map(op => {
@@ -1653,10 +1665,56 @@ export function setMomoAccounts(db, u, body = {}) {
   const collectionOperator = str(body.collectionOperator, 40), commissionOperator = str(body.commissionOperator, 40);
   if (!MOMO_OPERATORS.includes(collectionOperator) || !MOMO_OPERATORS.includes(commissionOperator)) throw new HttpError(400, 'Choisissez le compte d\'encaissement et le compte des commissions parmi les quatre opérateurs.');
   if (collectionOperator === commissionOperator) throw new HttpError(400, 'Le compte d\'encaissement et le compte des commissions doivent être deux opérateurs différents.');
+  return { accounts, collectionOperator, commissionOperator };
+}
+function applyMomo(db, who, cfg, how) {
   const before = momoConfigured(db.settings) ? MOMO_OPERATORS.map(o => accountLabel(momoAccountOf(db.settings, o))).join(' | ') : null;
-  Object.assign(db.settings, { momoAccounts: accounts, collectionOperator, commissionOperator, momoUpdatedAt: nowIso(), momoUpdatedBy: u.name });
-  delete db.settings.bankAccounts;
-  audit(db, u, before ? 'Comptes Mobile Money modifiés' : 'Comptes Mobile Money configurés', `${accounts.map(a => accountLabel(a)).join(' | ')} — encaissement : ${collectionOperator}, commissions : ${commissionOperator}${before ? ` (avant : ${before})` : ''}`);
+  Object.assign(db.settings, { momoAccounts: cfg.accounts.map(sealAccount), collectionOperator: cfg.collectionOperator, commissionOperator: cfg.commissionOperator, momoUpdatedAt: nowIso(), momoUpdatedBy: who });
+  delete db.settings.bankAccounts; delete db.settings.momoPending;
+  return before;
+}
+/**
+ * Chef d'entreprise ou Admin financier : configure les quatre comptes Mobile Money (un par opérateur), et désigne
+ * lequel encaisse les achats en ligne et lequel reçoit les commissions. Les quatre sont obligatoires.
+ * 2.12.0 : la PREMIÈRE configuration est directe. Ensuite, toute modification est une PROPOSITION que l'autre des
+ * deux (Chef d'entreprise ↔ Admin financier) doit confirmer : une seule personne ne peut pas rediriger l'argent.
+ * Numéros et titulaires sont chiffrés en base. Une proposition expire après 72 h.
+ */
+export function setMomoAccounts(db, u, body = {}) {
+  requireRole(u, 'ceo', 'finance');
+  if (u.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
+  const cfg = cleanMomoBody(body);
+  if (!momoConfigured(db.settings)) {
+    applyMomo(db, u.name, cfg);
+    audit(db, u, 'Comptes Mobile Money configurés', `${cfg.accounts.map(a => accountLabel(a)).join(' | ')} — encaissement : ${cfg.collectionOperator}, commissions : ${cfg.commissionOperator}`);
+    return momoStatus(db.settings);
+  }
+  db.settings.momoPending = { ...cfg, accounts: cfg.accounts.map(sealAccount), by: u.name, byId: u.id, byRole: u.role, at: nowIso() };
+  audit(db, u, 'Modification des comptes Mobile Money proposée', `${cfg.accounts.map(a => accountLabel(a)).join(' | ')} — encaissement : ${cfg.collectionOperator}, commissions : ${cfg.commissionOperator} (en attente de ${u.role === 'ceo' ? 'l\'Admin financier' : 'le Chef d\'entreprise'})`);
+  return momoStatus(db.settings);
+}
+/** L'autre des deux confirme (ou refuse) la modification proposée ; le proposant peut seulement l'annuler. */
+export function decideMomoChange(db, u, decision, at) {
+  requireRole(u, 'ceo', 'finance');
+  if (u.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
+  const p = db.settings.momoPending;
+  if (!p) throw new HttpError(404, 'Aucune modification des comptes Mobile Money en attente.');
+  if (Date.now() - Date.parse(p.at) > MOMO_PENDING_MS) { delete db.settings.momoPending; audit(db, u, 'Modification des comptes Mobile Money expirée', `proposée par ${p.by}`); throw new HttpError(410, 'Cette proposition a expiré (72 h). Elle doit être refaite.'); }
+  const mine = p.byId === u.id;
+  if (decision === 'confirm') {
+    // 2.12.0 : on confirme la proposition RELUE (son horodatage), pas « la dernière » : si elle a été remplacée entre-temps, relire.
+    if (mine || p.byRole === u.role) throw new HttpError(403, `La modification doit être confirmée par ${p.byRole === 'ceo' ? 'l\'Admin financier' : 'le Chef d\'entreprise'}, pas par son auteur.`);
+    if (!at || at !== p.at) throw new HttpError(409, 'La proposition a changé depuis votre lecture : relisez-la avant de confirmer.');
+    const proposer = db.users.find(x => x.id === p.byId);
+    if (!proposer || !isTeamMemberActive(proposer)) throw new HttpError(409, 'L\'auteur de la proposition n\'est plus actif : refusez-la et faites-la refaire.');
+    if (mine || p.byRole === u.role) throw new HttpError(403, `La modification doit être confirmée par ${p.byRole === 'ceo' ? 'l\'Admin financier' : 'le Chef d\'entreprise'}, pas par son auteur.`);
+    const cfg = { accounts: p.accounts.map(openAccount), collectionOperator: p.collectionOperator, commissionOperator: p.commissionOperator };
+    const before = applyMomo(db, u.name, cfg);
+    audit(db, u, 'Comptes Mobile Money modifiés', `${cfg.accounts.map(a => accountLabel(a)).join(' | ')} — encaissement : ${cfg.collectionOperator}, commissions : ${cfg.commissionOperator} (proposé par ${p.by}${before ? `, avant : ${before}` : ''})`);
+  } else {
+    delete db.settings.momoPending;
+    audit(db, u, mine ? 'Modification des comptes Mobile Money annulée' : 'Modification des comptes Mobile Money refusée', `proposée par ${p.by}`);
+  }
   return momoStatus(db.settings);
 }
 
@@ -1672,11 +1730,45 @@ export function migrateMobileMoney(db) {
   if (Array.isArray(s.plans)) for (const p of s.plans) if (p && OLD[p.id] === p.percent) { p.percent = NEW[p.id]; n++; }
   if (s.defaultCommissionPercent === 10) { s.defaultCommissionPercent = 8; n++; }
   if (s.bankAccounts) { delete s.bankAccounts; n++; }
+  // 2.12.0 : numéros et titulaires des comptes Mobile Money déjà enregistrés en clair → chiffrés. Sans clé : rien à faire
+  // (et jamais d'erreur au démarrage, même si certaines valeurs sont déjà chiffrées). 2.12.0 : la proposition en attente aussi.
+  if (sealSecret('x') !== 'x') {
+    const plainAcc = a => a && typeof a.accountNumber === 'string' && !a.accountNumber.startsWith('enc1:');
+    const seal = list => list.map(a => (plainAcc(a) ? sealAccount(a) : a));
+    if (Array.isArray(s.momoAccounts) && s.momoAccounts.some(plainAcc)) { s.momoAccounts = seal(s.momoAccounts); n++; }
+    if (Array.isArray(s.momoPending?.accounts) && s.momoPending.accounts.some(plainAcc)) { s.momoPending.accounts = seal(s.momoPending.accounts); n++; }
+  }
+  if (Array.isArray(s.momoAccounts) && s.momoAccounts.some(x => x && typeof x.accountNumber === 'string' && !x.accountNumber.startsWith('enc1:'))) { const plain = momoPlain(s); if (sealSecret('x') !== 'x') { s.momoAccounts = plain.map(sealAccount); n++; } }
   for (const u of db.users) if (u.role === 'organizer' && u.payoutInfo?.method === 'bank') {
     audit(db, null, 'Coordonnées bancaires retirées', `${u.name} : à remplacer par un compte Mobile Money (la banque n'est plus acceptée)`);
     delete u.payoutInfo; n++;
   }
   return n;
+}
+
+/**
+ * 2.12.0 : rapprochement. Fichier CSV des paiements en ligne réels (hors mode test) d'une période, à comparer
+ * ligne à ligne avec le relevé de l'agrégateur (FlexPay) et l'historique de chaque opérateur Mobile Money.
+ * Le numéro du payeur est masqué. Chaque cellule est protégée contre l'injection de formule (Excel).
+ */
+export function reconciliationCsv(db, u, { from, to } = {}) {
+  requireRole(u, 'ceo', 'finance', 'admin');
+  if (u.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
+  const day = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
+  const f = day(from), t = day(to);
+  const cell = v => { let x = String(v ?? '').replace(/[\r\n]+/g, ' '); if (/^[=+\-@\t]/.test(x)) x = `'${x}`; return /[;"]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+  const rows = unwrap(db.orders || []).filter(o => !o.testMode && o.provider !== 'gratuit' && o.provider !== 'simulation')
+    .filter(o => (!f || o.createdAt.slice(0, 10) >= f) && (!t || o.createdAt.slice(0, 10) <= t))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const head = ['Date', 'Référence', 'N° FlexPay', 'Opérateur', 'Téléphone (masqué)', 'Devise', 'Montant', 'Total USD', 'Billets', 'Statut', 'Remarque'];
+  const mask = ph => (ph ? `+${String(ph).slice(0, 3)}••••${String(ph).slice(-3)}` : '');
+  const note = o => (o.status === 'paid' && !o.providerOrderNumber ? 'payé sans n° FlexPay : à vérifier' : o.status === 'refund_required' ? 'à rembourser' : o.status === 'pending' && Date.parse(o.expiresAt) < Date.now() ? 'en attente expirée' : '');
+  const lines = [head, ...rows.map(o => [o.createdAt, o.reference, o.providerOrderNumber || '', railForPhone(o.payPhone), mask(o.payPhone), o.currency, o.amount, o.totalUSD, o.quantity, ({ pending: 'en attente', paid: 'payé', failed: 'échoué', expired: 'expiré', refund_required: 'à rembourser', refunded: 'remboursé' })[o.status] || o.status, note(o)])];
+  const paid = rows.filter(o => o.status === 'paid');
+  const total = { USD: 0, CDF: 0 }; for (const o of paid) total[o.currency] = round2((total[o.currency] || 0) + Number(o.amount));
+  lines.push([], ['Total encaissé (statut payé)', `${total.USD} USD`, `${total.CDF} CDF`, `${paid.length} commande(s)`]);
+  audit(db, u, 'Rapprochement exporté', `${f || 'début'} → ${t || 'aujourd\'hui'} : ${rows.length} commande(s)`);
+  return '\ufeff' + lines.map(l => l.map(cell).join(';')).join('\r\n') + '\r\n';
 }
 
 /**
@@ -2027,9 +2119,12 @@ export function updateSettings(db, u, body) {
   }
   if (body.rates && typeof body.rates === 'object') {
     const r = { USD: 1 };
+    // 2.12.0 : bornes réalistes (une faute de frappe ou un taux absurde donnerait un montant faux envoyé à l'agrégateur).
+    const BOUNDS = { CDF: [500, 20000], XOF: [300, 1500], EUR: [0.2, 3] };
     for (const k of ['CDF', 'XOF', 'EUR']) {
       const v = num(body.rates[k]);
       if (!(v > 0)) throw new HttpError(400, `Taux ${k} invalide.`);
+      if (!(v >= BOUNDS[k][0] && v <= BOUNDS[k][1])) throw new HttpError(400, `Taux ${k} : entre ${BOUNDS[k][0]} et ${BOUNDS[k][1]} pour 1 $ (vérifiez la saisie).`);
       r[k] = v;
     }
     s.rates = r;

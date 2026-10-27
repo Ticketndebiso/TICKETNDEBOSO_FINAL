@@ -31,6 +31,15 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.12.0 — encaissements durcis, prêt pour la production
+
+- **Retours FlexPay authentifiés par commande** : l'adresse de rappel porte un jeton propre à la commande (HMAC dérivé de `TNB_DATA_KEY`). Un rappel sans le bon jeton est ignoré, sans appel sortant : plus de saturation possible en devinant les références `CMD-AAAA-00001`. Les rappels ont leur propre plafond de débit.
+- **Comptes Mobile Money de l'entreprise** : numéros et titulaires chiffrés en base ; seuls le Chef d'entreprise et l'Admin financier les voient en clair. La première configuration est directe ; **toute modification doit être confirmée par l'autre des deux** (proposition valable 72 h). Une restauration de sauvegarde ne change jamais ces comptes.
+- **Rapprochement** : export CSV des paiements réels d'une période (Finance), à comparer au relevé FlexPay, numéros masqués, protégé contre l'injection de formule.
+- **Taux de change bornés** (CDF 500–20 000, XOF 300–1 500, EUR 0,2–3) : un taux absurde ne peut plus produire un montant faux envoyé à l'agrégateur.
+- **Production** : `APP_ENV=production` refuse de démarrer avec un réglage dangereux (simulation, sandbox, pas de clé…) ; la clé `TNB_DATA_KEY` est obligatoire dans les fichiers de déploiement ; `FLEXPAY_CARD_URL` supprimé.
+- Nouveaux guides : [docs/ENCAISSEMENTS-MOBILE-MONEY.md](docs/ENCAISSEMENTS-MOBILE-MONEY.md) (choix, normes, clauses FlexPay, routine) et [docs/POSTGRESQL-PRODUCTION.md](docs/POSTGRESQL-PRODUCTION.md) (le support PostgreSQL n'est pas encore développé : le guide dit quoi faire et dans quel ordre). Tests : `callback.test.mjs`, `taux-change.test.mjs`.
+
 ## Nouveautés 2.11.0 — nouveaux taux et Mobile Money seul
 
 - **Nouveaux taux de commission** : Billetterie en ligne **8 %** (avant 10 %), Concerts **12 %** (avant 15 %), Concerts Pro **22 %** (inchangé). Au démarrage, la mise à jour ne change que les taux restés à leur valeur d'origine : un taux fixé par l'administrateur est conservé. Les niveaux partenaires (Bronze 8 %, Argent 7 %, Or 5 %) sont inchangés ; Bronze égale désormais la formule en ligne.

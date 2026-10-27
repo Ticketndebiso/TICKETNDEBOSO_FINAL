@@ -102,9 +102,14 @@ ok(r.status === 200 && r.json.momo.configured === true && store.read().settings.
 ok(r.json.momo.accounts.every(a => !/\d{6}/.test(a.label.replace(/243\d••••\d{4}/, ''))), 'comptes affichés masqués (indicatif et 4 derniers chiffres)', r.json.momo.accounts);
 ok(store.read().audit.some(a => /Comptes Mobile Money configurés/.test(a.action)), 'journal d\'audit : configuration tracée');
 r = await team.ceo('PUT', '/api/settings/momo', { ...momo, collectionOperator: 'Airtel Money' });
-ok(r.status === 200 && store.read().settings.collectionOperator === 'Airtel Money', 'Chef d\'entreprise : peut modifier (changement d\'opérateur d\'encaissement)');
-r = await team.ceo('PUT', '/api/settings/momo', momo);
-ok(r.status === 200, 'retour sur M-Pesa pour la suite des tests');
+ok(r.status === 200 && r.json.momo.pending && store.read().settings.collectionOperator === 'M-Pesa', '2.12.0 : une modification est seulement proposée (rien ne change avant la seconde validation)', r.json);
+r = await team.ceo('POST', '/api/settings/momo/confirm', {});
+ok(r.status === 403, 'l\'auteur de la proposition ne peut pas la confirmer');
+r = await team.finance('POST', '/api/settings/momo/confirm', { at: store.read().settings.momoPending.at });
+ok(r.status === 200 && store.read().settings.collectionOperator === 'Airtel Money' && !r.json.momo.pending, 'l\'Admin financier confirme : changement d\'opérateur d\'encaissement appliqué');
+await team.finance('PUT', '/api/settings/momo', momo);
+r = await team.ceo('POST', '/api/settings/momo/confirm', { at: store.read().settings.momoPending.at });
+ok(r.status === 200 && store.read().settings.collectionOperator === 'M-Pesa', 'retour sur M-Pesa (proposé par l\'Admin financier, confirmé par le Chef d\'entreprise)');
 r = await admin('PUT', '/api/settings', { bankAccounts: { collection: { bankName: 'Rawbank', accountName: 'X', accountNumber: '123456' } } });
 ok(store.read().settings.bankAccounts === undefined, 'compte bancaire : plus aucun réglage accepté');
 

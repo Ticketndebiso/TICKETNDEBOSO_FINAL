@@ -103,7 +103,7 @@ nano .env.production
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | messagerie qui envoie les codes aux organisateurs (`SMTP_SECURE` : `starttls` sur 587, `ssl` sur 465) | votre messagerie |
 | `FLEXPAY_ENV` | `live` (argent réel) | `live` |
 | `FLEXPAY_MERCHANT`, `FLEXPAY_TOKEN` | **fournis par FlexPay** | — |
-| `FLEXPAY_API_URL`, `FLEXPAY_CHECK_URL`, `FLEXPAY_CARD_URL` | seulement si FlexPay vous donne d'autres adresses | (vide) |
+| `FLEXPAY_API_URL`, `FLEXPAY_CHECK_URL` | seulement si FlexPay vous donne d'autres adresses | (vide) |
 
 ### 3.4 Démarrer
 
@@ -155,7 +155,6 @@ FLEXPAY_TOKEN=VOTRE_JETON_API              # fourni par FlexPay (secret)
 # Seulement si FlexPay vous donne d'autres adresses que celles par défaut :
 FLEXPAY_API_URL=https://backend.flexpay.cd/api/rest/v1
 FLEXPAY_CHECK_URL=https://backend.flexpay.cd/api/rest/v1
-FLEXPAY_CARD_URL=https://cardpayment.flexpay.cd/v1.1/pay
 ```
 
 Puis :

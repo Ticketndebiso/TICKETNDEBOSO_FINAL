@@ -143,7 +143,7 @@ Le site répond sur `https://billets.mondomaine.cd`. Le port 3000 n'est **pas** 
 | `PUBLIC_URL` | Adresse publique du site, utilisée pour les retours FlexPay | `https://billets.mondomaine.cd` |
 | `FLEXPAY_MERCHANT`, `FLEXPAY_TOKEN` | Code marchand et jeton d'API fournis par FlexPay | secrets : jamais dans Git |
 | `FLEXPAY_ENV` | `sandbox` (tests FlexPay) ou `live` (argent réel) | `live` en exploitation |
-| `FLEXPAY_API_URL`, `FLEXPAY_CHECK_URL`, `FLEXPAY_CARD_URL` | Adresses de l'API FlexPay, si elles diffèrent des valeurs par défaut | voir section 6 |
+| `FLEXPAY_API_URL`, `FLEXPAY_CHECK_URL` | Adresses de l'API FlexPay, si elles diffèrent des valeurs par défaut | voir section 6 |
 
 ---
 
@@ -225,7 +225,6 @@ Sans configuration FlexPay, le site est en **MODE TEST** : l'écran de paiement 
    # Seulement si FlexPay vous donne d'autres adresses que les valeurs par défaut :
    # FLEXPAY_API_URL=https://backend.flexpay.cd/api/rest/v1
    # FLEXPAY_CHECK_URL=https://backend.flexpay.cd/api/rest/v1
-   # FLEXPAY_CARD_URL=https://cardpayment.flexpay.cd/v1.1/pay
    ```
 
    Redémarrez (`docker compose … up -d`). Le journal du serveur affiche la passerelle active, ou ce qu'il manque.

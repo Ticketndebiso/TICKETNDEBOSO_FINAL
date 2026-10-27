@@ -58,7 +58,7 @@ const Kpi: React.FC<{ icon: React.ReactNode; label: string; value: string; sub?:
 );
 
 /** 2.11.0 : les quatre comptes Mobile Money de l'entreprise (Chef d'entreprise ou Admin financier). */
-const MomoAccountsSection: React.FC<{ state: ServerState; canEdit: boolean; busy: boolean; run: (fn: () => Promise<unknown>, success: string) => Promise<void> }> = ({ state, canEdit, busy, run }) => {
+const MomoAccountsSection: React.FC<{ state: ServerState; canEdit: boolean; role: string; busy: boolean; run: (fn: () => Promise<unknown>, success: string) => Promise<void> }> = ({ state, canEdit, role, busy, run }) => {
   const st = state.treasury?.momo;
   const saved = state.settings.momoAccounts || [];
   const local = (n?: string) => (n && n.startsWith('243') ? `0${n.slice(3)}` : n || '');
@@ -71,6 +71,24 @@ const MomoAccountsSection: React.FC<{ state: ServerState; canEdit: boolean; busy
     <section className={`${box} ${cfg ? '' : 'border-rose-300 bg-rose-50/40'}`}>
       <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Wallet className="h-4 w-4 text-rose-700" /> Comptes Mobile Money de l'entreprise {cfg ? <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800">4 comptes configurés</span> : <span className="rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[11px] text-rose-800">à configurer</span>}</h2>
       <p className="text-xs text-slate-600">L'entreprise encaisse et verse uniquement par Mobile Money : aucun compte bancaire. Les quatre opérateurs sont obligatoires. Un compte reçoit les achats en ligne (à déclarer chez FlexPay), un autre reçoit les commissions ; les deux autres servent de relais (plafond d'un opérateur atteint, opérateur indisponible).{!cfg && ' Tant que les quatre comptes ne sont pas configurés, aucun transfert, versement d\'espèces ni reversement ne peut être enregistré.'}</p>
+      {st?.pending && (
+        <div className="space-y-2 rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-xs text-amber-900" role="status">
+          <p className="font-black">Modification en attente de la seconde validation</p>
+          <p>Proposée par {st.pending.by} ({st.pending.byRole === 'ceo' ? 'Chef d\'entreprise' : 'Admin financier'}) le {when(st.pending.at)} : encaissement {st.pending.collectionOperator}, commissions {st.pending.commissionOperator}. L'ancienne configuration reste en vigueur jusqu'à la confirmation (72 h au plus).</p>
+          <ul className="grid gap-1 sm:grid-cols-2">{st.pending.accounts.map(a => <li key={a} className="rounded-lg border border-amber-200 bg-white px-2 py-1">{a}</li>)}</ul>
+          {canEdit && (st.pending.byRole !== role ? (
+            <div className="flex gap-2">
+              <button type="button" disabled={busy} onClick={() => run(() => op('POST', '/api/settings/momo/confirm', { at: st.pending!.at }), 'Modification confirmée : nouveaux comptes en vigueur.')} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}>Confirmer la modification</button>
+              <button type="button" disabled={busy} onClick={() => run(() => op('POST', '/api/settings/momo/reject', {}), 'Modification refusée.')} className={`${btn} border-rose-300 bg-white text-rose-800`}>Refuser</button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="font-bold">Vous en êtes l'auteur : l'autre responsable doit la confirmer.</span>
+              <button type="button" disabled={busy} onClick={() => run(() => op('POST', '/api/settings/momo/reject', {}), 'Proposition annulée.')} className={`${btn} border-slate-300 bg-white text-slate-700`}>Annuler ma proposition</button>
+            </div>
+          ))}
+        </div>
+      )}
       {cfg && !open && (
         <>
           <ul className="grid gap-1 text-xs sm:grid-cols-2">{st!.accounts.map(a => <li key={a.operator} className="rounded-lg border border-slate-200 px-2 py-1.5"><strong>{a.operator}</strong>{a.operator === st!.collectionOperator ? ' — encaissement' : a.operator === st!.commissionOperator ? ' — commissions' : ' — relais'}<br /><span className="font-mono text-slate-600">{a.label}</span></li>)}</ul>
@@ -81,7 +99,7 @@ const MomoAccountsSection: React.FC<{ state: ServerState; canEdit: boolean; busy
       {(open || !cfg) && (canEdit ? (
         <form className="grid gap-3 text-xs md:grid-cols-2" onSubmit={e => {
           e.preventDefault();
-          run(() => op('PUT', '/api/settings/momo', { accounts: MOMO_OPERATORS.map(o => ({ operator: o, ...rows[o] })), collectionOperator: collection, commissionOperator: commission }), 'Comptes Mobile Money enregistrés.').then(() => setOpen(false));
+          run(() => op('PUT', '/api/settings/momo', { accounts: MOMO_OPERATORS.map(o => ({ operator: o, ...rows[o] })), collectionOperator: collection, commissionOperator: commission }), cfg ? 'Modification proposée : l\'autre responsable (Chef d\'entreprise ou Admin financier) doit la confirmer.' : 'Comptes Mobile Money enregistrés.').then(() => setOpen(false));
         }}>
           {MOMO_OPERATORS.map((o, i) => (
             <fieldset key={o} className="space-y-2 rounded-xl border-2 border-slate-200 bg-white p-3">
@@ -102,6 +120,24 @@ const MomoAccountsSection: React.FC<{ state: ServerState; canEdit: boolean; busy
           </div>
         </form>
       ) : <p className="text-xs font-bold text-rose-800">À configurer par le Chef d'entreprise ou l'Admin financier.</p>)}
+    </section>
+  );
+};
+
+/** 2.12.0 : fichier de rapprochement des paiements en ligne, à comparer avec le relevé FlexPay et les opérateurs. */
+const ReconciliationSection: React.FC = () => {
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const href = `/api/reconciliation?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()}`;
+  return (
+    <section className={box}>
+      <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Banknote className="h-4 w-4 text-rose-700" /> Rapprochement des paiements en ligne</h2>
+      <p className="text-xs text-slate-600">Chaque semaine (et chaque jour les semaines de gros événements), comparez ce fichier au relevé FlexPay et à l'historique de chaque opérateur : toute ligne « payé sans n° FlexPay », « à rembourser » ou absente du relevé est à examiner. Les paiements simulés (mode test) n'y figurent jamais ; le numéro du payeur est masqué.</p>
+      <div className="flex flex-wrap items-end gap-2 text-xs">
+        <label className="font-bold text-slate-700">Du<input type="date" value={from} onChange={e => setFrom(e.target.value)} className={`${input} block`} /></label>
+        <label className="font-bold text-slate-700">Au<input type="date" value={to} onChange={e => setTo(e.target.value)} className={`${input} block`} /></label>
+        <a href={href} className={`${btn} border-slate-800 bg-slate-800 text-white`}>Télécharger le rapprochement (CSV)</a>
+      </div>
     </section>
   );
 };
@@ -271,7 +307,8 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
         </section>
       )}
 
-      <MomoAccountsSection state={state} canEdit={role === 'ceo' || role === 'finance'} busy={busy} run={run} />
+      <MomoAccountsSection state={state} canEdit={role === 'ceo' || role === 'finance'} role={role} busy={busy} run={run} />
+      {(role === 'ceo' || role === 'finance') && <ReconciliationSection />}
 
       {/* Trésorerie */}
       {t && (
