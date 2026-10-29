@@ -105,6 +105,16 @@ nano .env.production
 | `FLEXPAY_MERCHANT`, `FLEXPAY_TOKEN` | **fournis par FlexPay** | — |
 | `FLEXPAY_API_URL`, `FLEXPAY_CHECK_URL` | seulement si FlexPay vous donne d'autres adresses | (vide) |
 
+### 3.3 bis Contrôler la configuration (2.13.0)
+
+Avant de démarrer, lancez le contrôle : il lit le fichier sans rien démarrer ni afficher de secret.
+
+```bash
+node server/preflight.mjs --env-file deploy/.env.production
+```
+
+`PRÊT` s'affiche si tout passe ; `NON PRÊT` liste les points bloquants. Lisez aussi les avertissements (utilisateur MySQL « root », pas de copie des sauvegardes sur un second disque). Liste complète avant l'ouverture : [RAPPORT-MISE-EN-PRODUCTION.md](RAPPORT-MISE-EN-PRODUCTION.md).
+
 ### 3.4 Démarrer
 
 ```bash

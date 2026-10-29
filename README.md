@@ -31,6 +31,13 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 2.13.0 — version finale : contrôle avant production et test de charge
+
+- **`npm run preflight`** : vérifie la configuration (HTTPS, double authentification, FlexPay réel, MySQL, clé `TNB_DATA_KEY`, messagerie) avant le démarrage, avec les mêmes règles que le serveur et des avertissements en plus ; il n'affiche aucun secret. Exemple : `npm run preflight -- --env-file deploy/.env.production`.
+- **Test de charge** (`charge.test.mjs`) : 3 000 billets scannés par 12 portiques, environ 600 scans par seconde en test, aucune double entrée.
+- File d'attente réseau du serveur portée à 1 024 connexions.
+- **Rapport de mise en production** : [docs/RAPPORT-MISE-EN-PRODUCTION.md](docs/RAPPORT-MISE-EN-PRODUCTION.md) (conclusion, risques restants, liste de passage). 34 suites, 1 349 vérifications.
+
 ## Nouveautés 2.12.0 — encaissements durcis, prêt pour la production
 
 - **Retours FlexPay authentifiés par commande** : l'adresse de rappel porte un jeton propre à la commande (HMAC dérivé de `TNB_DATA_KEY`). Un rappel sans le bon jeton est ignoré, sans appel sortant : plus de saturation possible en devinant les références `CMD-AAAA-00001`. Les rappels ont leur propre plafond de débit.

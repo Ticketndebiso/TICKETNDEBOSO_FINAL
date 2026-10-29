@@ -1,0 +1,16 @@
+// 2.13.0 : le contrôle avant mise en production accepte une configuration saine et refuse chaque erreur dangereuse.
+// Autonome : node server/tests/preflight.test.mjs
+import { preflight } from '../preflight.mjs';
+import { check, finish } from './qa-outils.mjs';
+
+const good = { APP_ENV: 'production', NODE_ENV: 'production', SETUP_CODE: 'Kinshasa-Gombe-2026-code', COOKIE_SECURE: 'true', PUBLIC_URL: 'https://billets.exemple.cd', TRUST_PROXY: 'true', REQUIRE_2FA: 'true', PAYMENT_PROVIDER: 'flexpay', FLEXPAY_ENV: 'live', FLEXPAY_MERCHANT: 'm', FLEXPAY_TOKEN: 't', VERIFICATION: 'off', MYSQL_URL: 'mysql://tnb:UnMotDePasseLongEtUnique1@db:3306/tnb', TNB_DATA_KEY: 'a3f9c1d27b8e4f60915ac2e7d4b8f013a3f9c1d27b8e4f60915ac2e7d4b8f013', BACKUP_DIR: '/b', BACKUP_MIRROR_DIR: '/m' };
+let r = preflight(good);
+check(r.blocking.length === 0 && r.warnings.length === 1, 'configuration saine (seul avertissement : VERIFICATION=off) : prête, sans avertissement', r);
+const broken = (k, v) => preflight({ ...good, [k]: v }).blocking.length > 0;
+for (const [k, v, why] of [['APP_ENV', '', 'mode exploitation absent'], ['SETUP_CODE', 'court', 'code d\'installation faible'], ['SETUP_CODE', 'CHANGEZ-MOI-VITE-SVP', 'code d\'exemple'], ['COOKIE_SECURE', 'false', 'cookies non sécurisés'], ['PUBLIC_URL', 'http://x.cd', 'site en http'], ['TRUST_PROXY', '', 'proxy non déclaré'], ['REQUIRE_2FA', 'false', 'sans double authentification'], ['PAYMENT_PROVIDER', 'simulation', 'paiement simulé'], ['FLEXPAY_ENV', 'sandbox', 'argent fictif'], ['FLEXPAY_TOKEN', '', 'jeton FlexPay absent'], ['MYSQL_URL', '', 'sans base MySQL'], ['MYSQL_URL', 'pas une adresse', 'adresse de base illisible'], ['TNB_DATA_KEY', 'trop-courte', 'clé de chiffrement courte'], ['TNB_DATA_KEY', '', 'clé de chiffrement absente'], ['VERIFICATION', 'console', 'codes affichés dans le journal'], ['VERIFICATION', '', 'SMS et e-mail non configurés']]) {
+  check(broken(k, v), `refusé : ${why}`);
+}
+r = preflight({ ...good, MYSQL_URL: 'mysql://root:court@db:3306/tnb', BACKUP_MIRROR_DIR: '', VERIFICATION: 'off' });
+check(r.blocking.length === 0 && r.warnings.length >= 4, `avertissements (root, mot de passe court, pas de copie, comptes non vérifiés) : ${r.warnings.length}`);
+check(!JSON.stringify(preflight(good)).includes(good.TNB_DATA_KEY) && !JSON.stringify(preflight(good)).includes('UnMotDePasse'), 'aucun secret n\'apparaît dans le rapport');
+finish('Contrôle avant mise en production (2.13.0)');

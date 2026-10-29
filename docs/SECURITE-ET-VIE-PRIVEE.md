@@ -251,6 +251,10 @@ par l'administrateur, événement par événement) ; l'état complet est renvoy�
 de grands stades) ; la surveillance externe et la copie hors site sont à mettre en place par l'exploitant
 (docs/PRODUCTION.md, section 10).
 
+### Version 2.13.0 (29 octobre 2026) : revue finale
+
+Relecture défensive de la 2.12.0 avant la mise en production : secrets absents du dépôt (`.env*` ignorés), en-têtes (X-Frame-Options, Referrer-Policy, Permissions-Policy, CSP, HSTS), cookies, jeton des rappels FlexPay comparé en temps constant, comptes Mobile Money, export CSV protégé contre les formules, garde-fous de démarrage. **Aucune nouvelle faille.** Ajouts : `npm run preflight` (refuse une configuration dangereuse avant le démarrage, sans afficher de secret) et file d'attente réseau agrandie. **Toujours à faire** : audit externe, copie des sauvegardes hors du serveur, exercice de restauration, test de charge sur la vraie machine. Voir [RAPPORT-MISE-EN-PRODUCTION.md](RAPPORT-MISE-EN-PRODUCTION.md).
+
 ### Version 2.12.0 (26 octobre 2026) : audit des encaissements et corrections
 
 Revue du circuit d'argent (paiement, rappels, reversements, comptes de l'entreprise, sauvegardes) avec essais défensifs. Corrigé ou ajouté :

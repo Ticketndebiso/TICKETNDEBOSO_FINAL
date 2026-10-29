@@ -271,7 +271,7 @@ server.headersTimeout = 20_000;
 server.requestTimeout = 120_000;
 server.keepAliveTimeout = 10_000;
 server.maxHeadersCount = 100;
-server.listen(PORT, HOST, () => {
+server.listen(PORT, HOST, 1024, () => { // 2.13.0 : file d’attente de 1 024 connexions (pic d’entrée de stade) au lieu de 511
   console.log(`Ticket Nde Biso prêt sur http://${HOST}:${PORT} (données : ${store.file === 'MySQL' ? 'MySQL' : store.file})${STRICT ? ' — mode EXPLOITATION' : ''}`);
   if (payment.name === 'simulation') console.warn('⚠ Vente en ligne en MODE TEST (paiements simulés, aucun argent encaissé). En production : PAYMENT_PROVIDER=flexpay ou off.');
   else console.log(`Vente en ligne : ${payment.label}${payment.configProblem ? ` — À CORRIGER : ${payment.configProblem}` : ''}`);
