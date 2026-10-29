@@ -36,6 +36,7 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 - **`npm run preflight`** : vérifie la configuration (HTTPS, double authentification, FlexPay réel, MySQL, clé `TNB_DATA_KEY`, messagerie) avant le démarrage, avec les mêmes règles que le serveur et des avertissements en plus ; il n'affiche aucun secret. Exemple : `npm run preflight -- --docker --env-file deploy/.env.production`.
 - **Test de charge** (`charge.test.mjs`) : 3 000 billets scannés par 12 portiques, environ 600 scans par seconde en test, aucune double entrée.
 - File d'attente réseau du serveur portée à 1 024 connexions.
+- **Achat lié à la confirmation Mobile Money** : le billet n'existe que si FlexPay confirme le paiement de cette commande (référence, montant, devise recoupés). Le client voit sa preuve de paiement (date, n° de transaction) avec ses billets. Parcours détaillé dans [docs/ENCAISSEMENTS-MOBILE-MONEY.md](docs/ENCAISSEMENTS-MOBILE-MONEY.md) ; test `achat-mobile-money.test.mjs`.
 - **Rapport de mise en production** : [docs/RAPPORT-MISE-EN-PRODUCTION.md](docs/RAPPORT-MISE-EN-PRODUCTION.md) (conclusion, risques restants, liste de passage). 34 suites, 1 349 vérifications.
 
 ## Nouveautés 2.12.0 — encaissements durcis, prêt pour la production
