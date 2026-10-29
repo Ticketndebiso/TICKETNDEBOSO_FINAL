@@ -169,7 +169,7 @@ FLEXPAY_CHECK_URL=https://backend.flexpay.cd/api/rest/v1
 
 Puis :
 
-1. **Déclarez chez FlexPay l'adresse de retour (« callback »)** : `https://billets.mondomaine.cd/api/payments/flexpay/callback`.
+1. **Adresse de retour (« callback »)** : depuis la 2.12.0, le serveur envoie lui-même à FlexPay, pour chaque commande, une adresse de retour qui porte un jeton propre à la commande (`https://billets.mondomaine.cd/api/payments/flexpay/callback?t=…`). Vous n'avez rien à déclarer ; si FlexPay exige une adresse fixe dans son espace, indiquez celle sans jeton : elle sera ignorée par le serveur (un retour sans jeton valide ne déclenche rien), et la vérification se fait de toute façon auprès de FlexPay.
 2. Appliquez les nouvelles valeurs :
 
    ```bash
@@ -192,7 +192,7 @@ Puis :
 
 *Pour un développeur* : l'intégration se trouve dans `server/payments.mjs`.
 
-- `initiate` lance un paiement Mobile Money ou carte.
+- `initiate` lance un paiement Mobile Money .
 - `check` vérifie un paiement.
 - Un autre agrégateur (CinetPay, MaxiCash…) s'ajoute en écrivant un fournisseur avec ces deux fonctions.
 
