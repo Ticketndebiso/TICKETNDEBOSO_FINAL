@@ -43,7 +43,7 @@ Verdict par domaine :
 1. **Régler la facturation GitHub**, relancer la CI sur la PR de la 2.13.0 : tout doit être vert (compilation, MySQL, Docker).
 2. **Contrat FlexPay signé** ; obtenir les clés réelles, les frais exacts et le délai de reversement ; faire **un vrai paiement de test** sur chaque opérateur (M-Pesa, Orange Money, Airtel Money, Afrimoney) puis rapprocher avec le relevé.
 3. **Avis d'un juriste** (agrément de la BCC pour la collecte, convention avec les organisateurs).
-4. Lancer `npm run preflight -- --env-file deploy/.env.production` : « PRÊT » exigé.
+4. Lancer `npm run preflight -- --docker --env-file deploy/.env.production` : « PRÊT » exigé.
 5. **Configurer les quatre comptes Mobile Money** (Chef d'entreprise ou Admin financier, confirmation par l'autre pour tout changement).
 6. **Clé `TNB_DATA_KEY`** : générée une fois, **copie hors du serveur** (coffre ou gestionnaire de mots de passe). Une clé perdue rend les données chiffrées illisibles.
 7. **Sauvegardes** : copie quotidienne **hors du serveur** et **exercice de restauration** réussi avant l'ouverture.

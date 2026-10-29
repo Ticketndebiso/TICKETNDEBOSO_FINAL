@@ -1,6 +1,6 @@
 // 2.13.0 : le contrôle avant mise en production accepte une configuration saine et refuse chaque erreur dangereuse.
 // Autonome : node server/tests/preflight.test.mjs
-import { preflight } from '../preflight.mjs';
+import { preflight, fromCompose } from '../preflight.mjs';
 import { check, finish } from './qa-outils.mjs';
 
 const good = { APP_ENV: 'production', NODE_ENV: 'production', SETUP_CODE: 'Kinshasa-Gombe-2026-code', COOKIE_SECURE: 'true', PUBLIC_URL: 'https://billets.exemple.cd', TRUST_PROXY: 'true', REQUIRE_2FA: 'true', PAYMENT_PROVIDER: 'flexpay', FLEXPAY_ENV: 'live', FLEXPAY_MERCHANT: 'm', FLEXPAY_TOKEN: 't', VERIFICATION: 'off', MYSQL_URL: 'mysql://tnb:UnMotDePasseLongEtUnique1@db:3306/tnb', TNB_DATA_KEY: 'a3f9c1d27b8e4f60915ac2e7d4b8f013a3f9c1d27b8e4f60915ac2e7d4b8f013', BACKUP_DIR: '/b', BACKUP_MIRROR_DIR: '/m' };
@@ -13,4 +13,11 @@ for (const [k, v, why] of [['APP_ENV', '', 'mode exploitation absent'], ['SETUP_
 r = preflight({ ...good, MYSQL_URL: 'mysql://root:court@db:3306/tnb', BACKUP_MIRROR_DIR: '', VERIFICATION: 'off' });
 check(r.blocking.length === 0 && r.warnings.length >= 4, `avertissements (root, mot de passe court, pas de copie, comptes non vérifiés) : ${r.warnings.length}`);
 check(!JSON.stringify(preflight(good)).includes(good.TNB_DATA_KEY) && !JSON.stringify(preflight(good)).includes('UnMotDePasse'), 'aucun secret n\'apparaît dans le rapport');
+// Installation Docker : le fichier .env.production seul est complété comme le fait le compose
+const dock = { DOMAINE: 'billets.exemple.cd', SETUP_CODE: good.SETUP_CODE, TNB_DATA_KEY: good.TNB_DATA_KEY, MYSQL_PASSWORD: 'UnMotDePasseLongEtUnique1', PAYMENT_PROVIDER: 'flexpay', FLEXPAY_MERCHANT: 'm', FLEXPAY_TOKEN: 't', VERIFICATION: 'off', BACKUP_MIRROR_DIR: '/m' };
+r = preflight(fromCompose(dock));
+check(r.blocking.length === 0, 'installation Docker : un .env.production complet est reconnu prêt', r.blocking);
+check(preflight(fromCompose({ ...dock, MYSQL_PASSWORD: '' })).blocking.length > 0, 'installation Docker : mot de passe MySQL absent refusé');
+check(preflight(fromCompose({ ...dock, DOMAINE: '' })).blocking.length > 0, 'installation Docker : domaine absent refusé');
+check(preflight(fromCompose({ ...dock, FLEXPAY_TOKEN: '' })).blocking.length > 0, 'installation Docker : jeton FlexPay absent refusé');
 finish('Contrôle avant mise en production (2.13.0)');

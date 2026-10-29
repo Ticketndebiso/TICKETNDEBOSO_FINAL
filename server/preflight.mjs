@@ -1,9 +1,27 @@
 #!/usr/bin/env node
 // 2.13.0 : contrôle avant mise en production. Ne démarre rien, ne se connecte à rien : il lit la configuration
-// (variables d'environnement ou fichier : node server/preflight.mjs --env-file /chemin/ticketndebiso.env)
+// (variables d'environnement ou fichier : node server/preflight.mjs --env-file /chemin/ticketndebiso.env ;
+// installation Docker : node server/preflight.mjs --docker --env-file deploy/.env.production)
 // et dit si le serveur acceptera de démarrer en exploitation, avec des avertissements en plus.
 // Code de sortie : 0 = prêt, 1 = au moins un point bloquant. Aucun secret n'est affiché.
 import { createNotifier } from './notify.mjs';
+
+/**
+ * Installation Docker (deploy/docker-compose.production.yml) : le fichier .env.production ne contient pas tout ;
+ * le compose ajoute lui-même APP_ENV, COOKIE_SECURE, TRUST_PROXY, PUBLIC_URL, MYSQL_URL et des valeurs par défaut.
+ * Cette fonction reproduit ce calcul pour que le contrôle voie ce que verra le serveur.
+ */
+export function fromCompose(f) {
+  const d = (k, v) => (f[k] === undefined || f[k] === '' ? v : f[k]);
+  const enc = encodeURIComponent;
+  return {
+    ...f, APP_ENV: 'production', NODE_ENV: 'production', COOKIE_SECURE: 'true', TRUST_PROXY: 'true',
+    REQUIRE_2FA: d('REQUIRE_2FA', 'true'), PAYMENT_PROVIDER: d('PAYMENT_PROVIDER', 'flexpay'), FLEXPAY_ENV: d('FLEXPAY_ENV', 'live'),
+    VERIFICATION: d('VERIFICATION', 'on'), BACKUP_DIR: '/data/sauvegardes',
+    PUBLIC_URL: f.DOMAINE ? `https://${f.DOMAINE}` : '',
+    MYSQL_URL: f.MYSQL_PASSWORD ? `mysql://${enc(d('MYSQL_USER', 'tnb'))}:${enc(f.MYSQL_PASSWORD)}@mysql:3306/${enc(d('MYSQL_DATABASE', 'ticketndebiso'))}` : '',
+  };
+}
 
 export function preflight(env) {
   const blocking = [], warnings = [], ok = [];
@@ -49,7 +67,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (i > 0) {
     try { process.loadEnvFile(process.argv[i + 1]); } catch (e) { console.error(`Fichier illisible : ${e.message}`); process.exit(2); }
   }
-  const { blocking, warnings, ok } = preflight(process.env);
+  const { blocking, warnings, ok } = preflight(process.argv.includes('--docker') ? fromCompose(process.env) : process.env);
   for (const t of ok) console.log(`  ✓ ${t}`);
   for (const t of warnings) console.log(`  ! ${t}`);
   for (const t of blocking) console.log(`  ✗ ${t}`);

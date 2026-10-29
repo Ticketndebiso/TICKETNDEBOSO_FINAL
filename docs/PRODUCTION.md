@@ -110,7 +110,7 @@ nano .env.production
 Avant de démarrer, lancez le contrôle : il lit le fichier sans rien démarrer ni afficher de secret.
 
 ```bash
-node server/preflight.mjs --env-file deploy/.env.production
+node server/preflight.mjs --docker --env-file deploy/.env.production
 ```
 
 `PRÊT` s'affiche si tout passe ; `NON PRÊT` liste les points bloquants. Lisez aussi les avertissements (utilisateur MySQL « root », pas de copie des sauvegardes sur un second disque). Liste complète avant l'ouverture : [RAPPORT-MISE-EN-PRODUCTION.md](RAPPORT-MISE-EN-PRODUCTION.md).

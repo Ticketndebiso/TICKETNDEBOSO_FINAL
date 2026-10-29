@@ -33,7 +33,7 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 ## Nouveautés 2.13.0 — version finale : contrôle avant production et test de charge
 
-- **`npm run preflight`** : vérifie la configuration (HTTPS, double authentification, FlexPay réel, MySQL, clé `TNB_DATA_KEY`, messagerie) avant le démarrage, avec les mêmes règles que le serveur et des avertissements en plus ; il n'affiche aucun secret. Exemple : `npm run preflight -- --env-file deploy/.env.production`.
+- **`npm run preflight`** : vérifie la configuration (HTTPS, double authentification, FlexPay réel, MySQL, clé `TNB_DATA_KEY`, messagerie) avant le démarrage, avec les mêmes règles que le serveur et des avertissements en plus ; il n'affiche aucun secret. Exemple : `npm run preflight -- --docker --env-file deploy/.env.production`.
 - **Test de charge** (`charge.test.mjs`) : 3 000 billets scannés par 12 portiques, environ 600 scans par seconde en test, aucune double entrée.
 - File d'attente réseau du serveur portée à 1 024 connexions.
 - **Rapport de mise en production** : [docs/RAPPORT-MISE-EN-PRODUCTION.md](docs/RAPPORT-MISE-EN-PRODUCTION.md) (conclusion, risques restants, liste de passage). 34 suites, 1 349 vérifications.
