@@ -8,7 +8,7 @@ publié, la section n'apparaît pas.
 ![Section « Ils nous font confiance » sur la page d'accueil](images/partenaires/accueil-partenaires.png)
 
 > **Depuis la 2.7.0, le plus simple** : **Administration › Personnalisation › Partenaires** → nom, lien
-> `https://` facultatif, image (PNG, JPEG, WebP ou SVG sans script, 1 Mo au plus) → **Ajouter**. Le bouton
+> `https://` facultatif, image (toute taille : elle est adaptée automatiquement ; un SVG est converti en PNG) → **Ajouter**. Le bouton
 > **Retirer** enlève un logo. La section « Ils nous font confiance » est toujours visible sur la page d'accueil ;
 > sans logo, elle invite les entreprises à devenir partenaires. La méthode par dossier ci-dessous reste valable.
 

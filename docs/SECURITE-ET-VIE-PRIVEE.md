@@ -293,7 +293,7 @@ remboursement, suite de tests du serveur). Points corrigés touchant l'argent ou
 | Faible | Nom des acheteurs à rembourser visible par le Chef d'entreprise et le Responsable commercial | Initiales seulement ; nom et téléphone pour l'Admin financier |
 
 Logo de la marque (nouveau) : ajouté par l'administrateur seul ; type et signature du fichier vérifiés (une page
-renommée en image est refusée), SVG refusé, métadonnées JPEG retirées, 300 Ko au plus ; servi avec une politique
+renommée en image est refusée), SVG refusé, métadonnées JPEG retirées, 300 Ko au plus côté serveur (le navigateur adapte d'abord l'image choisie, quelle que soit sa taille) ; servi avec une politique
 de sécurité qui interdit tout contenu actif ; ajout et retrait tracés au journal d'audit.
 
 ### Version 2.10.1 (16 octobre 2026) : annulation et remboursements, données des agents
