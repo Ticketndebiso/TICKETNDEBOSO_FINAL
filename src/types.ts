@@ -363,6 +363,9 @@ export interface EventTicketPass {
   holderName: string;
   holderPhone: string;
   holderEmail?: string;
+  /** 2.13.0 : invitation (billet gratuit et nominatif, modèle pré-établi). */
+  isInvitation?: boolean;
+  invitation?: { template: string; guestName: string; seat: number; seats: number; message: string; note?: string; hostName?: string };
   pricePaidUSD: number;
   platformFeeUSD: number;
   netOrganizerUSD: number;

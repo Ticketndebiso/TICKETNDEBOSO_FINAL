@@ -142,6 +142,8 @@ export interface ServerSettings extends Partial<Brand> {
   phone?: string;
   defaultCommissionPercent?: number;
   maxDiscountPercent?: number;
+  /** 2.13.0 : invitations gratuites autorisées aux organisateurs (% de la capacité). */
+  maxInvitationPercent?: number;
   promoCodes?: PromoCode[];
   gates?: string[];
   rates: { USD: number; CDF: number; XOF: number; EUR: number };

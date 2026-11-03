@@ -64,6 +64,7 @@ jobs:
           TNB_VERIFY_TRACKING=1 node server/tests/achat-mobile-money.test.mjs
           node server/tests/preflight.test.mjs
           TNB_VERIFY_TRACKING=1 node server/tests/journal-audit.test.mjs
+          TNB_VERIFY_TRACKING=1 node server/tests/invitations.test.mjs
       - name: Paquet « serveur prêt à lancer »
         run: |
           NAME="TicketNdeBiso-serveur-${TAG}"

@@ -57,6 +57,7 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
     phone: s.phone || '',
     defaultCommissionPercent: String(s.defaultCommissionPercent ?? 8),
     maxDiscountPercent: String(s.maxDiscountPercent ?? 20),
+    maxInvitationPercent: String(s.maxInvitationPercent ?? 10),
     gates: (s.gates || []).join('\n'),
     require2fa: s.require2fa === true,
     retentionMonths: String(s.retentionMonths ?? 24),
@@ -120,6 +121,7 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
       phone: form.phone,
       defaultCommissionPercent: n(form.defaultCommissionPercent),
       maxDiscountPercent: n(form.maxDiscountPercent),
+      maxInvitationPercent: n(form.maxInvitationPercent),
       gates: form.gates.split('\n').map(g => g.trim()).filter(Boolean),
       require2fa: form.require2fa,
       retentionMonths: n(form.retentionMonths),
@@ -430,6 +432,9 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
           </label>
           <label className="space-y-1 font-bold text-slate-700">Remise manuelle maximale pour les organisateurs (%)
             <input inputMode="decimal" value={form.maxDiscountPercent} onChange={e => setForm({ ...form, maxDiscountPercent: e.target.value })} className={`${input} w-full`} />
+          </label>
+          <label className="space-y-1 font-bold text-slate-700">Invitations gratuites autorisées aux organisateurs (% de la capacité)
+            <input inputMode="decimal" value={form.maxInvitationPercent} onChange={e => setForm({ ...form, maxInvitationPercent: e.target.value })} className={`${input} w-full`} />
           </label>
           <fieldset className="min-w-0 space-y-1 font-bold text-slate-700">
             <legend>Taux de change (pour 1 USD){s.ratesUpdatedAt ? ` — mis à jour le ${new Date(s.ratesUpdatedAt).toLocaleDateString('fr-FR')}` : ' — à confirmer'}</legend>

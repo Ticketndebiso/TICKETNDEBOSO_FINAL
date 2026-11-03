@@ -11,7 +11,7 @@ import {
 import {
   CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
-  cancelEvent, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
+  cancelEvent, cancelInvitation, createInvitations, INVITATION_TEMPLATES, invitationCardOf, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
   setBrandLogo, setMomoAccounts, decideMomoChange, reconciliationCsv, setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
   TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, setObjectives, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
@@ -486,6 +486,13 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       return send(res, healthy ? 200 : 503, { ok: healthy });
     }
 
+    // 2.13.0 : modèles d'invitation (organisateurs et administrateur).
+    if (p === '/api/invitation-templates' && m === 'GET') {
+      const { user } = await requireUser(req);
+      if (!['admin', 'organizer'].includes(user.role)) throw new HttpError(403, 'Action non autorisée pour votre rôle.');
+      return send(res, 200, { templates: INVITATION_TEMPLATES, maxPercent: store.read().settings.maxInvitationPercent ?? 10 });
+    }
+
     // Page publique d'un billet (lien envoyé à l'acheteur) : accessible seulement avec la signature.
     if (p === '/api/public/ticket' && m === 'GET') {
       const code = String(url.searchParams.get('c') || '').trim().toUpperCase();
@@ -501,6 +508,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         checkedInAt: pass.checkedInAt || null,
         // 2.9.5 : portique du lot quand le contrôle hors ligne est autorisé (l'acheteur doit s'y présenter).
         entryGate: entryGateOf(db, pass),
+        // 2.13.0 : invitation (habillage du modèle, message de l'organisateur) ; aucun prix.
+        invitation: pass.isInvitation ? invitationCardOf(pass) : undefined,
       });
     }
 
@@ -1318,6 +1327,9 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       ['PATCH', /^\/api\/events\/([\w-]+)$/, (d, u, b, id) => updateEvent(d, u, id, b)],
       ['POST', /^\/api\/passes\/sell$/, (d, u, b) => ({ passes: sellPasses(d, u, b) })],
       ['POST', /^\/api\/batches$/, (d, u, b) => generateBatch(d, u, b)],
+      // 2.13.0 : invitations (billets gratuits et nominatifs, modèles pré-établis).
+      ['POST', /^\/api\/events\/([\w-]+)\/invitations$/, (d, u, b, id) => ({ passes: createInvitations(d, u, id, b) })],
+      ['POST', /^\/api\/invitations\/([\w-]+)\/cancel$/, (d, u, b, id) => cancelInvitation(d, u, id, b)],
       // En exploitation (paiement réel), les billets « achetés » en mode test sont refusés au portique.
       ['POST', /^\/api\/scan$/, (d, u, b) => scan(d, u, b, { rejectTestPasses: !payment.testMode })],
       ['POST', /^\/api\/scan\/sync$/, (d, u, b) => ({ by: u.name, results: syncOfflineScans(d, u, b.scans, { rejectTestPasses: !payment.testMode }) }), notifyOfflineAnomalies],

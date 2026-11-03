@@ -5,6 +5,7 @@
 // plusieurs portiques scannent en même temps.
 import crypto from 'node:crypto';
 import { appendAudit } from './audit.mjs';
+import { INVITATION_TEMPLATES, templateById } from './invitation-templates.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -304,7 +305,7 @@ export function agentPassView(p, offlineAllowed = true, fullName = true) {
     eventId: p.eventId, eventTitle: p.eventTitle, eventDate: p.eventDate, venue: p.venue,
     tierName: p.tierName, holderName: fullName ? p.holderName : initialsOf(p.holderName), status: p.status, checkedInAt: p.checkedInAt, checkedInGate: p.checkedInGate,
     checkedInBy: p.checkedInBy, blacklistReason: p.blacklistReason, rangeIndex: p.rangeIndex, batchNumber: p.batchNumber,
-    isBatchTicket: p.isBatchTicket, testPayment: p.testPayment, scanAttempts: p.scanAttempts,
+    isBatchTicket: p.isBatchTicket, isInvitation: p.isInvitation, testPayment: p.testPayment, scanAttempts: p.scanAttempts,
     offlineGate: p.offlineGate,
     qrSignature: '', holderPhone: '', pricePaidUSD: 0,
   };
@@ -710,6 +711,113 @@ export function sellPasses(db, u, input) {
   gateNewPasses(db, ev);
   audit(db, u, 'Vente billets', `${qty} × ${tier.name} — ${ev.code} — ${holderName} — ${txRef}`);
   return created;
+}
+
+// ---------------------------------------------------------------------------
+// Invitations (2.13.0) : billets GRATUITS et nominatifs, avec modèles pré-établis
+// ---------------------------------------------------------------------------
+export const MAX_INVITATIONS_PER_CALL = 100;
+export const MAX_SEATS_PER_GUEST = 5;
+export const DEFAULT_MAX_INVITATION_PERCENT = 10;
+/** Billet qui n'apporte aucun argent (plage distribuée, invitation) : hors ventes, commissions et remboursements. */
+export const isNoSale = p => !!(p.isBatchTicket || p.isInvitation);
+export { INVITATION_TEMPLATES };
+
+/**
+ * Émet des invitations : un billet par personne (un QR code = une entrée), prix 0, rattaché à une catégorie de
+ * l'événement dont il consomme la place. Un organisateur ne peut inviter que dans la limite de 10 % de la
+ * capacité de l'événement (réglage maxInvitationPercent) ; l'administrateur n'a pas de plafond mais tout est tracé.
+ */
+export function createInvitations(db, u, eventId, input = {}) {
+  requireRole(u, 'admin', 'organizer');
+  const ev = findEvent(db, eventId);
+  notArchived(ev);
+  if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez inviter que sur vos événements.');
+  if (!isEventApproved(ev)) throw new HttpError(409, 'Événement en attente de validation par l\'administrateur : invitations impossibles pour l\'instant.');
+  if (organizerStatusOf(u) && organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
+  if (ev.cancelled) throw new HttpError(409, 'Événement annulé : aucune invitation ne peut plus être émise.');
+  if (ev.status === 'completed') throw new HttpError(400, 'Événement terminé : invitations fermées.');
+  const tpl = templateById(str(input.template, 40));
+  if (!tpl) throw new HttpError(400, 'Modèle d\'invitation inconnu.');
+  const tier = (ev.tiers || []).find(t => t.name === input.tierName);
+  if (!tier) throw new HttpError(400, 'Catégorie introuvable.');
+  const rawGuests = Array.isArray(input.guests) ? input.guests : [];
+  if (!rawGuests.length) throw new HttpError(400, 'Ajoutez au moins un invité.');
+  const seen = new Set();
+  const guests = rawGuests.map((g, i) => {
+    const name = str(g?.name, 120);
+    if (!name) throw new HttpError(400, `Invité n° ${i + 1} : nom obligatoire.`);
+    const rawSeats = g?.seats;
+    const seats = rawSeats === undefined || rawSeats === null || rawSeats === '' ? 1 : Math.floor(num(rawSeats));
+    if (!(seats >= 1 && seats <= MAX_SEATS_PER_GUEST)) throw new HttpError(400, `${name} : entre 1 et ${MAX_SEATS_PER_GUEST} places par invité.`);
+    const phone = str(g?.phone, 40);
+    const key = `${name.toLowerCase()}|${phone}`;
+    if (seen.has(key)) throw new HttpError(400, `Invité en double : ${name}.`);
+    seen.add(key);
+    return { name, phone, seats };
+  });
+  const total = guests.reduce((n, g) => n + g.seats, 0);
+  if (total > MAX_INVITATIONS_PER_CALL) throw new HttpError(400, `Au plus ${MAX_INVITATIONS_PER_CALL} invitations (places comprises) par envoi : ${total} demandées.`);
+  if (total > seatsLeft(db, ev, tier)) throw new HttpError(409, `Plus que ${seatsLeft(db, ev, tier)} place(s) en ${tier.name}.`);
+  const capacity = (ev.tiers || []).reduce((n, t) => n + (t.capacity || 0), 0);
+  const cfg = num(db.settings?.maxInvitationPercent);
+  const pct = Math.min(100, Math.max(0, Number.isFinite(cfg) && db.settings?.maxInvitationPercent !== '' && db.settings?.maxInvitationPercent != null ? cfg : DEFAULT_MAX_INVITATION_PERCENT));
+  const already = unwrap(db.passes).filter(p => p.eventId === ev.id && p.isInvitation && p.status !== 'cancelled').length;
+  const cap = Math.max(1, Math.floor(capacity * pct / 100));
+  if (!isAdmin(u) && already + total > cap) throw new HttpError(409, `Limite d'invitations : ${pct} % de la capacité de l'événement, soit ${cap} (déjà ${already}). Pour plus, contactez l'administrateur.`);
+  checkDailyIssue(db, u, total);
+  const message = str(input.message, 600) || tpl.message;
+  const note = str(input.note, 300) || undefined;
+  const hostName = str(input.hostName, 120) || ev.organizerName || u.name;
+  const ref = nextReference('INV', unwrap(db.passes).map(p => p.transactionReference), 5);
+  const created = [];
+  const used = usedPassCodes();
+  for (const g of guests) {
+    for (let k = 1; k <= g.seats; k++) {
+      created.push(buildPass(db, ev, tier.name, {
+        holderName: g.seats > 1 ? `${g.name} (place ${k}/${g.seats})` : g.name,
+        holderPhone: g.phone,
+        pricePaidUSD: 0, platformFeeUSD: 0, netOrganizerUSD: 0,
+        paymentRail: 'Invitation',
+        transactionReference: ref,
+        isInvitation: true,
+        invitation: { template: tpl.id, templateVersion: 1, guestName: g.name, seat: k, seats: g.seats, message, note, hostName },
+        soldById: u.id, soldByName: u.name, soldByAdmin: isAdmin(u),
+      }, used));
+    }
+  }
+  tier.sold += total;
+  db.passes.unshift(...created);
+  gateNewPasses(db, ev);
+  // Les noms des invités ne sont pas recopiés dans le journal (données personnelles) : seulement le nombre.
+  audit(db, u, 'Invitations émises', `${total} × ${tier.name} (${guests.length} invité(s)) — ${ev.code} — modèle ${tpl.id} — ${ref}`);
+  return created;
+}
+
+/** Carte d'invitation montrée à l'invité (page publique du billet) : habillage du modèle, mot de l'organisateur. Jamais de prix. */
+export function invitationCardOf(pass) {
+  const i = pass.invitation || {};
+  const t = templateById(i.template) || INVITATION_TEMPLATES[0];
+  return { template: { id: t.id, name: t.name, icon: t.icon, title: t.title, colors: t.colors }, guestName: i.guestName || pass.holderName, seat: i.seat || 1, seats: i.seats || 1, note: i.note, hostName: i.hostName };
+}
+
+/** Annule une invitation non utilisée : la place est rendue à la catégorie. */
+export function cancelInvitation(db, u, passId, body = {}) {
+  requireRole(u, 'admin', 'organizer');
+  const p = db.passes.find(x => x.id === passId);
+  if (!p || !p.isInvitation) throw new HttpError(404, 'Invitation introuvable.');
+  const ev = findEvent(db, p.eventId);
+  notArchived(ev);
+  if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez annuler que les invitations de vos événements.');
+  if (p.status === 'cancelled') throw new HttpError(409, 'Invitation déjà annulée.');
+  if (p.status === 'used') throw new HttpError(409, 'Invitation déjà utilisée à l\'entrée : elle ne peut plus être annulée.');
+  p.statusBeforeCancel = p.status;
+  p.status = 'cancelled';
+  p.cancelReason = str(body?.reason, 200) || 'Invitation annulée';
+  const tier = (ev.tiers || []).find(t => t.name === p.tierName);
+  if (tier) tier.sold = Math.max(0, tier.sold - 1);
+  audit(db, u, 'Invitation annulée', `${p.passCode} — ${ev.code} — ${p.cancelReason}`);
+  return p;
 }
 
 export function generateBatch(db, u, body) {
@@ -1186,7 +1294,7 @@ export function cancelEvent(db, u, id, body) {
     p.status = 'cancelled';
     p.cancelReason = `Événement annulé : ${reason}`;
     counts.tickets++;
-    if (!wasTest && !p.onlineSale && !p.isBatchTicket && soldByAdmin(p, admins)) { p.refund = { status: 'due', reason: `Événement annulé : ${reason}` }; counts.guichetToRefund++; }
+    if (!wasTest && !p.onlineSale && !isNoSale(p) && soldByAdmin(p, admins)) { p.refund = { status: 'due', reason: `Événement annulé : ${reason}` }; counts.guichetToRefund++; }
     else if (!p.onlineSale) counts.organizerTickets++;
   }
   for (const o of db.orders || []) {
@@ -1275,7 +1383,7 @@ export function stampSoldByAdmin(db) {
   return n;
 }
 export function collectedByPlatform(p, admins) {
-  if (p.status === 'cancelled' || p.testPayment || p.isBatchTicket) return false;
+  if (p.status === 'cancelled' || p.testPayment || isNoSale(p)) return false;
   return !!p.onlineSale || soldByAdmin(p, admins);
 }
 
@@ -1784,7 +1892,7 @@ export function treasuryOf(db) {
   const z = () => ({ tickets: 0, collectedUSD: 0, commissionUSD: 0, organizersShareUSD: 0 });
   const online = z(), cash = z(), test = z();
   for (const p of db.passes) {
-    if (p.status === 'cancelled' || p.isBatchTicket) continue;
+    if (p.status === 'cancelled' || isNoSale(p)) continue;
     const bucket = p.onlineSale ? (p.testPayment ? test : online) : soldByAdmin(p, admins) && !p.testPayment ? cash : null;
     if (!bucket) continue;
     bucket.tickets++; bucket.collectedUSD += p.pricePaidUSD || 0; bucket.commissionUSD += p.platformFeeUSD || 0; bucket.organizersShareUSD += p.netOrganizerUSD || 0;
@@ -1857,9 +1965,9 @@ export function duesOf(db, eventIds = null) {
   for (const p of db.passes) {
     const d = byEvent.get(p.eventId);
     if (!d || p.status === 'cancelled' || p.testPayment) continue;
-    const platform = p.onlineSale ? d.online : !p.isBatchTicket && soldByAdmin(p, admins) ? d.adminCash : null;
+    const platform = p.onlineSale ? d.online : !isNoSale(p) && soldByAdmin(p, admins) ? d.adminCash : null;
     if (!platform) {
-      if (!p.isBatchTicket) { d.organizerSales.tickets++; d.organizerSales.grossUSD += p.pricePaidUSD || 0; }
+      if (!isNoSale(p)) { d.organizerSales.tickets++; d.organizerSales.grossUSD += p.pricePaidUSD || 0; }
       continue;
     }
     platform.tickets++; platform.grossUSD += p.pricePaidUSD || 0; platform.commissionUSD += p.platformFeeUSD || 0; platform.netUSD += p.netOrganizerUSD || 0;
@@ -1927,7 +2035,7 @@ function linearFit(ys) {
 }
 export function analyticsOf(db, now = Date.now()) {
   const r2 = x => Math.round((x + Number.EPSILON) * 100) / 100;
-  const sales = db.passes.filter(p => p.status !== 'cancelled' && !p.testPayment && !p.isBatchTicket && p.purchasedAt);
+  const sales = db.passes.filter(p => p.status !== 'cancelled' && !p.testPayment && !isNoSale(p) && p.purchasedAt);
   const evById = new Map(db.events.map(e => [e.id, e]));
   // 12 derniers mois (mois en cours compris)
   const months = [];
@@ -2108,6 +2216,12 @@ export function updateSettings(db, u, body) {
     const c = num(body.maxDiscountPercent);
     if (!(c >= 0 && c <= 100)) throw new HttpError(400, 'Remise maximale entre 0 et 100 %.');
     s.maxDiscountPercent = c;
+  }
+  // 2.13.0 : part de la capacité qu'un organisateur peut inviter gratuitement.
+  if (body.maxInvitationPercent !== undefined) {
+    const c = num(body.maxInvitationPercent);
+    if (!(c >= 0 && c <= 50)) throw new HttpError(400, 'Invitations maximales entre 0 et 50 % de la capacité.');
+    s.maxInvitationPercent = c;
   }
   if (Array.isArray(body.gates)) s.gates = body.gates.map(g => str(g, 40)).filter(Boolean).slice(0, 30);
   if (Array.isArray(body.promoCodes)) {

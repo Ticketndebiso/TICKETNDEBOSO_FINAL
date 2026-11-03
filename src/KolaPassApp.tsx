@@ -19,10 +19,11 @@ import { TeamEventsView } from './components/TeamEventsView';
 import { CeoAnalyticsView } from './components/CeoAnalyticsView';
 import { FinanceView } from './components/FinanceView';
 import { AuditView } from './components/AuditView';
+import { InvitationsView } from './components/InvitationsView';
 import { DuesSection } from './components/DuesSection';
 import { formatMoney } from './utils/format';
 
-type Tab = SubTab | 'admin' | 'audit' | 'orders' | 'dashboard' | 'finance' | 'team-events' | 'analytics' | 'reports';
+type Tab = SubTab | 'admin' | 'audit' | 'invitations' | 'orders' | 'dashboard' | 'finance' | 'team-events' | 'analytics' | 'reports';
 type StaffRole = Exclude<ServerUser['role'], 'client'>;
 
 const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de contrôle', ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', finance: 'Admin financier' } as const;
@@ -34,6 +35,7 @@ function tabsFor(role: StaffRole, counts: { batches: number; passes: number; log
     { id: 'events', label: 'Événements & Vente', roles: ['admin', 'organizer'] },
     { id: 'orders', label: `Ventes en ligne${counts.orders ? ` (${counts.orders})` : ''}`, roles: ['admin', 'organizer'] },
     { id: 'batches', label: `Plages (${counts.batches})`, roles: ['admin', 'organizer'] },
+    { id: 'invitations', label: 'Invitations', roles: ['admin', 'organizer'] },
     { id: 'scanner', label: 'Portique (scan)', roles: ['admin', 'organizer', 'agent'] },
     { id: 'passes', label: `Billets (${counts.passes})`, roles: ['admin', 'organizer', 'agent'] },
     { id: 'logs', label: `Journal des scans (${counts.logs})`, roles: ['admin', 'organizer', 'agent'] },
@@ -269,6 +271,8 @@ export const KolaPassApp: React.FC = () => {
           <CeoAnalyticsView analytics={state.analytics} canEdit={user.role === 'ceo'} money={n => formatMoney(n, currency, state.settings.rates)} onChanged={() => refresh(true)} onNotify={notify} />
         ) : tab === 'reports' ? (
           <ReportsView state={state} user={user} roleLabel={ROLE_LABEL[user.role]} currency={currency === 'CDF' ? 'CDF' : 'USD'} />
+        ) : tab === 'invitations' ? (
+          <InvitationsView state={state} onChanged={() => refresh(true)} onNotify={notify} />
         ) : tab === 'audit' ? (
           <AuditView onNotify={notify} />
         ) : tab === 'admin' ? (

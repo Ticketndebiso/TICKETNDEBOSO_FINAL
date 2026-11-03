@@ -18,6 +18,7 @@
     "test:organisateurs": "node server/tests/organisateurs.test.mjs",
     "test:audit": "node server/tests/audit-final.test.mjs",
     "test:journal": "node server/tests/journal-audit.test.mjs",
+    "test:invitations": "node server/tests/invitations.test.mjs",
     "lint": "tsc --noEmit",
     "clean": "rm -rf dist"
   },
