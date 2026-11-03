@@ -17,6 +17,7 @@
     "test:durcissement": "node server/tests/durcissement.test.mjs",
     "test:organisateurs": "node server/tests/organisateurs.test.mjs",
     "test:audit": "node server/tests/audit-final.test.mjs",
+    "test:journal": "node server/tests/journal-audit.test.mjs",
     "lint": "tsc --noEmit",
     "clean": "rm -rf dist"
   },

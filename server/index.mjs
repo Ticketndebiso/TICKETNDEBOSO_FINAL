@@ -32,6 +32,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { createApp, randomSetupCode } from './app.mjs';
+import { appendAudit } from './audit.mjs';
 import { createPaymentProvider } from './payments.mjs';
 import { createNotifier } from './notify.mjs';
 import { createFileStore, loadFileDb, DataFileError } from './store.mjs';
@@ -142,7 +143,7 @@ function applyRescue(d, req) {
     Object.assign(u, { passwordHash: req.passwordHash, mustChangePassword: true, lockedUntil: undefined, failedAttempts: 0 });
   }
   d.sessions = d.sessions.filter(s => s.userId !== u.id);
-  d.audit.unshift({ id: `aud-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: new Date().toISOString(), userId: u.id, userName: 'Système', action: req.action === 'reset-2fa' ? 'Double authentification réinitialisée' : 'Mot de passe réinitialisé', details: `${req.login} (commande de secours sur le serveur)` });
+  appendAudit(d, { id: u.id, name: 'Système', role: 'system' }, req.action === 'reset-2fa' ? 'Double authentification réinitialisée' : 'Mot de passe réinitialisé', `${req.login} (commande de secours sur le serveur)`);
   return true;
 }
 const rescueDir = path.join(DATA_DIR, 'secours');

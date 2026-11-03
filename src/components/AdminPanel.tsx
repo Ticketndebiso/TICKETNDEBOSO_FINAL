@@ -478,14 +478,10 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
       {/* SAUVEGARDES */}
       <BackupPanel onNotify={onNotify} />
 
-      {/* JOURNAL D'ADMINISTRATION */}
+      {/* JOURNAL D'ADMINISTRATION : depuis 2.13.0, onglet « Journal d'audit » (chaîné, complet, exportable). */}
       <section className={box}>
-        <h2 className="text-sm font-black text-slate-900">Journal d'administration (500 dernières actions)</h2>
-        <ul className="max-h-80 overflow-y-auto divide-y divide-slate-100 text-xs">
-          {state.audit.map(a => (
-            <li key={a.id} className="py-1.5"><span className="font-mono text-slate-500">{new Date(a.at).toLocaleString('fr-FR')}</span> — <strong>{a.userName}</strong> : {a.action} <span className="text-slate-500">{a.details}</span></li>
-          ))}
-        </ul>
+        <h2 className="text-sm font-black text-slate-900">Journal d'audit</h2>
+        <p className="text-xs text-slate-600">L'historique complet, chaîné et non modifiable, se consulte dans l'onglet « Journal d'audit » (filtres, vérification d'intégrité, export).</p>
       </section>
     </div>
   );

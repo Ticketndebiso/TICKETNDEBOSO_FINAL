@@ -18,10 +18,11 @@ import { ReportsView } from './components/ReportsView';
 import { TeamEventsView } from './components/TeamEventsView';
 import { CeoAnalyticsView } from './components/CeoAnalyticsView';
 import { FinanceView } from './components/FinanceView';
+import { AuditView } from './components/AuditView';
 import { DuesSection } from './components/DuesSection';
 import { formatMoney } from './utils/format';
 
-type Tab = SubTab | 'admin' | 'orders' | 'dashboard' | 'finance' | 'team-events' | 'analytics' | 'reports';
+type Tab = SubTab | 'admin' | 'audit' | 'orders' | 'dashboard' | 'finance' | 'team-events' | 'analytics' | 'reports';
 type StaffRole = Exclude<ServerUser['role'], 'client'>;
 
 const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de contrôle', ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', finance: 'Admin financier' } as const;
@@ -42,6 +43,7 @@ function tabsFor(role: StaffRole, counts: { batches: number; passes: number; log
     { id: 'analytics', label: 'Analyse et objectifs', roles: ['ceo', 'admin'] },
     { id: 'reports', label: 'Rapports et impressions', roles: ['admin', 'organizer', 'ceo', 'commercial', 'finance'] },
     { id: 'monetization', label: 'Rentabilité', roles: ['admin'] },
+    { id: 'audit', label: 'Journal d\'audit', roles: ['admin', 'ceo'] },
     { id: 'admin', label: 'Administration', roles: ['admin'] },
   ];
   return all.filter(t => t.roles.includes(role));
@@ -267,6 +269,8 @@ export const KolaPassApp: React.FC = () => {
           <CeoAnalyticsView analytics={state.analytics} canEdit={user.role === 'ceo'} money={n => formatMoney(n, currency, state.settings.rates)} onChanged={() => refresh(true)} onNotify={notify} />
         ) : tab === 'reports' ? (
           <ReportsView state={state} user={user} roleLabel={ROLE_LABEL[user.role]} currency={currency === 'CDF' ? 'CDF' : 'USD'} />
+        ) : tab === 'audit' ? (
+          <AuditView onNotify={notify} />
         ) : tab === 'admin' ? (
           <div className="space-y-6">
             <AdminControl state={state} onChanged={() => refresh(true)} onNotify={notify} />

@@ -13,6 +13,7 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { decryptBuffer, encryptBuffer, hasDataKey, isEncryptedBuffer, openSecret, sealDatabaseSecrets } from './auth.mjs';
 import { decodeDb, sealMissing } from './fieldcrypto.mjs';
+import { appendAudit } from './audit.mjs';
 
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
@@ -229,6 +230,8 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
     // 2.12.0 : une sauvegarde ne redirige jamais l'argent : les comptes Mobile Money en vigueur (et leur double validation) sont conservés.
     const momoKept = keepMomoConfig(store.read(), data);
     const carried = carryForward(store.read(), data);
+    // 2.13.0 : le journal d'audit en vigueur est CONSERVÉ tel quel (une sauvegarde ne ramène jamais un vieux journal).
+    const keptAudit = { audit: JSON.parse(JSON.stringify(store.read().audit || [])), head: store.read().auditHead || null, base: store.read().auditBase || null };
     // La version repart au-dessus de l'actuelle : les postes connectés rechargent tout.
     const version = Math.max(store.read().version || 0, data.version || 0) + 1;
     await store.replace({ ...data, version, sessions: [] });
@@ -241,9 +244,9 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
         if (!['pending', 'ceo_approved', 'commercial_approved', 'admin_approved'].includes(p.status)) continue;
         Object.assign(p, { status: 'rejected', completedAt: at, decidedBy: 'Restauration', rejectReason: `Restauration d'une sauvegarde (${note}) : demande à relancer, par précaution contre un double paiement.` });
       }
-      d.audit ||= [];
-      d.audit.unshift({ id: `aud-${crypto.randomBytes(6).toString('hex')}`, at, userName: by || 'Administrateur', action: 'Restauration : faits repris depuis l\'état précédent',
-        details: `${note} — reversements payés : ${carried.payouts} ; virements et dépôts : ${carried.transfers} ; commandes payées ou à rembourser : ${carried.orders} ; billets ajoutés : ${carried.passesAdded} ; entrées au portique : ${carried.passesUsed} ; plages : ${carried.batches} ; comptes Mobile Money : ${momoKept ? 'conservés (état actuel)' : 'ceux de la sauvegarde'}` });
+      d.audit = keptAudit.audit; d.auditHead = keptAudit.head; d.auditBase = keptAudit.base;
+      appendAudit(d, { name: by || 'Administrateur', role: 'admin' }, 'Restauration : faits repris depuis l\'état précédent',
+        `${note} — reversements payés : ${carried.payouts} ; virements et dépôts : ${carried.transfers} ; commandes payées ou à rembourser : ${carried.orders} ; billets ajoutés : ${carried.passesAdded} ; entrées au portique : ${carried.passesUsed} ; plages : ${carried.batches} ; comptes Mobile Money : ${momoKept ? 'conservés (état actuel)' : 'ceux de la sauvegarde'} ; journal d\'audit : conservé`);
     });
     await store.flush?.();
     log(`Sauvegarde restaurée (${note}) — état précédent conservé dans ${safety.name} ; repris : ${JSON.stringify(carried)}`);

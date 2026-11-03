@@ -21,6 +21,7 @@ import { BackupError, validBackupData } from './backups.mjs';
 import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed } from './verification.mjs';
 import { createVisitCounter } from './visits.mjs';
+import { auditActions, auditCsv, searchAudit, verifyAudit, withAuditContext } from './audit.mjs';
 import { FilterError } from './filters.mjs';
 import { archiveOverview, buildArchive, commitArchive, readArchiveFile, restoreArchive, writeArchiveFile } from './archives.mjs';
 
@@ -855,6 +856,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const x = d.users.find(y => y.id === u.id);
         Object.assign(x, { failedAttempts: 0, lockedUntil: undefined, lastLoginAt: new Date().toISOString() });
         if (rehash) x.passwordHash = rehash;
+        if (x.role !== CLIENT) audit(d, x, 'Connexion', `${x.login}${x.totpEnabled ? ' (double authentification)' : ''}`);
       });
       const cookie = await createSession(res, u.id);
       return send(res, 200, { user: selfView(store.read().users.find(x => x.id === u.id)) }, { 'Set-Cookie': cookie });
@@ -862,7 +864,15 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
 
     if (p === '/api/auth/logout' && m === 'POST') {
       const token = cookieOf(req);
-      if (token) { const h = hashToken(token); await store.write(d => { d.sessions = d.sessions.filter(s => s.tokenHash !== h); }); }
+      if (token) {
+        const h = hashToken(token);
+        await store.write(d => {
+          const ses = d.sessions.find(x => x.tokenHash === h);
+          const who = ses && d.users.find(x => x.id === ses.userId);
+          if (who && who.role !== CLIENT) audit(d, who, 'Déconnexion', who.login);
+          d.sessions = d.sessions.filter(x => x.tokenHash !== h);
+        });
+      }
       return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
     }
 
@@ -1252,6 +1262,29 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="rapprochement-paiements.csv"', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
       return res.end(csv);
     }
+    // 2.13.0 : journal d'audit — consultation filtrée, vérification de la chaîne, export CSV.
+    // Administrateur et Chef d'entreprise (celui qui contrôle l'administrateur). Chaque consultation sensible est elle-même tracée.
+    if ((p === '/api/audit' || p === '/api/audit/verify' || p === '/api/audit/export.csv') && m === 'GET') {
+      const s = await requireUser(req);
+      requireConfirmed(s);
+      if (!['admin', 'ceo'].includes(s.user.role)) throw new HttpError(403, 'Le journal d\'audit est réservé à l\'administrateur et au chef d\'entreprise.');
+      const filters = Object.fromEntries(url.searchParams);
+      const find = f => { try { return searchAudit(store.read(), f); } catch (e) { throw new HttpError(e.status || 400, e.message); } };
+      if (p === '/api/audit') {
+        const r = find(filters);
+        return send(res, 200, { total: r.total, offset: r.offset, limit: r.limit, items: r.items, actions: auditActions(store.read()), head: store.read().auditHead || null });
+      }
+      if (p === '/api/audit/verify') {
+        const r = verifyAudit(store.read());
+        await store.write(d => audit(d, d.users.find(x => x.id === s.user.id), 'Vérification du journal d\'audit', r.ok ? `chaîne intacte (${r.chained} lignes)` : `${r.issues.length} anomalie(s) : ${r.issues[0].problem}`));
+        return send(res, 200, r);
+      }
+      const r = find({ ...filters, limit: 1000 });
+      const rows = r.all.slice(0, 100_000);
+      await store.write(d => audit(d, d.users.find(x => x.id === s.user.id), 'Export du journal d\'audit', `${rows.length} ligne(s)${r.all.length > rows.length ? ` sur ${r.all.length}` : ''}`));
+      res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="journal-audit.csv"', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+      return res.end(auditCsv(rows));
+    }
     // 2.12.0 : seconde validation d'une modification des comptes (l'autre de Chef d'entreprise / Admin financier).
     if ((p === '/api/settings/momo/confirm' || p === '/api/settings/momo/reject') && m === 'POST') {
       const s = await requireUser(req);
@@ -1475,7 +1508,10 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         if (req.method !== 'GET' && !url.pathname.startsWith('/api/payments/') && req.headers['x-requested-with'] !== 'kolapass') {
           throw new HttpError(403, 'Requête refusée.');
         }
-        await handleApi(req, res, url);
+        // 2.13.0 : chaque action tracée dans le journal d'audit porte l'adresse et un numéro de requête (X-Request-Id).
+        const reqId = crypto.randomBytes(5).toString('hex');
+        res.setHeader('X-Request-Id', reqId);
+        await withAuditContext({ ip: clientIp(req), req: reqId }, () => handleApi(req, res, url));
       } catch (err) {
         if (res.headersSent) return;
         if (err instanceof HttpError) return send(res, err.status, { error: err.message, ...(err.extra || {}) });

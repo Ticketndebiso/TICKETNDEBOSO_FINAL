@@ -4,6 +4,7 @@
 // billets et valide les entrées. Un billet ne peut donc être validé qu'une seule fois, même si
 // plusieurs portiques scannent en même temps.
 import crypto from 'node:crypto';
+import { appendAudit } from './audit.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -158,9 +159,9 @@ export function publicUser(u) {
   return rest;
 }
 
+/** Trace une action dans le journal d'audit chaîné (voir audit.mjs). */
 export function audit(db, user, action, details) {
-  db.audit.unshift({ id: newId('aud'), at: nowIso(), userId: user?.id, userName: user?.name || 'Système', action, details });
-  if (db.audit.length > 5000) db.audit.length = 5000;
+  appendAudit(db, user, action, details);
 }
 
 // ---------------------------------------------------------------------------
@@ -2229,7 +2230,7 @@ function anonymizeClients(db, users, reason, { cleanAudit }) {
   if (cleanAudit) {
     for (const a of db.audit) {
       if (ids.has(a.userId)) a.userName = label;
-      if (traces.some(t => String(a.details).includes(t))) a.details = traces.reduce((d, t) => d.split(t).join(ANON), String(a.details));
+      if (traces.some(t => String(a.details).includes(t))) { a.details = traces.reduce((d, t) => d.split(t).join(ANON), String(a.details)); a.anonymized = true; }
     }
   }
   db.sessions = db.sessions.filter(s => !ids.has(s.userId));
@@ -2276,6 +2277,8 @@ export function applyRetention(db, now = Date.now()) {
       a.ipMasked = true; n++;
     }
     IP_RE.lastIndex = 0;
+    // 2.13.0 : l'adresse enregistrée à part est masquée à la même échéance (la chaîne du journal reste valable).
+    if (a.ip && Date.parse(a.at) < cutoff) { a.ip = undefined; a.ipMasked = true; n++; }
   }
   for (const u of db.users) if (u.contractAcceptedIp && Date.parse(u.contractAcceptedAt) < cutoff) { u.contractAcceptedIp = undefined; n++; }
   // Messages du formulaire de contact : supprimés après la même durée.
@@ -2293,6 +2296,7 @@ export function retentionDue(db, now = Date.now()) {
   const cutoff = now - months * 30.44 * 86400_000;
   if (db.events.some(e => !e.personalDataPurgedAt && Date.parse(e.eventDate) < cutoff)) return true;
   if (db.audit.some(a => !a.anonymized && a.action === 'Vente billets' && Date.parse(a.at) < cutoff)) return true;
+  if (db.audit.some(a => a.ip && Date.parse(a.at) < cutoff)) return true;
   if ((db.messages || []).some(m => Date.parse(m.at) < cutoff)) return true;
   const lastOrder = lastOrderByUser(db);
   return db.users.some(u => u.role === CLIENT && !u.deletedAt && (lastActivity(u, lastOrder) || Infinity) < cutoff);

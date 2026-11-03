@@ -161,7 +161,16 @@ export interface ServerSettings extends Partial<Brand> {
   financeEmail?: string;
 }
 
-export interface AuditEntry { id: string; at: string; userName: string; action: string; details: string }
+export interface AuditEntry {
+  id: string; at: string; userName: string; action: string; details: string;
+  /** 2.13.0 : journal chaîné (numéro d'ordre, adresse, requête, empreintes). */
+  seq?: number; role?: string; ip?: string; req?: string; hash?: string; prev?: string;
+}
+export interface AuditVerification {
+  ok: boolean; total: number; chained: number; legacy: number; masked: number; sealed: boolean;
+  firstSeq: number | null; lastSeq: number | null;
+  issues: Array<{ seq?: number; id?: string; at?: string; problem: string }>;
+}
 
 // ----- Vente en ligne -----
 export interface PublicTier { name: string; priceUSD: number; available: number }

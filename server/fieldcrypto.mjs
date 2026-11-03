@@ -24,7 +24,7 @@ export const SENSITIVE = {
   events: ['organizerPhone'],
   batches: ['distributorName', 'distributorPhone'],
   logs: ['holderName'],
-  audit: ['userName', 'details'],
+  audit: ['userName', 'details', 'ip'],
   messages: ['name', 'email', 'phone', 'message'],
 };
 const PATHS = Object.fromEntries(Object.entries(SENSITIVE).map(([k, v]) => [k, v.map(p => p.split('.'))]));

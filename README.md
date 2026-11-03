@@ -38,7 +38,8 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 - File d'attente réseau du serveur portée à 1 024 connexions.
 - **Logo de toute taille** : l'administrateur choisit n'importe quelle image (même plusieurs mégaoctets, PNG, JPEG, WebP, GIF ou SVG) ; elle est adaptée automatiquement une seule fois, avant l'envoi (512 px au plus, proportions et transparence gardées, poids réduit sous la limite du serveur). Même chose pour les logos des partenaires. Le serveur garde sa limite de 300 Ko et son contrôle du fichier.
 - **Achat lié à la confirmation Mobile Money** : le billet n'existe que si FlexPay confirme le paiement de cette commande (référence, montant, devise recoupés). Le client voit sa preuve de paiement (date, n° de transaction) avec ses billets. Parcours détaillé dans [docs/ENCAISSEMENTS-MOBILE-MONEY.md](docs/ENCAISSEMENTS-MOBILE-MONEY.md) ; test `achat-mobile-money.test.mjs`.
-- **Rapport de mise en production** : [docs/RAPPORT-MISE-EN-PRODUCTION.md](docs/RAPPORT-MISE-EN-PRODUCTION.md) (conclusion, risques restants, liste de passage). 34 suites, 1 349 vérifications.
+- **Journal d'audit chaîné et non modifiable** : toute action est inscrite (compte, rôle, date, adresse), connexions du personnel comprises ; chaque ligne est liée à la précédente par une empreinte, une falsification ou une suppression est détectée, une restauration de sauvegarde conserve le journal. Nouvel onglet **Journal d'audit** (administrateur et chef d'entreprise) : filtres, vérification d'intégrité, export CSV. Voir [docs/JOURNAL-AUDIT.md](docs/JOURNAL-AUDIT.md) ; test `journal-audit.test.mjs`.
+- **Rapport de mise en production** : [docs/RAPPORT-MISE-EN-PRODUCTION.md](docs/RAPPORT-MISE-EN-PRODUCTION.md) (conclusion, risques restants, liste de passage). 35 suites, 1 410 vérifications.
 
 ## Nouveautés 2.12.0 — encaissements durcis, prêt pour la production
 
