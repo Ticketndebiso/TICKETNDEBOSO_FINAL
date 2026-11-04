@@ -17,7 +17,8 @@ export const KycReviewView: React.FC<Props> = ({ onNotify }) => {
     try {
       const r = await fetch(`/api/admin/kyc/${id}/document`, { credentials: 'same-origin' });
       if (!r.ok) throw new Error('Pièce introuvable.');
-      setImg(m => ({ ...m, [id]: URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: r.headers.get('content-type') || 'image/jpeg' })) }));
+      const url = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: r.headers.get('content-type') || 'image/jpeg' }));
+      setImg(m => ({ ...m, [id]: url }));
     } catch (e: any) { onNotify('error', e.message); }
   };
   const decide = async (id: string, decision: 'approved' | 'rejected') => {
