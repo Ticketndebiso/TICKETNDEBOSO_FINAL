@@ -1172,6 +1172,9 @@ export function createOrder(db, u, input, { provider }) {
 }
 
 /** Paiement confirmé : émission des billets (idempotent). */
+const ORDER_ISSUERS = {};
+/** Commandes d'un autre type que « billets » (ex. invitations payantes) : leur module enregistre sa propre émission. */
+export function registerOrderIssuer(kind, fn) { ORDER_ISSUERS[kind] = fn; }
 export function issueOrder(db, order, note) {
   if (order.status === 'paid') return order;
   // Commande modifiée directement dans la base (montant, quantité, catégorie…) : aucun billet émis.
@@ -1179,6 +1182,7 @@ export function issueOrder(db, order, note) {
     console.error(`INTÉGRITÉ : la commande ${order.reference || order.id} a été modifiée hors de l'application — billets NON émis.`);
     throw new HttpError(409, `Commande ${order.reference || order.id} : contrôle d'intégrité échoué (modifiée hors de l'application). Aucun billet émis ; vérifiez le paiement auprès de l'opérateur.`);
   }
+  if (order.kind && ORDER_ISSUERS[order.kind]) return ORDER_ISSUERS[order.kind](db, order, note);
   const ev = db.events.find(e => e.id === order.eventId);
   const tier = ev?.tiers.find(t => t.name === order.tierName);
   const stillReserved = order.status === 'pending' && Date.parse(order.expiresAt) > Date.now();
@@ -2656,3 +2660,6 @@ export function updateDocuments(db, admin, body) {
   audit(db, admin, 'Documents organisateurs', `nouvelle version ${version} : à accepter de nouveau par les organisateurs`);
   return documentsOf(db);
 }
+
+/** Éléments internes partagés avec les modules voisins (invitations payantes des hôtes). */
+export const internals = { buildPass, findEvent, notArchived, usedPassCodes, gateNewPasses, attachEventImage, requireRole, railForPhone, round2, nowIso, str, num };

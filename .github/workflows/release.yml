@@ -65,6 +65,7 @@ jobs:
           node server/tests/preflight.test.mjs
           TNB_VERIFY_TRACKING=1 node server/tests/journal-audit.test.mjs
           TNB_VERIFY_TRACKING=1 node server/tests/invitations.test.mjs
+          TNB_VERIFY_TRACKING=1 node server/tests/invitations-hotes.test.mjs
       - name: Paquet « serveur prêt à lancer »
         run: |
           NAME="TicketNdeBiso-serveur-${TAG}"

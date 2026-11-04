@@ -17,9 +17,9 @@ import { hasDataKey, integrityTag, openSecret, sealSecret } from './auth.mjs';
 
 /** Champs chiffrés au repos, par collection (chemins simples « a.b »). */
 export const SENSITIVE = {
-  users: ['name', 'login', 'phone', 'email', 'contractAcceptedIp', 'payoutInfo.accountNumber', 'payoutInfo.accountName', 'payoutInfo.bankName'],
-  orders: ['userName', 'userPhone', 'payPhone', 'holderNames'],
-  passes: ['holderName', 'holderPhone'],
+  users: ['name', 'login', 'phone', 'email', 'contractAcceptedIp', 'payoutInfo.accountNumber', 'payoutInfo.accountName', 'payoutInfo.bankName', 'host.kyc.fullName', 'host.kyc.idNumber', 'host.kyc.address'],
+  orders: ['userName', 'userPhone', 'payPhone', 'holderNames', 'invitees'],
+  passes: ['holderName', 'holderPhone', 'invitation.guestName', 'invitation.group'],
   payouts: ['destinationAccount', 'organizerPhone'],
   events: ['organizerPhone'],
   batches: ['distributorName', 'distributorPhone'],

@@ -1,45 +1,47 @@
-# Invitations (version 2.13.0)
+# Invitations numériques des hôtes (version 2.13.0)
 
-Une invitation est un **billet gratuit et nominatif**. Elle suit les règles de la plateforme : un QR code = une personne = une seule entrée, signature vérifiée au portique, contrôle hors ligne possible. TNB vend les billets et contrôle les entrées ; l'événement reste celui de l'organisateur (la carte indique « Organisé par … » et « Entrée contrôlée par Ticket Nde Biso »).
+Un **hôte** (mariage, fêtes, soirée de gala, conférence, réunion d'affaires) crée son compte en ligne, fait vérifier son identité, crée son événement, puis commande des **invitations numériques à 0,62 $ pièce**, payées en Mobile Money **avant** l'émission. TNB vend l'invitation et contrôle l'entrée au portique ; l'organisateur de la fête reste l'hôte.
 
-> Le site de référence demandé (bisoticket.com/invitations) n'a pas pu être consulté : c'est une application dynamique que l'outil de lecture ne rend pas. Ce module est donc construit à partir de la notion d'invitation et des règles de TNB, pas recopié d'un autre site. Si des fonctions précises de ce site sont attendues (liste d'invités importée, réponse « je viens », envoi SMS automatique…), il faut les décrire ou fournir des captures.
+## Parcours de l'hôte (menu « Invitations » du site)
 
-## Parcours (onglet « Invitations », administrateur et organisateur)
+1. **Compte** : inscription par téléphone, ou **avec un compte Google** (bouton visible si `GOOGLE_CLIENT_ID` est défini). Dans les deux cas, un compte client est créé.
+2. **KYC obligatoire** : nom complet, type et numéro de la pièce, adresse, téléphone, photo de la pièce. L'administrateur valide ou refuse (motif obligatoire) dans l'onglet **KYC des hôtes**. Tant que le dossier n'est pas validé, l'hôte ne peut ni créer d'événement ni commander. Après un refus, il peut renvoyer un dossier.
+3. **Événement** : catégorie (Mariage, Fêtes, Soirée de gala, Conférence, Réunion d'affaires), intitulé, organisateur affiché, date, lieu, personne(s) à l'honneur (une ou deux, obligatoire pour un mariage) et leur photo. Ces événements ne sont jamais au catalogue public des billets.
+4. **Commande d'invitations**, deux modes :
+   - **par groupe** : le groupe porte le nom de la **table** ; on y ajoute autant de personnes que voulu (nom complet + téléphone). Un groupe de 10 personnes = **10 invitations**, 10 QR codes distincts et uniques, signés par le serveur ;
+   - **par individu** : une invitation, une personne.
+   Prix : 0,62 $ × nombre d'invitations. Au plus 300 invitations par commande, 100 personnes par groupe.
+5. **Paiement Mobile Money** (même circuit que les billets : le retour de la passerelle n'est jamais cru sur parole, le serveur re-vérifie). Rien n'est émis ni envoyé avant le paiement confirmé ; un paiement refusé n'émet rien.
+6. **SMS** : une fois payé, chaque invité reçoit un SMS avec **son** lien `/rsvp?c=…&s=…`. Le lien ouvre sa carte et un bouton pour confirmer (ou décliner) sa présence.
+7. **Tableau de bord** : réponses (confirmée, déclinée, sans réponse, en retard), état des SMS, **présence réelle** (mise à jour par les agents de portique à chaque scan), suivi par table et par individu, export CSV, retrait d'une invitation non utilisée.
 
-1. Choisir l'événement et la catégorie dont l'invitation prend une place.
-2. Choisir un modèle (six modèles pré-établis).
-3. Adapter le message (variables `{invite} {evenement} {date} {heure} {lieu} {organisateur} {lien}`) et, si on veut, un mot de l'organisateur imprimé sur la carte.
-4. Saisir les invités, une personne par ligne : `Nom ; téléphone ; nombre de places`. Chaque place reçoit son propre QR code (« Famille Mbuyi (place 2/3) »).
-5. Envoyer : bouton WhatsApp (message prérempli avec le lien), copie du lien, ou ouverture de la carte (impression ou PDF depuis le navigateur). Aucun envoi automatique de SMS : l'envoi reste une action de la personne.
+## La carte d'invitation
 
-## Modèles pré-établis
+Les cinq éléments : 1) intitulé, 2) organisateur, 3) texte « Vous êtes invité(e) » suivi du nom de l'invité (et de sa table), 4) photo de la ou des personnes à l'honneur, 5) QR code et date de l'événement. Six habillages pré-établis (`server/invitation-templates.mjs`), choisis par défaut selon la catégorie.
 
-| Modèle | Usage | Habillage |
-| --- | --- | --- |
-| Concert et spectacle | concerts, spectacles | violet et rose |
-| Soirée et gala | soirées, dîners | noir et or |
-| Conférence, séminaire, formation | rencontres professionnelles | bleu |
-| Match et compétition | sport | vert |
-| Mariage et cérémonie | cérémonies | rose pâle |
-| Invité d'honneur, VIP et presse | invités de marque | noir et or |
+## Confirmation de présence « 3 jours avant »
 
-Les modèles sont définis dans `server/invitation-templates.mjs` (version 1). Le serveur envoie l'habillage à la carte : ajouter un modèle ne demande qu'une entrée dans ce fichier.
+Interprétation retenue : la **date limite de confirmation** est fixée à **3 jours avant l'événement** (`RSVP_DEADLINE_DAYS`). Le SMS l'indique ; un **rappel unique** part la veille de cette date limite aux invités sans réponse ; une réponse après la date limite reste possible mais est marquée « tardive » ; une invitation émise après la date limite dit « dès que possible ». Si l'on voulait au contraire un SMS envoyé *3 jours avant*, seul `pendingInviteSms` (server/hotes.mjs) est à changer.
 
-## Règles
+## Règles et sécurité
 
-- **Quota** : un organisateur peut inviter jusqu'à **10 %** de la capacité de l'événement (réglage `maxInvitationPercent`, modifiable dans les paramètres par l'administrateur). L'administrateur n'a pas de plafond, tout est tracé.
-- **Limites** : 100 places au plus par envoi, 5 places par invité, pas de doublon dans un envoi.
-- **Places** : l'invitation consomme une place de la catégorie choisie (pas de survente). Annuler une invitation non utilisée rend la place.
-- **Argent** : prix 0, aucune commission, aucun reversement, aucun remboursement dû en cas d'annulation de l'événement (les invitations sont exclues des ventes, comme les billets de plages).
-- **Conditions** : événement validé, non annulé, non terminé ; compte organisateur validé ; l'organisateur n'invite que sur ses événements.
-- **Journal d'audit** : « Invitations émises » (nombre, catégorie, modèle, référence `INV-…`) et « Invitation annulée ». Les noms des invités n'y sont pas recopiés.
-- **Vie privée** : nom et téléphone des invités sont chiffrés au repos comme ceux des acheteurs et anonymisés à la fin de la durée de conservation.
-- **Page de l'invité** : `/billet?c=…&s=…` (le même lien que les billets, avec signature) affiche la carte du modèle, le QR code, l'état (valide, utilisée, annulée) et jamais de prix.
+- Le QR code ne vaut que s'il porte la signature du serveur (`verifyPassSignature`) ; le lien de l'invité ne fonctionne qu'avec **sa** signature (le lien d'un invité n'ouvre pas l'invitation d'un autre).
+- L'argent d'une invitation est une **recette de la plateforme** (0,62 $) : aucune part d'organisateur, aucun reversement. Les invitations sont exclues des circuits de ventes, remboursements et reversements de billets (`isNoSale`). Un paiement reçu pour un événement clos ou complet passe en « à rembourser ».
+- Pièce d'identité : stockée à part (`kyc-…`), jamais servie publiquement, consultable par l'administrateur seulement ; chaque consultation est dans le journal d'audit. Nom, numéro et adresse du KYC, noms et téléphones des invités sont **chiffrés au repos** quand `TNB_DATA_KEY` est défini.
+- Journal d'audit : KYC soumis/validé/refusé, pièce consultée, événement créé, commande, paiement, confirmations, compte Google. Jamais les noms des invités ni le numéro de pièce.
+- Connexion Google : le serveur vérifie lui-même le jeton auprès de Google (audience = `GOOGLE_CLIENT_ID`, e-mail vérifié). Pas de fusion automatique avec un compte existant de même e-mail.
 
-## Ce qui n'est pas fait
+## Configuration
 
-- Réponse de l'invité (« je viens » / « je ne viens pas »), rappel automatique et envoi SMS ou e-mail en masse.
-- Import d'une liste depuis un fichier (le collage de lignes suffit jusqu'à 100 places par envoi).
-- Modèles personnalisés par organisateur (image ou couleurs libres).
+| Variable | Rôle |
+| --- | --- |
+| `PUBLIC_URL` | adresse du site, base du lien envoyé par SMS |
+| `GOOGLE_CLIENT_ID` | active « Continuer avec Google » (et ouvre la CSP aux seules adresses de Google Identity) |
+| `SMS_PROVIDER`, `AT_USERNAME`, `AT_API_KEY` ou `SMS_WEBHOOK_URL` | envoi des SMS (voir le README) |
 
-Tests : `TNB_VERIFY_TRACKING=1 node server/tests/invitations.test.mjs` (49 vérifications).
+## À savoir
+
+- Les SMS partent en tâche de fond (toutes les 30 s au plus, ou tout de suite après un paiement confirmé), 3 essais ; en cas d'échec, l'hôte voit « échec » et peut copier le lien pour l'envoyer lui-même.
+- La présence est enregistrée par les **agents de portique TNB** (même scan que les billets, une seule entrée par QR code) ; l'hôte ne scanne pas lui-même.
+- L'onglet staff « Invitations offertes » (billets gratuits d'un organisateur sur un événement à billets, plafond de 10 % de la capacité) est un autre outil : il reste inchangé.
+- Non testé ici : connexion Google réelle, SMS réels, paiement FlexPay réel, MySQL pour ces nouvelles données, compilation complète de l'interface.

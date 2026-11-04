@@ -1,0 +1,412 @@
+// server/hotes.mjs — invitations numériques PAYANTES pour les « hôtes » (2.13.0).
+//
+// Un hôte (mariage, fête, soirée de gala, conférence, réunion d'affaires) crée son compte en ligne (téléphone ou
+// compte Google), passe un contrôle d'identité (KYC) validé par l'administrateur, crée son événement, puis
+// commande ses invitations : 0,62 $ chacune, payées en Mobile Money AVANT l'émission.
+//   - mode « groupe » : un groupe = une table ; chaque membre reçoit SON invitation (QR code distinct, unique,
+//     signé par le serveur) ;
+//   - mode « individu » : une invitation, une personne.
+// Après paiement, chaque invité reçoit un SMS avec un lien pour confirmer sa présence (au plus tard 3 jours avant
+// l'événement ; un rappel part la veille de cette échéance). L'hôte suit réponses et présence dans son tableau de bord.
+//
+// TNB ne fait que vendre l'invitation et contrôler l'entrée : l'organisateur de la fête, c'est l'hôte.
+import crypto from 'node:crypto';
+import { HttpError, ORDER_TTL_MS, internals, newId, nextReference, registerOrderIssuer, audit, seatsLeft, parseEventImage } from './kolapass.mjs';
+import { INVITATION_TEMPLATES, templateById } from './invitation-templates.mjs';
+import { amountIn, normalizePhone } from './payments.mjs';
+import { sealRecord } from './fieldcrypto.mjs';
+import { verifyPassSignature } from './auth.mjs';
+import { unwrap } from './tracking.mjs';
+
+const { buildPass, findEvent, notArchived, usedPassCodes, gateNewPasses, attachEventImage, railForPhone, round2, nowIso, str } = internals;
+
+export const HOST_CATEGORIES = ['Mariage', 'Fêtes', 'Soirée de gala', 'Conférence', 'Réunion d\'affaires'];
+export const INVITATION_PRICE_USD = 0.62;
+export const MAX_INVITES_PER_ORDER = 300;
+export const MAX_GROUP_MEMBERS = 100;
+export const MAX_HOST_GUESTS = 3000;
+export const MAX_HOST_EVENTS = 20;
+export const RSVP_DEADLINE_DAYS = 3;
+export const KYC_ID_TYPES = ['Carte d\'électeur', 'Passeport', 'Permis de conduire', 'Carte de service', 'Autre pièce officielle'];
+const DAY = 86400_000;
+const DEFAULT_TEMPLATE = { 'Mariage': 'ceremonie', 'Fêtes': 'soiree', 'Soirée de gala': 'soiree', 'Conférence': 'conference', 'Réunion d\'affaires': 'conference' };
+const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029<>]/;
+
+/** Texte propre : sans contrôle, balise ni formule de tableur. */
+function clean(v, field, { max = 120, min = 0, required = false } = {}) {
+  const s = String(v ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  if (!s) { if (required) throw new HttpError(400, `${field} : champ obligatoire.`); return ''; }
+  if (CONTROL.test(s)) throw new HttpError(400, `${field} : caractères interdits.`);
+  if (/^[=@]|^\+(?![\d\s(])/.test(s)) throw new HttpError(400, `${field} : texte invalide.`);
+  if (s.length < min) throw new HttpError(400, `${field} : trop court.`);
+  if (s.length > max) throw new HttpError(400, `${field} : ${max} caractères au plus.`);
+  return s;
+}
+const phoneOf = (v, field) => {
+  const p = normalizePhone(v);
+  if (!p) throw new HttpError(400, `${field} : numéro de téléphone invalide (ex. 0812345678).`);
+  return `+${p}`;
+};
+const isHost = u => u?.role === 'client';
+
+// ---------------------------------------------------------------------------
+// KYC
+// ---------------------------------------------------------------------------
+export const kycStatusOf = u => u?.host?.kyc?.status || 'none';
+
+/** L'hôte envoie son identité et la photo de sa pièce. Revue par l'administrateur ; refaire n'est possible qu'après un refus. */
+export function submitKyc(db, u, body = {}) {
+  if (!isHost(u)) throw new HttpError(403, 'Le contrôle d\'identité concerne les comptes clients.');
+  const st = kycStatusOf(u);
+  if (st === 'approved') throw new HttpError(409, 'Votre identité est déjà validée.');
+  if (st === 'pending') throw new HttpError(409, 'Votre dossier est en cours de vérification.');
+  const fullName = clean(body.fullName, 'Nom complet', { min: 3, required: true });
+  const idType = KYC_ID_TYPES.includes(body.idType) ? body.idType : null;
+  if (!idType) throw new HttpError(400, 'Type de pièce d\'identité invalide.');
+  const idNumber = clean(body.idNumber, 'Numéro de la pièce', { max: 40, min: 4, required: true });
+  const address = clean(body.address, 'Adresse', { max: 200, min: 5, required: true });
+  const phone = phoneOf(body.phone || u.phone, 'Téléphone');
+  if (!body.docDataUrl) throw new HttpError(400, 'Joignez la photo de votre pièce d\'identité.');
+  const img = parseEventImage(body.docDataUrl);
+  db.media ||= [];
+  const old = u.host?.kyc?.docId;
+  if (old) db.media = db.media.filter(m => m.id !== old);
+  const media = { id: `kyc-${crypto.randomBytes(12).toString('hex')}`, mime: img.mime, data: img.clean.toString('base64'), size: img.clean.length, userId: u.id, private: true, createdAt: nowIso() };
+  db.media.unshift(media);
+  u.host = { ...(u.host || {}), kyc: { status: 'pending', fullName, idType, idNumber, address, phone, docId: media.id, submittedAt: nowIso() } };
+  audit(db, u, 'KYC soumis', `compte ${u.id}`);
+  return u.host.kyc;
+}
+
+/** Liste pour l'administrateur : dossiers à traiter d'abord. */
+export function kycQueue(db, u) {
+  if (u?.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
+  return db.users.filter(x => x.host?.kyc).map(x => ({ userId: x.id, name: x.name, phone: x.phone, email: x.email, ...x.host.kyc }))
+    .sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || String(b.submittedAt).localeCompare(String(a.submittedAt))).slice(0, 300);
+}
+
+export function decideKyc(db, u, userId, body = {}) {
+  if (u?.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
+  const x = db.users.find(y => y.id === userId);
+  if (!x?.host?.kyc) throw new HttpError(404, 'Dossier introuvable.');
+  if (x.host.kyc.status !== 'pending') throw new HttpError(409, 'Ce dossier a déjà été traité.');
+  const decision = body.decision;
+  if (!['approved', 'rejected'].includes(decision)) throw new HttpError(400, 'Décision invalide.');
+  const reason = clean(body.reason, 'Motif', { max: 300, required: decision === 'rejected' });
+  Object.assign(x.host.kyc, { status: decision, decidedAt: nowIso(), decidedBy: u.name, reason: reason || undefined });
+  audit(db, u, decision === 'approved' ? 'KYC validé' : 'KYC refusé', `compte ${x.id}${reason ? ` — ${reason}` : ''}`);
+  return x.host.kyc;
+}
+
+export function kycDocument(db, u, userId) {
+  if (u?.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
+  const x = db.users.find(y => y.id === userId);
+  const m = x?.host?.kyc && (db.media || []).find(z => z.id === x.host.kyc.docId);
+  if (!m) throw new HttpError(404, 'Pièce introuvable.');
+  audit(db, u, 'Pièce KYC consultée', `compte ${x.id}`);
+  return m;
+}
+
+function requireHost(db, u) {
+  if (!isHost(u) || u.active === false) throw new HttpError(403, 'Réservé aux comptes clients.');
+  if (kycStatusOf(u) !== 'approved') throw new HttpError(403, 'Contrôle d\'identité (KYC) obligatoire : faites valider votre identité avant de créer un événement ou des invitations.');
+}
+
+// ---------------------------------------------------------------------------
+// Événements de l'hôte
+// ---------------------------------------------------------------------------
+export function createHostEvent(db, u, body = {}) {
+  requireHost(db, u);
+  const category = HOST_CATEGORIES.includes(body.category) ? body.category : null;
+  if (!category) throw new HttpError(400, `Catégorie : ${HOST_CATEGORIES.join(', ')}.`);
+  const title = clean(body.title, 'Intitulé de l\'invitation', { max: 120, min: 3, required: true });
+  const venue = clean(body.venue, 'Lieu', { max: 120, required: true });
+  const city = clean(body.city, 'Ville', { max: 80 });
+  const date = new Date(body.eventDate);
+  if (Number.isNaN(date.getTime())) throw new HttpError(400, 'Date de l\'événement invalide.');
+  if (date.getTime() < Date.now() + 3600_000) throw new HttpError(400, 'La date de l\'événement doit être dans le futur.');
+  const honorees = (Array.isArray(body.honorees) ? body.honorees : []).map(h => clean(h, 'Personne à l\'honneur', { max: 80 })).filter(Boolean).slice(0, 2);
+  if (category === 'Mariage' && !honorees.length) throw new HttpError(400, 'Indiquez le nom des mariés (une ou deux personnes à l\'honneur).');
+  const image = body.imageDataUrl ? parseEventImage(body.imageDataUrl) : null;
+  if (db.events.filter(e => e.ownerId === u.id && e.hostEvent && e.status !== 'completed' && !e.cancelled).length >= MAX_HOST_EVENTS) throw new HttpError(429, `${MAX_HOST_EVENTS} événements actifs au plus.`);
+  const ev = {
+    id: newId('evt'), code: nextReference('EVT', db.events.map(e => e.code), 2),
+    title, category, hostEvent: true, honorees,
+    organizerName: clean(body.organizerName, 'Organisateur', { max: 120 }) || u.name,
+    organizerPhone: u.phone || '',
+    venue, city, eventDate: date.toISOString(),
+    tiers: [{ id: newId('tier'), name: 'Standard', priceUSD: 0, capacity: MAX_HOST_GUESTS, sold: 0 }],
+    gates: [{ name: 'Entrée principale', kind: 'Standard' }],
+    commissionRatePercent: 0, status: 'upcoming',
+    description: clean(body.description, 'Description', { max: 600 }),
+    onlineSale: false, ownerId: u.id, approval: 'approved', createdAt: nowIso(),
+  };
+  db.events.unshift(ev);
+  if (image) attachEventImage(db, ev, image);
+  audit(db, u, 'Événement d\'hôte créé', `${ev.code} — ${category}`);
+  return ev;
+}
+
+const myEvent = (db, u, id) => {
+  const ev = db.events.find(e => e.id === id);
+  if (!ev || !ev.hostEvent || ev.ownerId !== u.id) throw new HttpError(404, 'Événement introuvable.');
+  notArchived(ev);
+  return ev;
+};
+export const rsvpDeadlineOf = ev => new Date(Date.parse(ev.eventDate) - RSVP_DEADLINE_DAYS * DAY).toISOString();
+
+export function hostEventsView(db, u) {
+  return db.events.filter(e => e.hostEvent && e.ownerId === u.id).map(e => {
+    const ps = unwrap(db.passes).filter(p => p.eventId === e.id && p.status !== 'cancelled');
+    return { id: e.id, code: e.code, title: e.title, category: e.category, eventDate: e.eventDate, venue: e.venue, city: e.city, honorees: e.honorees, imageId: e.imageId, organizerName: e.organizerName, invitations: ps.length, rsvpDeadline: rsvpDeadlineOf(e), cancelled: !!e.cancelled };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Commande d'invitations
+// ---------------------------------------------------------------------------
+export function createInviteOrder(db, u, eventId, input = {}, { provider }) {
+  requireHost(db, u);
+  db.orders ||= [];
+  const ev = myEvent(db, u, eventId);
+  if (ev.cancelled || ev.status === 'completed') throw new HttpError(409, 'Événement clos : plus d\'invitations.');
+  if (Date.parse(ev.eventDate) < Date.now()) throw new HttpError(409, 'Cet événement est passé.');
+  const tpl = templateById(str(input.template, 40)) || templateById(DEFAULT_TEMPLATE[ev.category]);
+  const mode = input.mode === 'group' ? 'group' : input.mode === 'individual' ? 'individual' : null;
+  if (!mode) throw new HttpError(400, 'Choisissez « groupe » ou « individu ».');
+  const invitees = [];
+  const seen = new Set();
+  const addPerson = (g, group) => {
+    const name = clean(g?.name, 'Nom complet', { max: 120, min: 2, required: true });
+    const phone = phoneOf(g?.phone, `Téléphone de ${name}`);
+    const key = `${group || ''}|${name.toLowerCase()}|${phone}`;
+    if (seen.has(key)) throw new HttpError(400, `Invité en double : ${name}.`);
+    seen.add(key);
+    invitees.push({ name, phone, ...(group ? { group } : {}) });
+  };
+  if (mode === 'individual') {
+    const list = Array.isArray(input.guests) ? input.guests : [];
+    if (!list.length) throw new HttpError(400, 'Ajoutez au moins un invité.');
+    list.forEach(g => addPerson(g, ''));
+  } else {
+    const groups = Array.isArray(input.groups) ? input.groups : [];
+    if (!groups.length) throw new HttpError(400, 'Ajoutez au moins un groupe (une table).');
+    const names = new Set();
+    for (const g of groups) {
+      const table = clean(g?.table, 'Nom du groupe (table)', { max: 60, required: true });
+      if (names.has(table.toLowerCase())) throw new HttpError(400, `Groupe en double : ${table}.`);
+      names.add(table.toLowerCase());
+      const members = Array.isArray(g.members) ? g.members : [];
+      if (!members.length) throw new HttpError(400, `Groupe « ${table} » : ajoutez au moins une personne.`);
+      if (members.length > MAX_GROUP_MEMBERS) throw new HttpError(400, `Groupe « ${table} » : ${MAX_GROUP_MEMBERS} personnes au plus.`);
+      members.forEach(x => addPerson(x, table));
+    }
+  }
+  const qty = invitees.length;
+  if (qty > MAX_INVITES_PER_ORDER) throw new HttpError(400, `${MAX_INVITES_PER_ORDER} invitations au plus par commande : ${qty} demandées.`);
+  const tier = ev.tiers[0];
+  const left = seatsLeft(db, ev, tier);
+  if (qty > left) throw new HttpError(409, `Plus que ${left} invitation(s) possible(s) pour cet événement.`);
+  const mine = db.orders.filter(o => o.userId === u.id && o.status === 'pending');
+  if (mine.length >= 3) throw new HttpError(429, 'Vous avez déjà 3 paiements en cours : terminez-les ou attendez leur expiration.');
+  const method = 'mobile';
+  if (!provider.methods.includes(method)) throw new HttpError(400, 'Moyen de paiement indisponible.');
+  const currency = input.currency === 'CDF' ? 'CDF' : 'USD';
+  if (currency === 'CDF' && !(db.settings.rates?.CDF > 0)) throw new HttpError(400, 'Paiement en francs congolais indisponible (taux non défini).');
+  const payDigits = normalizePhone(input.payPhone || u.phone);
+  if (!payDigits) throw new HttpError(400, 'Numéro Mobile Money invalide (ex. 0812345678).');
+  const totalUSD = round2(INVITATION_PRICE_USD * qty);
+  const amount = amountIn(currency, totalUSD, db.settings.rates);
+  if (!Number.isFinite(amount)) throw new HttpError(400, 'Montant invalide : vérifiez le taux de change.');
+  const now = Date.now();
+  const order = {
+    id: newId('ord'), reference: nextReference('INV', db.orders.map(o => o.reference), 5), kind: 'invitations',
+    userId: u.id, userName: u.name, userPhone: u.phone || '',
+    eventId: ev.id, eventCode: ev.code, eventTitle: ev.title, eventDate: ev.eventDate, venue: ev.venue,
+    tierName: tier.name, quantity: qty, holderNames: invitees.map(i => i.name), invitees, mode, template: tpl.id,
+    unitPriceUSD: INVITATION_PRICE_USD, totalUSD, currency, amount, method, payPhone: payDigits,
+    provider: provider.name, testMode: provider.testMode, status: 'pending',
+    createdAt: new Date(now).toISOString(), expiresAt: new Date(now + ORDER_TTL_MS.mobile).toISOString(),
+  };
+  sealRecord('orders', order);
+  db.orders.unshift(order);
+  audit(db, u, 'Commande d\'invitations', `${order.reference} — ${qty} × ${INVITATION_PRICE_USD} $ = ${totalUSD} $ — ${ev.code} — ${mode === 'group' ? 'groupes' : 'individus'}`);
+  return order;
+}
+
+/** Paiement confirmé : une invitation par personne, QR code distinct signé par le serveur. Idempotent. */
+function issueInviteOrder(db, order, note) {
+  if (order.status === 'paid') return order;
+  const ev = db.events.find(e => e.id === order.eventId);
+  const tier = ev?.tiers[0];
+  const others = tier ? unwrap(db.orders).filter(o => o.id !== order.id && o.eventId === ev.id && o.status === 'pending' && Date.parse(o.expiresAt) > Date.now()).reduce((n, o) => n + o.quantity, 0) : 0;
+  if (!tier || ev.cancelled || tier.sold + others + order.quantity > tier.capacity) {
+    Object.assign(order, { status: 'refund_required', paidAt: nowIso(), failureReason: 'Paiement reçu mais les invitations ne peuvent plus être émises (événement clos ou complet) : à rembourser.' });
+    audit(db, null, 'Commande à rembourser', `${order.reference} — ${order.totalUSD} $ (invitations)`);
+    return order;
+  }
+  const used = usedPassCodes();
+  const rail = railForPhone(order.payPhone);
+  const hostName = ev.organizerName;
+  const passes = (order.invitees || []).map(i => {
+    const p = buildPass(db, ev, tier.name, {
+      holderName: i.name, holderPhone: i.phone,
+      pricePaidUSD: 0, platformFeeUSD: 0, netOrganizerUSD: 0, paymentRail: rail,
+      transactionReference: order.reference, soldByName: 'Invitation numérique', buyerUserId: order.userId, orderId: order.id,
+      isInvitation: true, hostInvitation: true,
+      invitation: { template: order.template, templateVersion: 1, guestName: i.name, group: i.group || undefined, seat: 1, seats: 1, hostName, honorees: ev.honorees },
+      rsvp: { status: 'pending' }, sms: { status: 'pending', tries: 0 },
+    }, used);
+    return p;
+  });
+  tier.sold += passes.length;
+  db.passes.unshift(...passes);
+  gateNewPasses(db, ev);
+  Object.assign(order, {
+    status: 'paid', paidAt: nowIso(), passIds: passes.map(p => p.id), paymentNote: note || undefined, failureReason: undefined,
+    invoicedUSD: order.totalUSD, commissionUSD: order.totalUSD, organizerNetUSD: 0,
+  });
+  audit(db, null, 'Invitations payées', `${order.reference} — ${passes.length} invitation(s) — ${order.amount} ${order.currency}`);
+  return order;
+}
+registerOrderIssuer('invitations', issueInviteOrder);
+
+// ---------------------------------------------------------------------------
+// Lien de confirmation, SMS
+// ---------------------------------------------------------------------------
+const sigOf = p => { try { return JSON.parse(p.qrPayload).sig; } catch { return ''; } };
+export const rsvpPath = p => `/rsvp?c=${encodeURIComponent(p.passCode)}&s=${encodeURIComponent(sigOf(p))}`;
+
+const fmtDate = (iso, o) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Africa/Kinshasa', ...o }).format(new Date(iso));
+export function inviteSmsText(ev, p, baseUrl, kind = 'invite') {
+  const link = `${String(baseUrl || '').replace(/\/$/, '')}${rsvpPath(p)}`;
+  const day = fmtDate(ev.eventDate, { day: 'numeric', month: 'long', year: 'numeric' });
+  const limit = fmtDate(rsvpDeadlineOf(ev), { day: 'numeric', month: 'long' });
+  const late = Date.parse(rsvpDeadlineOf(ev)) <= Date.now();
+  const when = late ? 'des que possible' : `avant le ${limit}`;
+  const who = ev.organizerName || 'Votre hote';
+  return kind === 'reminder'
+    ? `Ticket Nde Biso : rappel, ${who} attend votre reponse pour « ${ev.title} » (${day}). Confirmez votre presence ${when} : ${link}`
+    : `Ticket Nde Biso : ${p.holderName}, ${who} vous invite a « ${ev.title} » le ${day}. Ouvrez votre invitation et confirmez votre presence ${when} : ${link}`;
+}
+
+/** SMS à envoyer maintenant : invitations payées pas encore notifiées, et rappels (veille de l'échéance de confirmation). */
+export function pendingInviteSms(db, baseUrl, now = Date.now(), limit = 50) {
+  const out = [];
+  const evs = new Map(db.events.filter(e => e.hostEvent).map(e => [e.id, e]));
+  if (!evs.size) return out;
+  for (const p of unwrap(db.passes)) {
+    if (out.length >= limit) break;
+    if (!p.hostInvitation || p.status !== 'valid') continue;
+    const ev = evs.get(p.eventId);
+    if (!ev || ev.cancelled || Date.parse(ev.eventDate) < now) continue;
+    if (p.sms?.status === 'pending' && (p.sms.tries || 0) < 3) out.push({ passId: p.id, phone: p.holderPhone, kind: 'invite', text: inviteSmsText(ev, p, baseUrl) });
+    else if (p.sms?.status === 'sent' && !p.sms.reminderAt && p.rsvp?.status === 'pending' && Date.parse(rsvpDeadlineOf(ev)) - DAY <= now) out.push({ passId: p.id, phone: p.holderPhone, kind: 'reminder', text: inviteSmsText(ev, p, baseUrl, 'reminder') });
+  }
+  return out;
+}
+export function markInviteSms(db, passId, kind, ok, now = nowIso()) {
+  const p = db.passes.find(x => x.id === passId);
+  if (!p?.sms) return;
+  if (kind === 'reminder') { p.sms.reminderAt = now; return; }
+  p.sms.tries = (p.sms.tries || 0) + 1;
+  if (ok) { p.sms.status = 'sent'; p.sms.sentAt = now; } else if (p.sms.tries >= 3) p.sms.status = 'failed';
+}
+
+// ---------------------------------------------------------------------------
+// Page publique de l'invité : carte d'invitation + confirmation
+// ---------------------------------------------------------------------------
+function passBySig(db, code, sig) {
+  const p = db.passes.find(x => x.passCode === String(code || ''));
+  if (!p || !p.hostInvitation || !verifyPassSignature(db.secret, p, String(sig || ''))) throw new HttpError(404, 'Invitation introuvable ou lien invalide.');
+  return p;
+}
+export function rsvpView(db, code, sig) {
+  const p = passBySig(db, code, sig);
+  const ev = db.events.find(e => e.id === p.eventId);
+  const t = templateById(p.invitation?.template) || INVITATION_TEMPLATES[0];
+  const deadline = rsvpDeadlineOf(ev);
+  return {
+    guestName: p.invitation.guestName, group: p.invitation.group || null, status: p.status,
+    rsvp: p.rsvp || { status: 'pending' }, deadline, late: Date.parse(deadline) <= Date.now(),
+    cancelled: p.status === 'cancelled' || !!ev.cancelled,
+    event: { title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, organizerName: ev.organizerName, honorees: ev.honorees || [], imageId: ev.imageId || null },
+    card: { template: { id: t.id, name: t.name, icon: t.icon, title: t.title, colors: t.colors }, confirmation: `Vous êtes invité(e), ${p.invitation.guestName}` },
+    qrPayload: p.status === 'cancelled' ? null : p.qrPayload, passCode: p.passCode,
+  };
+}
+export function rsvpAnswer(db, code, sig, answer) {
+  const p = passBySig(db, code, sig);
+  const ev = db.events.find(e => e.id === p.eventId);
+  if (p.status === 'cancelled' || ev.cancelled) throw new HttpError(409, 'Cette invitation est annulée.');
+  if (p.status === 'used') throw new HttpError(409, 'Invitation déjà utilisée à l\'entrée.');
+  if (Date.parse(ev.eventDate) < Date.now()) throw new HttpError(409, 'L\'événement est passé.');
+  if (!['confirmed', 'declined'].includes(answer)) throw new HttpError(400, 'Réponse invalide.');
+  const late = Date.parse(rsvpDeadlineOf(ev)) <= Date.now();
+  p.rsvp = { status: answer, at: nowIso(), ...(late ? { late: true } : {}) };
+  audit(db, null, answer === 'confirmed' ? 'Présence confirmée' : 'Présence déclinée', `${p.passCode} — ${ev.code}`);
+  return p.rsvp;
+}
+
+// ---------------------------------------------------------------------------
+// Tableau de bord de l'hôte
+// ---------------------------------------------------------------------------
+export function hostDashboard(db, u, eventId) {
+  if (!isHost(u)) throw new HttpError(403, 'Réservé aux comptes clients.');
+  const ev = myEvent(db, u, eventId);
+  const now = Date.now();
+  const deadline = rsvpDeadlineOf(ev);
+  const rows = unwrap(db.passes).filter(p => p.eventId === ev.id && p.hostInvitation && p.status !== 'cancelled').map(p => ({
+    passId: p.id, passCode: p.passCode, name: p.invitation?.guestName || p.holderName, phone: p.holderPhone, group: p.invitation?.group || null,
+    rsvp: p.rsvp?.status || 'pending', rsvpAt: p.rsvp?.at || null, rsvpLate: !!p.rsvp?.late,
+    present: p.status === 'used', enteredAt: p.checkedInAt || null,
+    sms: p.sms?.status || 'none', smsSentAt: p.sms?.sentAt || null, reminderAt: p.sms?.reminderAt || null,
+    overdue: (p.rsvp?.status || 'pending') === 'pending' && Date.parse(deadline) <= now,
+    link: rsvpPath(p),
+  }));
+  const count = f => rows.filter(f).length;
+  const totals = {
+    invitations: rows.length, confirmed: count(r => r.rsvp === 'confirmed'), declined: count(r => r.rsvp === 'declined'), pending: count(r => r.rsvp === 'pending'),
+    overdue: count(r => r.overdue), present: count(r => r.present), absent: count(r => !r.present),
+    smsSent: count(r => r.sms === 'sent'), smsFailed: count(r => r.sms === 'failed'), smsWaiting: count(r => r.sms === 'pending'),
+    confirmedAndAbsent: count(r => r.rsvp === 'confirmed' && !r.present), presentWithoutRsvp: count(r => r.present && r.rsvp !== 'confirmed'),
+  };
+  const tables = new Map();
+  for (const r of rows.filter(x => x.group)) {
+    const g = tables.get(r.group) || { name: r.group, total: 0, confirmed: 0, declined: 0, pending: 0, present: 0, members: [] };
+    g.total++; g[r.rsvp]++; if (r.present) g.present++; g.members.push(r); tables.set(r.group, g);
+  }
+  const orders = unwrap(db.orders).filter(o => o.kind === 'invitations' && o.eventId === ev.id).map(o => ({ id: o.id, reference: o.reference, status: o.status, quantity: o.quantity, totalUSD: o.totalUSD, mode: o.mode, createdAt: o.createdAt, failureReason: o.failureReason }));
+  return {
+    event: { id: ev.id, code: ev.code, title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, honorees: ev.honorees, imageId: ev.imageId || null, organizerName: ev.organizerName },
+    rsvpDeadline: deadline, priceUSD: INVITATION_PRICE_USD, totals, groups: [...tables.values()], individuals: rows.filter(r => !r.group), orders,
+  };
+}
+
+const cell = v => {
+  let s = v === undefined || v === null ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+const RSVP_FR = { confirmed: 'confirmée', declined: 'déclinée', pending: 'sans réponse' };
+export function hostDashboardCsv(db, u, eventId) {
+  const d = hostDashboard(db, u, eventId);
+  const all = [...d.groups.flatMap(g => g.members), ...d.individuals];
+  const head = ['Groupe (table)', 'Nom', 'Téléphone', 'Code invitation', 'SMS', 'Réponse', 'Date de réponse', 'Présence', 'Entrée à'];
+  const lines = all.map(r => [r.group || '', r.name, r.phone, r.passCode, r.sms, RSVP_FR[r.rsvp] + (r.rsvpLate ? ' (tardive)' : ''), r.rsvpAt || '', r.present ? 'présent' : 'absent', r.enteredAt || ''].map(cell).join(';'));
+  return `﻿${[head.join(';'), ...lines].join('\r\n')}\r\n`;
+}
+
+/** Annule une invitation non utilisée (l'hôte retire une personne) : la place est rendue, aucun remboursement. */
+export function cancelHostInvitation(db, u, passId) {
+  if (!isHost(u)) throw new HttpError(403, 'Réservé aux comptes clients.');
+  const p = db.passes.find(x => x.id === passId && x.hostInvitation);
+  if (!p) throw new HttpError(404, 'Invitation introuvable.');
+  const ev = myEvent(db, u, p.eventId);
+  if (p.status === 'cancelled') throw new HttpError(409, 'Invitation déjà annulée.');
+  if (p.status === 'used') throw new HttpError(409, 'Invitation déjà utilisée à l\'entrée.');
+  p.status = 'cancelled'; p.cancelReason = 'Annulée par l\'hôte';
+  const tier = ev.tiers[0]; tier.sold = Math.max(0, tier.sold - 1);
+  audit(db, u, 'Invitation annulée par l\'hôte', `${p.passCode} — ${ev.code}`);
+  return p;
+}

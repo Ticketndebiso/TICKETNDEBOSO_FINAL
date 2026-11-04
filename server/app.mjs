@@ -21,6 +21,7 @@ import { BackupError, validBackupData } from './backups.mjs';
 import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed } from './verification.mjs';
 import { createVisitCounter } from './visits.mjs';
+import { submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
 import { auditActions, auditCsv, searchAudit, verifyAudit, withAuditContext } from './audit.mjs';
 import { FilterError } from './filters.mjs';
 import { archiveOverview, buildArchive, commitArchive, readArchiveFile, restoreArchive, writeArchiveFile } from './archives.mjs';
@@ -47,7 +48,9 @@ const SECURITY_HEADERS = {
   'X-Permitted-Cross-Domain-Policies': 'none',
   'Origin-Agent-Cluster': '?1',
 };
-const CSP = "default-src 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+const GOOGLE_ON = !!process.env.GOOGLE_CLIENT_ID;
+// Connexion Google (facultative) : n'ouvre la CSP qu'aux adresses de Google Identity Services, et seulement si GOOGLE_CLIENT_ID est défini.
+const CSP = `default-src 'self'; object-src 'none'; script-src 'self'${GOOGLE_ON ? ' https://accounts.google.com/gsi/client' : ''}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com${GOOGLE_ON ? ' https://accounts.google.com/gsi/style' : ''}; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'${GOOGLE_ON ? ' https://accounts.google.com/gsi/' : ''}; ${GOOGLE_ON ? "frame-src https://accounts.google.com/gsi/; " : ''}frame-ancestors 'none'; base-uri 'self'; form-action 'self'`;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -55,7 +58,7 @@ const MIME = {
   '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
 
-export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider(), backups = null, require2fa = false, notifier = null, partners = null }) {
+export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider(), backups = null, require2fa = false, notifier = null, partners = null, googleVerify = null, baseUrl = process.env.PUBLIC_URL || '' }) {
   // Vérification des comptes inscrits en ligne (téléphone des clients ; téléphone et e-mail des organisateurs).
   const verificationOn = !!notifier && notifier.mode !== 'off';
   const mustVerify = u => (verificationOn ? pendingChannels(u) : []);
@@ -140,6 +143,51 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     });
   }
 
+  // ----- Invitations des hôtes : SMS (invitation payée, rappel) et connexion Google -----
+  const smsBase = String(baseUrl || '').replace(/\/$/, '');
+  let smsBusy = false;
+  async function dispatchInviteSms() {
+    if (smsBusy || !notifier?.sms || notifier.mode === 'off') return;
+    smsBusy = true;
+    try {
+      for (const j of pendingInviteSms(store.read(), smsBase)) {
+        let ok = true;
+        try { await notifier.sms(j.phone, j.text); } catch (e) { ok = false; console.error('SMS invitation non envoyé :', String(e.message || e).slice(0, 100)); }
+        await store.write(d => markInviteSms(d, j.passId, j.kind, ok));
+      }
+    } finally { smsBusy = false; }
+  }
+  const verifyGoogle = googleVerify || (async credential => {
+    const cid = process.env.GOOGLE_CLIENT_ID;
+    if (!cid) throw new HttpError(503, 'Connexion Google non configurée (GOOGLE_CLIENT_ID absent).');
+    const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+    if (!r?.ok) throw new HttpError(401, 'Jeton Google refusé.');
+    const j = await r.json();
+    if (j.aud !== cid || !['accounts.google.com', 'https://accounts.google.com'].includes(j.iss) || String(j.email_verified) !== 'true' || Number(j.exp) * 1000 < Date.now() || !j.sub || !j.email) throw new HttpError(401, 'Jeton Google invalide.');
+    return { sub: String(j.sub), email: String(j.email).toLowerCase(), name: String(j.name || j.email) };
+  });
+
+  // Démarre le paiement Mobile Money d'une commande en attente (billets ou invitations).
+  async function startPayment(order) {
+    let started;
+    try {
+      started = await payment.initiate(order);
+    } catch (e) {
+      if (e instanceof PaymentError) {
+        await store.write(d => { failOrder(d, d.orders.find(x => x.id === order.id), e.message); });
+        throw new HttpError(502, e.message);
+      }
+      console.error(`Paiement ${order.reference} : réponse de la passerelle non reçue :`, e.message);
+      started = { providerOrderNumber: null, action: { type: 'wait', message: 'La passerelle de paiement ne répond pas clairement. Si vous recevez une demande de paiement sur votre téléphone, validez-la : vos billets apparaîtront dès sa confirmation. Sinon, la commande expirera sans aucun débit.' } };
+      await store.write(d => { const x = d.orders.find(y => y.id === order.id); if (x) x.gatewayUncertain = true; });
+    }
+    return store.write(d => {
+      const x = d.orders.find(y => y.id === order.id);
+      Object.assign(x, { providerOrderNumber: started.providerOrderNumber, paymentAction: started.action });
+      return x;
+    });
+  }
+
   // Tâche de fond : expiration des réservations + vérification des paiements dont le retour s'est perdu.
   let sweeping = false;
   const lastChecked = new Map(); // commande → dernière vérification auprès du prestataire de paiement
@@ -174,6 +222,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         .sort((a, b) => (lastChecked.get(a.id) || 0) - (lastChecked.get(b.id) || 0))
         .slice(0, 20);
       for (const o of toCheck) { lastChecked.set(o.id, now); await refreshOrder(o.id); }
+      await dispatchInviteSms();
       if (lastChecked.size > 50_000) lastChecked.clear();
     } catch (e) { console.error('Tâche des paiements :', e); } finally { sweeping = false; }
   }, 30_000);
@@ -520,6 +569,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         organizationName: db.settings.organizationName || '',
         phone: db.settings.phone || '',
         brand: brandOf(db.settings),
+        googleClientId: process.env.GOOGLE_CLIENT_ID || '',
         rates: { CDF: db.settings.rates?.CDF || 0 },
         payment: { provider: payment.name, label: payment.label, testMode: payment.testMode, methods: payment.methods, available: !payment.configProblem },
         events: publicCatalog(db),
@@ -637,6 +687,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       }
       if (!orderMatch[2] && m === 'GET') {
         const o = await refreshOrder(id);
+        if (o?.kind === 'invitations' && o.status === 'paid') dispatchInviteSms().catch(() => {});
         const view = orderView(store.read(), o);
         // Personnel qui n'est pas l'acheteur : ni le numéro Mobile Money du payeur, ni les détails de la passerelle.
         if (o.userId !== user.id && user.role !== 'admin') { delete view.payPhone; delete view.paymentAction; delete view.providerOrderNumber; delete view.providerCandidates; }
@@ -653,7 +704,109 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
           if (x.status !== 'pending') throw new HttpError(409, x.status === 'expired' ? 'Délai de paiement dépassé : refaites la commande.' : 'Commande déjà traitée.');
           return body.outcome === 'paid' ? issueOrder(d, x, 'Paiement simulé (MODE TEST)') : failOrder(d, x, 'Paiement refusé (simulation).');
         });
+        if (o.kind === 'invitations' && o.status === 'paid') dispatchInviteSms().catch(() => {});
         return send(res, 200, { order: orderView(store.read(), o) });
+      }
+    }
+
+    // ----- Hôtes : invitations numériques payantes (mariage, fêtes, gala, conférence, réunion d'affaires) -----
+    if (p === '/api/public/google' && m === 'POST') {
+      const ip = clientIp(req);
+      const a = ipSignups.get(ip) || { n: 0, t: Date.now() };
+      if (Date.now() - a.t > 3600_000) { a.n = 0; a.t = Date.now(); }
+      if (a.n >= 40) throw new HttpError(429, 'Trop de tentatives depuis cette connexion. Réessayez dans une heure.');
+      a.n++; ipSignups.set(ip, a);
+      const body = await readBody(req);
+      let g;
+      try { g = await verifyGoogle(String(body.credential || '')); } catch (e) { throw e instanceof HttpError ? e : new HttpError(401, 'Jeton Google refusé.'); }
+      const existing = store.read().users.find(x => x.googleSub === g.sub);
+      let user = existing;
+      if (!user) {
+        if (body.acceptPrivacy !== true) throw new HttpError(400, 'Lisez et acceptez la politique de confidentialité pour créer votre compte.');
+        if (store.read().users.some(x => String(x.email || '').toLowerCase() === g.email || String(x.login).toLowerCase() === g.email)) throw new HttpError(409, 'Un compte existe déjà avec cette adresse : connectez-vous avec votre mot de passe.');
+        const passwordHash = await hashPassword(crypto.randomBytes(24).toString('base64url') + 'aA1!');
+        user = await store.write(d => {
+          const u = { id: newId('cli'), name: g.name.slice(0, 120), login: g.email, email: g.email, role: CLIENT, googleSub: g.sub, passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: new Date().toISOString(), consentAt: new Date().toISOString(), privacyVersion: PRIVACY_VERSION };
+          d.users.push(u);
+          audit(d, u, 'Compte créé avec Google', u.id);
+          return u;
+        });
+      }
+      if (user.role !== CLIENT || user.active === false) throw new HttpError(403, 'Ce compte ne peut pas se connecter avec Google.');
+      const cookie = await createSession(res, user.id);
+      return send(res, existing ? 200 : 201, { user: selfView(store.read().users.find(x => x.id === user.id)) }, { 'Set-Cookie': cookie });
+    }
+
+    if (p === '/api/public/rsvp' && (m === 'GET' || m === 'POST')) {
+      const code = String(url.searchParams.get('c') || '').trim().toUpperCase();
+      const sig = String(url.searchParams.get('s') || '').trim().toLowerCase();
+      if (m === 'GET') {
+        const db = store.read();
+        return send(res, 200, { brand: brandOf(db.settings), organizationName: db.settings.organizationName || '', rsvpDays: RSVP_DEADLINE_DAYS, invitation: rsvpView(db, code, sig) });
+      }
+      const body = await readBody(req);
+      const rsvp = await store.write(d => rsvpAnswer(d, code, sig, body.answer));
+      return send(res, 200, { rsvp, invitation: rsvpView(store.read(), code, sig) });
+    }
+
+    if (p === '/api/host/me' && m === 'GET') {
+      const { user } = await requireUser(req);
+      if (user.role !== CLIENT) throw new HttpError(403, 'Réservé aux comptes clients.');
+      const db = store.read();
+      return send(res, 200, { kyc: { ...(user.host?.kyc || {}), status: kycStatusOf(user), docId: undefined }, categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: INVITATION_TEMPLATES, priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
+    }
+    if (p === '/api/host/kyc' && m === 'POST') {
+      const { user } = await requireUser(req);
+      const body = await readBody(req);
+      const kyc = await store.write(d => submitKyc(d, d.users.find(x => x.id === user.id), body));
+      return send(res, 201, { kyc: { ...kyc, docId: undefined } });
+    }
+    if (p === '/api/host/events' && m === 'POST') {
+      const { user } = await requireUser(req);
+      const body = await readBody(req);
+      const ev = await store.write(d => createHostEvent(d, d.users.find(x => x.id === user.id), body));
+      return send(res, 201, { event: hostEventsView(store.read(), user).find(e => e.id === ev.id) });
+    }
+    const hostEv = /^\/api\/host\/events\/([\w-]+)\/(dashboard|dashboard\.csv|orders)$/.exec(p);
+    if (hostEv) {
+      const { user } = await requireUser(req);
+      if (hostEv[2] === 'dashboard' && m === 'GET') return send(res, 200, hostDashboard(store.read(), user, hostEv[1]));
+      if (hostEv[2] === 'dashboard.csv' && m === 'GET') {
+        const csv = hostDashboardCsv(store.read(), user, hostEv[1]);
+        res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="invitations.csv"', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+        return res.end(csv);
+      }
+      if (hostEv[2] === 'orders' && m === 'POST') {
+        if (payment.configProblem) throw new HttpError(503, 'Paiement en ligne momentanément indisponible.');
+        const body = await readBody(req);
+        const order = await store.write(d => createInviteOrder(d, d.users.find(x => x.id === user.id), hostEv[1], body, { provider: payment }));
+        const saved = await startPayment(order);
+        return send(res, 201, { order: orderView(store.read(), saved) });
+      }
+    }
+    const hostCancel = /^\/api\/host\/invitations\/([\w-]+)\/cancel$/.exec(p);
+    if (hostCancel && m === 'POST') {
+      const { user } = await requireUser(req);
+      await store.write(d => cancelHostInvitation(d, d.users.find(x => x.id === user.id), hostCancel[1]));
+      return send(res, 200, { ok: true });
+    }
+    if (p === '/api/admin/kyc' && m === 'GET') {
+      const { user } = await requireUser(req);
+      return send(res, 200, { items: kycQueue(store.read(), user) });
+    }
+    const kycRoute = /^\/api\/admin\/kyc\/([\w-]+)\/(decision|document)$/.exec(p);
+    if (kycRoute) {
+      const { user } = await requireUser(req);
+      if (kycRoute[2] === 'decision' && m === 'POST') {
+        const body = await readBody(req);
+        const kyc = await store.write(d => decideKyc(d, d.users.find(x => x.id === user.id), kycRoute[1], body));
+        return send(res, 200, { kyc: { ...kyc, docId: undefined } });
+      }
+      if (kycRoute[2] === 'document' && m === 'GET') {
+        const media = await store.write(d => kycDocument(d, d.users.find(x => x.id === user.id), kycRoute[1]));
+        const buf = Buffer.from(media.data, 'base64');
+        res.writeHead(200, { 'Content-Type': media.mime, 'Content-Length': buf.length, 'Cache-Control': 'no-store', ...SECURITY_HEADERS, 'Content-Security-Policy': "default-src 'none'" });
+        return res.end(buf);
       }
     }
 
@@ -1513,7 +1666,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       try {
         if (rateLimited(req, url.pathname === '/api/payments/flexpay/callback' ? 'callback' : 'api')) throw new HttpError(429, 'Trop de requêtes depuis cette connexion : patientez une minute.');
         // Actions sensibles (connexion, inscription, commandes, paiement) : limite plus stricte.
-        if (req.method === 'POST' && /^\/api\/(auth\/login|setup|public\/register|orders$|auth\/2fa|auth\/password|auth\/confirm$|me\/supprimer|verify\/)/.test(url.pathname) && rateLimited(req, 'sensitive')) {
+        if (req.method === 'POST' && /^\/api\/(auth\/login|setup|public\/register|public\/google|public\/rsvp|host\/events\/[\w-]+\/orders$|orders$|auth\/2fa|auth\/password|auth\/confirm$|me\/supprimer|verify\/)/.test(url.pathname) && rateLimited(req, 'sensitive')) {
           throw new HttpError(429, 'Trop de tentatives depuis cette connexion : patientez une minute.');
         }
         // Anti-CSRF : toute écriture (y compris connexion et inscription) vient de l'application.
