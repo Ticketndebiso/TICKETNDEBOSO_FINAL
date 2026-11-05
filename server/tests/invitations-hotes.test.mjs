@@ -468,5 +468,28 @@ const acts2 = new Set(db().audit.map(z => z.action));
 check(['Téléphone modifié', 'Téléphone vérifié', 'Événement d\'hôte modifié', 'Événement d\'hôte annulé', 'Événement d\'hôte supprimé', 'SMS renvoyé', 'Relance des invités', 'Invitation corrigée', 'Commande d\'invitations abandonnée'].every(k => acts2.has(k)), 'journal d\'audit : toutes les nouvelles actions tracées');
 check(verifyAudit(db()).ok, 'chaîne du journal toujours intacte');
 
+// --- Droit aux invitations et accès gratuit / payant ---
+{
+  const mk = async over => hostC('POST', '/api/host/events', eventBody({ imageDataUrl: undefined, ...over }));
+  let y = await mk({ title: 'Accès par défaut' });
+  check(y.status === 201 && y.json.event.admission === 'free' && y.json.event.invitationsAllowed === true, 'événement : gratuit avec invitations par défaut');
+  const evF = y.json.event;
+  y = await mk({ title: 'Entrée payante', admission: 'paid', entryPriceUSD: 5 });
+  check(y.status === 201 && y.json.event.admission === 'paid' && y.json.event.entryPriceUSD === 5, 'événement payant : prix d\'entrée enregistré');
+  check((await mk({ admission: 'paid' })).status === 400, 'payant sans prix refusé');
+  check((await mk({ admission: 'paid', entryPriceUSD: 0 })).status === 400 && (await mk({ admission: 'paid', entryPriceUSD: 99999 })).status === 400, 'prix d\'entrée hors bornes refusé');
+  check((await mk({ admission: 'gratuit' })).status === 400, 'valeur d\'accès inconnue refusée');
+  const evN = (await mk({ title: 'Sans invitations', invitationsAllowed: false })).json.event;
+  check(evN.invitationsAllowed === false, 'événement sans droit aux invitations créé');
+  const o = await hostC('POST', `/api/host/events/${evN.id}/orders`, { mode: 'individual', guests: [{ name: 'Test Refus', phone: '0812340000' }] });
+  check(o.status === 409, 'commande refusée sur un événement sans invitations');
+  check((await hostC('PATCH', `/api/host/events/${evN.id}`, { invitationsAllowed: true })).status === 200, 'droit aux invitations activé ensuite');
+  const o2 = await hostC('POST', `/api/host/events/${evN.id}/orders`, { mode: 'individual', guests: [{ name: 'Test Accepte', phone: '0812340000' }] });
+  check(o2.status === 201, 'commande acceptée une fois activé', o2.json);
+  const pu = await hostC('PATCH', `/api/host/events/${evF.id}`, { admission: 'paid', entryPriceUSD: 3.5 });
+  check(pu.status === 200 && (await hostC('GET', `/api/host/events/${evF.id}/dashboard`)).json.event.entryPriceUSD === 3.5, 'passage de free à payant');
+  check((await hostC('PATCH', `/api/host/events/${evF.id}`, { admission: 'free' })).status === 200 && (await hostC('GET', `/api/host/events/${evF.id}/dashboard`)).json.event.entryPriceUSD === 0, 'retour à free : prix remis à zéro');
+}
+
 ctx.srv.close();
 finish('invitations-hotes');

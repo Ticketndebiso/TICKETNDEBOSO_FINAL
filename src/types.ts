@@ -293,6 +293,8 @@ export interface TicketingEvent {
   description?: string;
   /** Vente en ligne ouverte (défaut : oui). */
   onlineSale?: boolean;
+  invitationsAllowed?: boolean;
+  admission?: 'free' | 'paid';
   createdAt: string;
   /** Formule tarifaire (onglet Tarifs) : fixe la commission. */
   plan?: string;

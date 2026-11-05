@@ -27,7 +27,7 @@ export interface InvitationData {
   deadline: string;
   late: boolean;
   cancelled: boolean;
-  event: { title: string; category: string; eventDate: string; venue: string; city: string; organizerName: string; honorees: string[]; imageId: string | null };
+  event: { title: string; category: string; eventDate: string; venue: string; city: string; organizerName: string; honorees: string[]; imageId: string | null; admission?: 'free' | 'paid'; entryPriceUSD?: number };
   card: { template: CardTemplate; note?: string; confirmation: string };
   qrPayload: string | null;
   passCode: string;
@@ -70,6 +70,7 @@ export const InvitationCard: React.FC<{ inv: Pick<InvitationData, 'guestName' | 
         <p className="mt-2 font-mono text-xs text-slate-500">{inv.passCode}</p>
         <p className="mt-2 text-sm font-black capitalize">{when(event.eventDate)}</p>
         <p className="text-xs text-slate-600">{[event.venue, event.city].filter(Boolean).join(', ')}</p>
+        {event.admission === 'paid' && event.entryPriceUSD ? <p className="text-xs font-bold text-slate-700">Entrée : {event.entryPriceUSD.toFixed(2).replace('.', ',')} $ par personne, à régler sur place</p> : event.admission === 'free' ? <p className="text-xs font-bold text-slate-700">Entrée gratuite</p> : null}
         <p className="mt-2 text-[11px] text-slate-500">{preview ? 'Aperçu : le QR code réel est propre à chaque invité.' : 'Présentez ce QR code à l\'entrée : une seule entrée par invitation.'}</p>
       </div>
       <p className="pb-3 text-center text-[10px] opacity-70">Entrée contrôlée par Ticket Nde Biso</p>

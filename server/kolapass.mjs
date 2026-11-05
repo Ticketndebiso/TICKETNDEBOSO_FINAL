@@ -358,12 +358,17 @@ export function createEvent(db, u, body) {
     if (!(p >= 0) || !(c >= 0) || c > 200000) throw new HttpError(400, `Prix ou capacité invalide (${name}).`);
     return { id: newId('tier'), name, priceUSD: round2(p), capacity: c, sold: 0 };
   };
+  // 2.13.0 : l'organisateur déclare l'entrée « gratuite » ou « payante » et si l'événement donne droit aux invitations.
+  // Entrée gratuite = tous les billets à 0 $ (aucune commission) ; les invitations nominatives restent possibles.
+  if (body.admission !== undefined && !['free', 'paid'].includes(body.admission)) throw new HttpError(400, 'Entrée : « free » (gratuite) ou « paid » (payante).');
+  const admission = body.admission;
   const tiers = [
-    tier('Standard', body.standardPriceUSD, body.standardCap),
-    tier('VIP', body.vipPriceUSD, body.vipCap),
-    tier('VVIP', body.vvipPriceUSD, body.vvipCap),
+    tier('Standard', admission === 'free' ? 0 : body.standardPriceUSD, body.standardCap),
+    tier('VIP', admission === 'free' ? 0 : body.vipPriceUSD, body.vipCap),
+    tier('VVIP', admission === 'free' ? 0 : body.vvipPriceUSD, body.vvipCap),
   ];
   if (!tiers.some(t => t.capacity > 0)) throw new HttpError(400, 'Au moins une catégorie doit avoir une capacité.');
+  if (admission === 'paid' && !tiers.some(t => t.capacity > 0 && t.priceUSD > 0)) throw new HttpError(400, 'Entrée payante : fixez un prix supérieur à 0 pour au moins une catégorie (ou choisissez « gratuite »).');
   // 2.10.0 : portiques définis dès la création (N portiques Standard ; VIP et VVIP ajoutés d'office).
   const gates = eventGatesInput(body, tiers, true);
   // Photo facultative, jointe dès la création : vérifiée AVANT toute écriture (rien n'est créé si elle est refusée).
@@ -391,6 +396,8 @@ export function createEvent(db, u, body) {
     status: 'upcoming',
     description: str(body.description, 1500),
     onlineSale: body.onlineSale !== false,
+    admission: admission || (tiers.every(t => t.priceUSD === 0) ? 'free' : 'paid'),
+    invitationsAllowed: body.invitationsAllowed !== false,
     plan: plan?.id,
     ownerId,
     // Publié tout de suite (pas de validation par événement). Seul un organisateur dont le compte attend encore
@@ -443,6 +450,7 @@ export function updateEvent(db, u, id, body) {
     ev.status = body.status; changes.push(`statut → ${({ upcoming: 'à venir', ongoing: 'en cours', completed: 'terminé' })[body.status] || body.status}`);
   }
   if (body.onlineSale !== undefined) { ev.onlineSale = !!body.onlineSale; changes.push(`vente en ligne → ${ev.onlineSale ? 'ouverte' : 'fermée'}`); }
+  if (body.invitationsAllowed !== undefined) { ev.invitationsAllowed = !!body.invitationsAllowed; changes.push(`invitations → ${ev.invitationsAllowed ? 'autorisées' : 'non autorisées'}`); }
   if (body.plan !== undefined && body.plan !== ev.plan) {
     // La formule (donc la commission) n'est fixée que par l'administrateur.
     if (!isAdmin(u)) throw new HttpError(403, 'La formule et la commission sont fixées par l\'administrateur.');
@@ -737,6 +745,7 @@ export function createInvitations(db, u, eventId, input = {}) {
   if (organizerStatusOf(u) && organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
   if (ev.cancelled) throw new HttpError(409, 'Événement annulé : aucune invitation ne peut plus être émise.');
   if (ev.status === 'completed') throw new HttpError(400, 'Événement terminé : invitations fermées.');
+  if (ev.invitationsAllowed === false) throw new HttpError(409, 'Cet événement n\'a pas droit aux invitations (réglage choisi à sa création). L\'organisateur peut l\'activer en modifiant l\'événement.');
   const tpl = templateById(str(input.template, 40));
   if (!tpl) throw new HttpError(400, 'Modèle d\'invitation inconnu.');
   const tier = (ev.tiers || []).find(t => t.name === input.tierName);

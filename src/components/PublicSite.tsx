@@ -326,6 +326,7 @@ export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () =>
                   'Photo de la ou des personnes à l\'honneur, organisateur, date et QR code sur chaque carte',
                   'SMS à chaque invité avec son lien pour confirmer sa présence, et un rappel avant la date limite (3 jours avant l\'événement)',
                   'Tableau de bord : réponses, présence à l\'entrée, suivi par table, export CSV, impression des cartes',
+                  'Événement « Free » (entrée gratuite) ou « Payant » (prix d\'entrée réglé sur place) : dans les deux cas, seules les invitations numériques sont facturées par TNB',
                 ].map(t => <li key={t} className="flex items-start gap-2 text-sm text-slate-700"><BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> {t}</li>)}
               </ul>
             </div>

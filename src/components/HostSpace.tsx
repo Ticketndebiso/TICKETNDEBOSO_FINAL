@@ -8,7 +8,7 @@ import { InvitationCard, fontOf, patternStyle, type CardTemplate } from './Invit
 
 type Kyc = { status: 'none' | 'pending' | 'approved' | 'rejected' | 'expired'; reason?: string; submittedAt?: string; decidedAt?: string; idExpiry?: string; attemptsLeft?: number; minAge?: number };
 interface Verif { enabled: boolean; mailReady: boolean; google: boolean; phone: { value: string; verified: boolean; pending: boolean }; email: { value: string; verified: boolean; pending: boolean }; kyc: string }
-interface HostEvent { id: string; cancelled?: boolean; code: string; title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string; organizerName: string; invitations: number; rsvpDeadline: string }
+interface HostEvent { id: string; cancelled?: boolean; code: string; title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string; organizerName: string; invitations: number; rsvpDeadline: string; admission?: 'free' | 'paid'; entryPriceUSD?: number; invitationsAllowed?: boolean }
 type Template = CardTemplate;
 interface Design { colors: { from: string; to: string; accent: string; text: string }; pattern: string; font: string; icon: string; heading: string; note: string }
 interface Me { designOptions: { patterns: string[]; fonts: string[]; icons: string[] }; verification: Verif; kyc: Kyc; categories: string[]; idTypes: string[]; templates: Template[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; events: HostEvent[]; payment: { label: string; testMode: boolean; available: boolean } }
@@ -165,8 +165,25 @@ const OrdersBox: React.FC = () => {
 };
 
 /** Modifier l'événement (les invités peuvent être prévenus par SMS si la date, le lieu ou l'intitulé changent). */
-const EditEvent: React.FC<{ d: Dashboard; onDone: () => void; onCancel: () => void }> = ({ d, onDone, onCancel }) => {
+type Access = { admission: 'free' | 'paid'; entryPriceUSD: string; invitationsAllowed: boolean };
+const accessBody = (a: Access) => ({ invitationsAllowed: a.invitationsAllowed, admission: a.admission, ...(a.admission === 'paid' ? { entryPriceUSD: Number(a.entryPriceUSD) } : {}) });
+/** Droit aux invitations et accès (gratuit ou payant) : choisis à la création, modifiables ensuite. */
+const AccessFields: React.FC<{ value: Access; onChange: (a: Access) => void; priceUSD: number }> = ({ value, onChange, priceUSD }) => (
+  <fieldset className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+    <legend className="px-1 text-xs font-bold text-slate-700">Invitations et accès</legend>
+    <label className="flex items-start gap-2 text-xs font-semibold text-slate-800"><input type="checkbox" className="mt-0.5" checked={value.invitationsAllowed} onChange={e => onChange({ ...value, invitationsAllowed: e.target.checked })} /> Cet événement a droit aux invitations numériques ({usd(priceUSD)} l'invitation, payée avant l'émission)</label>
+    <div className="flex flex-wrap gap-4" role="radiogroup" aria-label="Accès à l'événement">
+      <label className="flex items-center gap-2 text-xs font-semibold text-slate-800"><input type="radio" name="host-admission" checked={value.admission === 'free'} onChange={() => onChange({ ...value, admission: 'free' })} /> Free : entrée gratuite</label>
+      <label className="flex items-center gap-2 text-xs font-semibold text-slate-800"><input type="radio" name="host-admission" checked={value.admission === 'paid'} onChange={() => onChange({ ...value, admission: 'paid' })} /> Payant : entrée à régler sur place</label>
+    </div>
+    {value.admission === 'paid' && <label className="block text-xs font-bold text-slate-700">Prix d'entrée par personne (USD)<input required type="number" min="0.01" max="10000" step="0.01" className={`${field} max-w-[10rem]`} value={value.entryPriceUSD} onChange={e => onChange({ ...value, entryPriceUSD: e.target.value })} /></label>}
+    <p className="text-[11px] text-slate-500">Free ne dispense pas du prix de l'invitation numérique : l'entrée est gratuite pour l'invité, l'invitation reste payée par vous. Le prix d'entrée est affiché sur la carte, il n'est pas encaissé par TNB.</p>
+  </fieldset>
+);
+
+const EditEvent: React.FC<{ priceUSD: number; d: Dashboard; onDone: () => void; onCancel: () => void }> = ({ priceUSD, d, onDone, onCancel }) => {
   const e = d.event;
+  const [acc, setAcc] = useState<Access>({ admission: e.admission || 'free', entryPriceUSD: e.entryPriceUSD ? String(e.entryPriceUSD) : '', invitationsAllowed: e.invitationsAllowed !== false });
   const local = (iso: string) => { const x = new Date(iso); const p = (n: number) => String(n).padStart(2, '0'); return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(x.getHours())}:${p(x.getMinutes())}`; };
   const [f, setF] = useState({ title: e.title, organizerName: e.organizerName, venue: e.venue, city: e.city, eventDate: local(e.eventDate), h1: e.honorees[0] || '', h2: e.honorees[1] || '', notify: true });
   const [img, setImg] = useState('');
@@ -179,7 +196,7 @@ const EditEvent: React.FC<{ d: Dashboard; onDone: () => void; onCancel: () => vo
     <form className="space-y-3 rounded-2xl border-2 border-slate-200 bg-white p-4" onSubmit={async ev => {
       ev.preventDefault(); setBusy(true); setErr(null);
       try {
-        const body: any = { title: f.title, organizerName: f.organizerName, venue: f.venue, city: f.city, honorees: [f.h1, f.h2].filter(Boolean), notifyGuests: f.notify && d.totals.invitations > 0 };
+        const body: any = { title: f.title, organizerName: f.organizerName, venue: f.venue, city: f.city, honorees: [f.h1, f.h2].filter(Boolean), notifyGuests: f.notify && d.totals.invitations > 0, ...accessBody(acc) };
         if (f.eventDate !== initialDate) body.eventDate = new Date(f.eventDate).toISOString();
         if (img) body.imageDataUrl = img;
         if (rm) body.removeImage = true;
@@ -197,6 +214,7 @@ const EditEvent: React.FC<{ d: Dashboard; onDone: () => void; onCancel: () => vo
         <label className="text-xs font-bold text-slate-700">À l'honneur (1)<input className={field} value={f.h1} onChange={x => setF({ ...f, h1: x.target.value })} /></label>
         <label className="text-xs font-bold text-slate-700">À l'honneur (2)<input className={field} value={f.h2} onChange={x => setF({ ...f, h2: x.target.value })} /></label>
       </div>
+      <AccessFields value={acc} onChange={setAcc} priceUSD={priceUSD} />
       <label className="block text-xs font-bold text-slate-700">Nouvelle photo (facultatif)<input type="file" accept="image/*" className="mt-1 block text-xs" onChange={async x => { const file = x.target.files?.[0]; if (file) { try { setImg(await readImage(file)); setRm(false); } catch (z: any) { setErr(z.message); } } }} /></label>
       {e.imageId && <label className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" checked={rm} onChange={x => setRm(x.target.checked)} /> Retirer la photo actuelle</label>}
       {d.totals.invitations > 0 && <label className="flex items-start gap-2 text-xs text-slate-700"><input type="checkbox" className="mt-0.5" checked={f.notify} onChange={x => setF({ ...f, notify: x.target.checked })} /> Prévenir les {d.totals.invitations} invité(s) par SMS si la date, le lieu ou l'intitulé change. Les QR codes restent valables.</label>}
@@ -272,6 +290,7 @@ const KycBox: React.FC<{ me: Me; reload: () => void }> = ({ me, reload }) => {
 const EventForm: React.FC<{ me: Me; onCreated: (id: string) => void }> = ({ me, onCreated }) => {
   const [show, setShow] = useState(!me.events.length);
   const [f, setF] = useState({ category: me.categories[0], title: '', organizerName: '', venue: '', city: 'Kinshasa', eventDate: '', h1: '', h2: '' });
+  const [acc, setAcc] = useState<Access>({ admission: 'free', entryPriceUSD: '', invitationsAllowed: true });
   const [img, setImg] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -281,7 +300,7 @@ const EventForm: React.FC<{ me: Me; onCreated: (id: string) => void }> = ({ me, 
     <form className="space-y-3 rounded-2xl border-2 border-slate-200 bg-white p-4" onSubmit={async e => {
       e.preventDefault(); setBusy(true); setErr(null);
       try {
-        const r = await api<{ event: HostEvent }>('POST', '/api/host/events', { category: f.category, title: f.title, organizerName: f.organizerName || undefined, venue: f.venue, city: f.city, eventDate: new Date(f.eventDate).toISOString(), honorees: [f.h1, two ? f.h2 : ''].filter(Boolean), imageDataUrl: img || undefined });
+        const r = await api<{ event: HostEvent }>('POST', '/api/host/events', { category: f.category, title: f.title, organizerName: f.organizerName || undefined, venue: f.venue, city: f.city, eventDate: new Date(f.eventDate).toISOString(), honorees: [f.h1, two ? f.h2 : ''].filter(Boolean), imageDataUrl: img || undefined, ...accessBody(acc) });
         onCreated(r.event.id);
       } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
     }}>
@@ -296,6 +315,7 @@ const EventForm: React.FC<{ me: Me; onCreated: (id: string) => void }> = ({ me, 
         <label className="text-xs font-bold text-slate-700">{two ? 'Premier marié (ou mariée)' : 'Personne à l\'honneur (facultatif)'}<input required={two} className={field} value={f.h1} onChange={e => setF({ ...f, h1: e.target.value })} /></label>
         {two && <label className="text-xs font-bold text-slate-700">Second marié (ou mariée)<input className={field} value={f.h2} onChange={e => setF({ ...f, h2: e.target.value })} /></label>}
       </div>
+      <AccessFields value={acc} onChange={setAcc} priceUSD={me.priceUSD} />
       <label className="block text-xs font-bold text-slate-700">Photo de la ou des personnes à l'honneur
         <input type="file" accept="image/*" className="mt-1 block text-xs" onChange={async e => { const file = e.target.files?.[0]; if (file) { try { setImg(await readImage(file)); } catch (x: any) { setErr(x.message); } } }} />
       </label>
@@ -312,7 +332,7 @@ type GroupDraft = { table: string; members: Person[] };
 const EventDashboard: React.FC<{ me: Me; id: string; onBack: () => void }> = ({ me, id, onBack }) => {
   const [d, setD] = useState<Dashboard | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [tab, setTab] = useState<'suivi' | 'creer' | 'modifier'>('suivi');
+  const [tab, setTab] = useState<'suivi' | 'creer' | 'modele' | 'modifier'>('suivi');
   const [printing, setPrinting] = useState(false);
   const [info, setInfo] = useState<string | null>(null);
   const load = useCallback(() => api<Dashboard>('GET', `/api/host/events/${id}/dashboard`).then(setD).catch(e => setErr(e.message)), [id]);
@@ -324,12 +344,12 @@ const EventDashboard: React.FC<{ me: Me; id: string; onBack: () => void }> = ({ 
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><button type="button" className="text-xs font-bold text-slate-500 underline" onClick={onBack}>← Mes événements</button>
-          <h3 className="text-lg font-black text-slate-950">{d.event.title}</h3><p className="text-xs text-slate-600">{d.event.category} · {date(d.event.eventDate)} · {d.event.venue}</p></div>
-        <div className="flex gap-2"><button className={tab === 'suivi' ? btn : btn2} onClick={() => setTab('suivi')}>Suivi</button>{!d.event.cancelled && <button className={tab === 'creer' ? btn : btn2} onClick={() => setTab('creer')}>Créer des invitations</button>}{!d.event.cancelled && <button className={tab === 'modifier' ? btn : btn2} onClick={() => setTab('modifier')}>Modifier</button>}</div>
+          <h3 className="text-lg font-black text-slate-950">{d.event.title}</h3><p className="text-xs text-slate-600">{d.event.category} · {date(d.event.eventDate)} · {d.event.venue}</p><p className="mt-1 text-[11px] font-bold text-slate-700">{d.event.admission === 'paid' ? `Entrée payante : ${usd(d.event.entryPriceUSD || 0)}` : 'Free : entrée gratuite'} · {d.event.invitationsAllowed === false ? 'invitations non autorisées' : 'invitations autorisées'}</p></div>
+        <div className="flex gap-2"><button className={tab === 'suivi' ? btn : btn2} onClick={() => setTab('suivi')}>Suivi</button>{!d.event.cancelled && <button className={tab === 'creer' ? btn : btn2} onClick={() => setTab('creer')}>Créer des invitations</button>}{!d.event.cancelled && <button className={tab === 'modele' ? btn : btn2} onClick={() => setTab('modele')}>Mon modèle personnalisé</button>}{!d.event.cancelled && <button className={tab === 'modifier' ? btn : btn2} onClick={() => setTab('modifier')}>Modifier</button>}</div>
       </div>
       <Err msg={err} />{info && <p role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">{info}</p>}
       {d.event.cancelled && <p className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">Événement annulé : toutes les invitations sont invalides.</p>}
-      {tab === 'modifier' ? <EditEvent d={d} onDone={() => { load(); setTab('suivi'); }} onCancel={() => setTab('suivi')} /> : tab === 'creer' ? <OrderForm me={me} d={d} onPaid={() => { load(); setTab('suivi'); }} /> : (
+      {tab === 'modifier' ? <EditEvent priceUSD={me.priceUSD} d={d} onDone={() => { load(); setTab('suivi'); }} onCancel={() => setTab('suivi')} /> : tab === 'modele' ? <DesignTab me={me} d={d} onSaved={() => { load(); }} onUse={() => setTab('creer')} /> : tab === 'creer' ? (d.event.invitationsAllowed === false ? <p className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-3 text-sm font-semibold text-amber-900">Cet événement n'a pas droit aux invitations. Ouvrez « Modifier » et cochez « a droit aux invitations numériques » pour en créer.</p> : <OrderForm me={me} d={d} onPaid={() => { load(); setTab('suivi'); }} />) : (
         <>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {tile('Invitations', t.invitations)}{tile('Confirmées', t.confirmed, 'text-emerald-700')}{tile('Sans réponse', t.pending, 'text-amber-700')}{tile('Déclinées', t.declined)}
@@ -396,6 +416,19 @@ const TemplatePicker: React.FC<{ templates: Template[]; value: string; onChange:
     <fieldset>
       <legend className="mb-2 text-xs font-bold text-slate-700">Modèle de carte (prêt à l'emploi)</legend>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3" role="radiogroup" aria-label="Modèle de carte">
+        {(() => {
+          const x = designToTemplate(custom); const on = value === 'custom';
+          return (
+            <button type="button" role="radio" aria-checked={on} onClick={() => onChange('custom')} className={`relative col-span-2 overflow-hidden rounded-2xl border-2 border-dashed p-3 sm:col-span-3 text-center shadow-sm transition ${on ? 'border-slate-950 ring-2 ring-slate-950' : 'border-slate-400 hover:border-slate-700'}`} style={{ background: `linear-gradient(160deg, ${x.colors.from}, ${x.colors.to})`, color: x.colors.text, fontFamily: fontOf(x.font) }}>
+              <span aria-hidden className="pointer-events-none absolute inset-0" style={patternStyle(x.pattern, x.colors.accent)} />
+              <span className="relative block text-2xl" aria-hidden>{x.icon}</span>
+              <span className="relative mt-1 block text-[13px] font-black leading-tight">✨ Créer ma propre invitation</span>
+              <span className="relative mt-1 block text-[10px] leading-tight opacity-90">Vos couleurs, votre titre, votre mot</span>
+              <span className="relative mx-auto mt-2 block h-1 w-10 rounded-full" style={{ background: x.colors.accent }} />
+              {on && <span className="absolute right-2 top-2 rounded-full bg-slate-950 px-1.5 py-0.5 text-[10px] font-bold text-white">✓</span>}
+            </button>
+          );
+        })()}
         {list.map(x => {
           const on = x.id === value;
           return (
@@ -410,19 +443,6 @@ const TemplatePicker: React.FC<{ templates: Template[]; value: string; onChange:
             </button>
           );
         })}
-        {(() => {
-          const x = designToTemplate(custom); const on = value === 'custom';
-          return (
-            <button type="button" role="radio" aria-checked={on} onClick={() => onChange('custom')} className={`relative overflow-hidden rounded-2xl border-2 border-dashed p-3 text-center shadow-sm transition ${on ? 'border-slate-950 ring-2 ring-slate-950' : 'border-slate-400 hover:border-slate-700'}`} style={{ background: `linear-gradient(160deg, ${x.colors.from}, ${x.colors.to})`, color: x.colors.text, fontFamily: fontOf(x.font) }}>
-              <span aria-hidden className="pointer-events-none absolute inset-0" style={patternStyle(x.pattern, x.colors.accent)} />
-              <span className="relative block text-2xl" aria-hidden>{x.icon}</span>
-              <span className="relative mt-1 block text-[13px] font-black leading-tight">Créer le mien</span>
-              <span className="relative mt-1 block text-[10px] leading-tight opacity-90">Vos couleurs, votre titre, votre mot</span>
-              <span className="relative mx-auto mt-2 block h-1 w-10 rounded-full" style={{ background: x.colors.accent }} />
-              {on && <span className="absolute right-2 top-2 rounded-full bg-slate-950 px-1.5 py-0.5 text-[10px] font-bold text-white">✓</span>}
-            </button>
-          );
-        })()}
       </div>
     </fieldset>
   );
@@ -433,6 +453,15 @@ export const designToTemplate = (d: Design): Template => ({ id: 'custom', name: 
 const lumOf = (hex: string) => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0); };
 const ratio = (a: string, b: string) => { const x = lumOf(a), y = lumOf(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 const isHex = (v: string) => /^#[0-9a-fA-F]{6}$/.test(v);
+/** Message si le modèle ne sera pas accepté par le serveur (couleurs ou lisibilité), sinon null. */
+const designProblem = (d: Design): string | null => {
+  const c = d.colors;
+  if (![c.from, c.to, c.accent, c.text].every(isHex)) return 'Couleurs au format #RRGGBB.';
+  if (d.heading.trim().length < 3) return 'Le titre de la carte doit avoir au moins 3 caractères.';
+  if (Math.min(ratio(c.text, c.from), ratio(c.text, c.to)) < 4.5) return 'Le texte est difficile à lire sur ce fond : changez les couleurs.';
+  if (Math.min(ratio(c.accent, c.from), ratio(c.accent, c.to)) < 3) return 'L\'accent est peu visible sur ce fond : changez les couleurs.';
+  return null;
+};
 /** Palettes de départ : l'hôte part d'une base harmonieuse et ajuste. */
 const DESIGN_PRESETS: Array<{ name: string; design: (icon: string) => Design }> = [
   { name: 'Émeraude et or', design: icon => ({ colors: { from: '#14532d', to: '#166534', accent: '#fde68a', text: '#ffffff' }, pattern: 'frame', font: 'serif', icon, heading: 'Vous êtes invité(e) à notre événement', note: '' }) },
@@ -489,9 +518,31 @@ const DesignEditor: React.FC<{ design: Design; setDesign: (d: Design) => void; o
   );
 };
 
+/** Création du modèle personnalisé, indépendante de la commande : on le compose, on l'enregistre, puis on l'utilise. */
+const DesignTab: React.FC<{ me: Me; d: Dashboard; onSaved: () => void; onUse: () => void }> = ({ me, d, onSaved, onUse }) => {
+  const [design, setDesign] = useState<Design>(d.design || DESIGN_PRESETS[0].design(me.designOptions.icons[0]));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  const problem = designProblem(design);
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-slate-700">Composez la carte à votre goût (couleurs, décor, police, icône, titre, mot personnel), enregistrez-la, puis utilisez-la dans « Créer des invitations ». L'enregistrement est gratuit : seul le paiement des invitations est facturé.</p>
+      <DesignEditor design={design} setDesign={x => { setDesign(x); setOk(null); }} options={me.designOptions} event={d.event} guestGroup={null} />
+      <Err msg={err} />{ok && <p role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">{ok}</p>}
+      {problem && <p className="text-xs font-bold text-rose-700">{problem}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={btn} disabled={busy || !!problem} onClick={async () => { setBusy(true); setErr(null); try { await api('PUT', `/api/host/events/${d.event.id}/design`, flatDesign(design)); setOk('Modèle enregistré.'); onSaved(); } catch (x: any) { setErr(x.message); } finally { setBusy(false); } }}>{busy ? 'Enregistrement…' : 'Enregistrer mon modèle'}</button>
+        {d.design && d.event.invitationsAllowed !== false && <button type="button" className={btn2} onClick={onUse}>Utiliser pour mes invitations →</button>}
+        {d.design && <button type="button" className="rounded-xl border-2 border-rose-300 px-3 py-2 text-xs font-bold text-rose-700" onClick={async () => { if (!confirm('Supprimer le modèle personnalisé ? Les cartes déjà envoyées reprennent le modèle de leur catégorie.')) return; try { await api('DELETE', `/api/host/events/${d.event.id}/design`); onSaved(); setOk('Modèle supprimé.'); } catch (x: any) { setErr(x.message); } }}>Supprimer</button>}
+      </div>
+    </div>
+  );
+};
+
 const OrderForm: React.FC<{ me: Me; d: Dashboard; onPaid: () => void }> = ({ me, d, onPaid }) => {
   const [mode, setMode] = useState<'group' | 'individual'>('group');
-  const [template, setTemplate] = useState(me.templates.find(x => x.occasion === d.event.category)?.id || me.templates[0].id);
+  const [template, setTemplate] = useState(d.design ? 'custom' : (me.templates.find(x => x.occasion === d.event.category)?.id || me.templates[0].id));
   const [groups, setGroups] = useState<GroupDraft[]>([{ table: '', members: [{ name: '', phone: '' }] }]);
   const [guests, setGuests] = useState<Person[]>([{ name: '', phone: '' }]);
   const [payPhone, setPayPhone] = useState('');
@@ -572,7 +623,9 @@ const OrderForm: React.FC<{ me: Me; d: Dashboard; onPaid: () => void }> = ({ me,
         <div className="mt-3"><InvitationCard preview inv={{ guestName: 'Nom de l\'invité', group: mode === 'group' ? (groups[0]?.table || 'Table') : null, passCode: 'APERCU', qrPayload: 'APERCU', event: { ...d.event, imageId: d.event.imageId || null }, card: { template: tpl, note: custom ? design.note : '', confirmation: '' } }} /></div></details>
       <label className="block text-xs font-bold text-slate-700">Numéro Mobile Money qui paie (si différent du vôtre)<input inputMode="tel" className={field} value={payPhone} onChange={e => setPayPhone(e.target.value)} placeholder="0812345678" /></label>
       <Err msg={err} />
-      <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm font-black text-slate-950">{count} invitation(s) × {usd(me.priceUSD)} = {usd(total)}</p><button disabled={busy || !me.payment.available} className={btn} onClick={submit}>{busy ? 'Envoi…' : `Payer ${usd(total)}`}</button></div>
+      {custom && designProblem(design) && <p role="alert" className="text-xs font-bold text-rose-700">Modèle personnalisé : {designProblem(design)}</p>}
+      {!me.payment.available && <p className="text-xs font-bold text-amber-800">Le paiement Mobile Money n'est pas disponible pour le moment : vous pouvez préparer votre modèle, mais pas commander.</p>}
+      <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm font-black text-slate-950">{count} invitation(s) × {usd(me.priceUSD)} = {usd(total)}</p><button disabled={busy || !me.payment.available || (custom && !!designProblem(design))} className={btn} onClick={submit}>{busy ? 'Envoi…' : `Payer ${usd(total)}`}</button></div>
       <p className="text-[11px] text-slate-500">Après paiement, chaque invité reçoit un SMS avec le lien pour confirmer sa présence, au plus tard {me.rsvpDays} jours avant l'événement ; un rappel part la veille de cette date limite.</p>
     </section>
   );

@@ -78,3 +78,7 @@ Le menu **Tarifs** du site public comporte une section « Invitations numérique
 - La présence est enregistrée par les **agents de portique TNB** (même scan que les billets, une seule entrée par QR code) ; l'hôte ne scanne pas lui-même.
 - L'onglet staff « Invitations offertes » (billets gratuits d'un organisateur sur un événement à billets, plafond de 10 % de la capacité) est un autre outil : il reste inchangé.
 - Non testé ici : connexion Google réelle, SMS réels, paiement FlexPay réel, MySQL pour ces nouvelles données, compilation complète de l'interface.
+
+## Entrée gratuite ou payante, droit aux invitations
+
+À la création d'un événement (hôte ou organisateur), on déclare : **Free** (entrée gratuite, billets à 0 $, aucune commission) ou **Payant**, et si l'événement **a droit aux invitations** ou non. Un événement Free peut avoir des invitations : l'entrée ne coûte rien, mais les invitations numériques personnalisées sont payantes (0,62 $). Si le droit est retiré, aucune invitation ne peut être émise (réponse 409) ; il se réactive en modifiant l'événement. Les invitations déjà émises restent valables.

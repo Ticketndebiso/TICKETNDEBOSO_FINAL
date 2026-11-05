@@ -236,6 +236,20 @@ function requireHost(db, u) {
 // ---------------------------------------------------------------------------
 // Événements de l'hôte
 // ---------------------------------------------------------------------------
+export const MAX_ENTRY_PRICE_USD = 10000;
+/** Accès de l'événement : entrée gratuite (« free ») ou payante (« paid », prix d'entrée réglé sur place) ; les invitations numériques, elles, restent payantes (0,62 $). */
+function cleanAccess(body, prev = {}) {
+  const admission = body.admission !== undefined ? body.admission : (prev.admission || 'free');
+  if (!['free', 'paid'].includes(admission)) throw new HttpError(400, 'Entrée : « free » (gratuite) ou « paid » (payante).');
+  let entryPriceUSD = 0;
+  if (admission === 'paid') {
+    entryPriceUSD = Math.round(Number(body.entryPriceUSD !== undefined ? body.entryPriceUSD : prev.entryPriceUSD) * 100) / 100;
+    if (!Number.isFinite(entryPriceUSD) || entryPriceUSD <= 0 || entryPriceUSD > MAX_ENTRY_PRICE_USD) throw new HttpError(400, `Prix d'entrée : entre 0,01 $ et ${MAX_ENTRY_PRICE_USD} $.`);
+  }
+  const invitationsAllowed = body.invitationsAllowed !== undefined ? body.invitationsAllowed !== false : prev.invitationsAllowed !== false;
+  return { admission, entryPriceUSD, invitationsAllowed };
+}
+
 export function createHostEvent(db, u, body = {}) {
   requireHost(db, u);
   const category = HOST_CATEGORIES.includes(body.category) ? body.category : null;
@@ -248,6 +262,7 @@ export function createHostEvent(db, u, body = {}) {
   if (date.getTime() < Date.now() + 3600_000) throw new HttpError(400, 'La date de l\'événement doit être dans le futur.');
   const honorees = (Array.isArray(body.honorees) ? body.honorees : []).map(h => clean(h, 'Personne à l\'honneur', { max: 80 })).filter(Boolean).slice(0, 2);
   if (category === 'Mariage' && !honorees.length) throw new HttpError(400, 'Indiquez le nom des mariés (une ou deux personnes à l\'honneur).');
+  const access = cleanAccess(body);
   const image = body.imageDataUrl ? parseEventImage(body.imageDataUrl) : null;
   if (db.events.filter(e => e.ownerId === u.id && e.hostEvent && e.status !== 'completed' && !e.cancelled).length >= MAX_HOST_EVENTS) throw new HttpError(429, `${MAX_HOST_EVENTS} événements actifs au plus.`);
   const ev = {
@@ -256,11 +271,11 @@ export function createHostEvent(db, u, body = {}) {
     organizerName: clean(body.organizerName, 'Organisateur', { max: 120 }) || u.name,
     organizerPhone: u.phone || '',
     venue, city, eventDate: date.toISOString(),
-    tiers: [{ id: newId('tier'), name: 'Standard', priceUSD: 0, capacity: MAX_HOST_GUESTS, sold: 0 }],
+    tiers: [{ id: newId('tier'), name: 'Standard', priceUSD: access.entryPriceUSD, capacity: MAX_HOST_GUESTS, sold: 0 }],
     gates: [{ name: 'Entrée principale', kind: 'Standard' }],
     commissionRatePercent: 0, status: 'upcoming',
     description: clean(body.description, 'Description', { max: 600 }),
-    onlineSale: false, ownerId: u.id, approval: 'approved', createdAt: nowIso(),
+    onlineSale: false, admission: access.admission, entryPriceUSD: access.entryPriceUSD, invitationsAllowed: access.invitationsAllowed, ownerId: u.id, approval: 'approved', createdAt: nowIso(),
   };
   db.events.unshift(ev);
   if (image) attachEventImage(db, ev, image);
@@ -279,7 +294,7 @@ export const rsvpDeadlineOf = ev => new Date(Date.parse(ev.eventDate) - RSVP_DEA
 export function hostEventsView(db, u) {
   return db.events.filter(e => e.hostEvent && e.ownerId === u.id).map(e => {
     const ps = unwrap(db.passes).filter(p => p.eventId === e.id && p.status !== 'cancelled');
-    return { id: e.id, code: e.code, title: e.title, category: e.category, eventDate: e.eventDate, venue: e.venue, city: e.city, honorees: e.honorees, imageId: e.imageId, organizerName: e.organizerName, invitations: ps.length, rsvpDeadline: rsvpDeadlineOf(e), cancelled: !!e.cancelled };
+    return { id: e.id, code: e.code, title: e.title, category: e.category, eventDate: e.eventDate, venue: e.venue, city: e.city, honorees: e.honorees, imageId: e.imageId, organizerName: e.organizerName, admission: e.admission || 'free', entryPriceUSD: e.entryPriceUSD || 0, invitationsAllowed: e.invitationsAllowed !== false, invitations: ps.length, rsvpDeadline: rsvpDeadlineOf(e), cancelled: !!e.cancelled };
   });
 }
 
@@ -348,6 +363,7 @@ export function createInviteOrder(db, u, eventId, input = {}, { provider }) {
   db.orders ||= [];
   const ev = myEvent(db, u, eventId);
   if (ev.cancelled || ev.status === 'completed') throw new HttpError(409, 'Événement clos : plus d\'invitations.');
+  if (ev.invitationsAllowed === false) throw new HttpError(409, 'Cet événement n\'a pas droit aux invitations : activez-les en modifiant l\'événement.');
   if (Date.parse(ev.eventDate) < Date.now()) throw new HttpError(409, 'Cet événement est passé.');
   const wanted = str(input.template, 40);
   let tpl;
@@ -530,7 +546,7 @@ export function rsvpView(db, code, sig) {
     guestName: p.invitation.guestName, group: p.invitation.group || null, status: p.status,
     rsvp: p.rsvp || { status: 'pending' }, deadline, late: Date.parse(deadline) <= Date.now(),
     cancelled: p.status === 'cancelled' || !!ev.cancelled,
-    event: { title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, organizerName: ev.organizerName, honorees: ev.honorees || [], imageId: ev.imageId || null },
+    event: { title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, organizerName: ev.organizerName, honorees: ev.honorees || [], imageId: ev.imageId || null, admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0 },
     card: { template: cardTemplateOf(ev, p.invitation?.template), note: p.invitation?.template === 'custom' ? (ev.design?.note || '') : '', confirmation: `Vous êtes invité(e), ${p.invitation.guestName}` },
     qrPayload: p.status === 'cancelled' ? null : p.qrPayload, passCode: p.passCode,
   };
@@ -578,7 +594,7 @@ export function hostDashboard(db, u, eventId) {
   }
   const orders = unwrap(db.orders).filter(o => o.kind === 'invitations' && o.eventId === ev.id).map(o => ({ id: o.id, reference: o.reference, status: o.status, quantity: o.quantity, totalUSD: o.totalUSD, mode: o.mode, createdAt: o.createdAt, failureReason: o.failureReason }));
   return {
-    event: { id: ev.id, code: ev.code, title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, honorees: ev.honorees, imageId: ev.imageId || null, organizerName: ev.organizerName },
+    event: { id: ev.id, code: ev.code, title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, honorees: ev.honorees, imageId: ev.imageId || null, admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0, invitationsAllowed: ev.invitationsAllowed !== false, organizerName: ev.organizerName },
     rsvpDeadline: deadline, priceUSD: INVITATION_PRICE_USD, design: ev.design || null, totals, groups: [...tables.values()], individuals: rows.filter(r => !r.group), orders,
   };
 }
@@ -639,6 +655,12 @@ export function updateHostEvent(db, u, id, body = {}) {
   if (body.honorees !== undefined) {
     next.honorees = (Array.isArray(body.honorees) ? body.honorees : []).map(h => clean(h, 'Personne à l\'honneur', { max: 80 })).filter(Boolean).slice(0, 2);
     if (ev.category === 'Mariage' && !next.honorees.length) throw new HttpError(400, 'Indiquez le nom des mariés.');
+  }
+  if (body.admission !== undefined || body.entryPriceUSD !== undefined || body.invitationsAllowed !== undefined) {
+    const a = cleanAccess(body, ev);
+    const was = { admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0, invitationsAllowed: ev.invitationsAllowed !== false };
+    for (const k of ['admission', 'entryPriceUSD', 'invitationsAllowed']) if (was[k] !== a[k]) { ev[k] = a[k]; changes.push(k); }
+    if (ev.tiers?.[0] && ev.tiers[0].priceUSD !== a.entryPriceUSD) ev.tiers[0].priceUSD = a.entryPriceUSD;
   }
   const image = body.imageDataUrl ? parseEventImage(body.imageDataUrl) : null;
   for (const [k, v] of Object.entries(next)) {
