@@ -292,6 +292,13 @@ export async function ensureConfirmed(): Promise<void> {
   await api('GET', '/api/auth/confirmed');
 }
 
+// 2.13.0 : organisateur d'invitations SANS compte : lien personnel (jeton) conservé dans ce navigateur.
+const HOST_TOKEN_KEY = 'tnb-host-token';
+let guestMode = false;
+export const setGuestMode = (on: boolean) => { guestMode = on; };
+export const getHostToken = (): string => { try { return localStorage.getItem(HOST_TOKEN_KEY) || ''; } catch { return ''; } };
+export const setHostToken = (t: string) => { try { if (t) localStorage.setItem(HOST_TOKEN_KEY, t); else localStorage.removeItem(HOST_TOKEN_KEY); } catch { /* stockage indisponible */ } };
+
 export async function api<T = any>(method: string, url: string, body?: unknown, retried = false): Promise<T> {
   let res: Response;
   try {
@@ -301,6 +308,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
       headers: {
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         'X-Requested-With': 'kolapass',
+        ...(guestMode && getHostToken() && /^\/api\/(host\/(?!kyc|phone|email)|orders\/)/.test(url) ? { 'X-Host-Token': getHostToken() } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });

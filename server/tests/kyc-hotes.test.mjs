@@ -108,7 +108,7 @@ await A('POST', `/api/orders/${po.json.order.id}/simulate`, { outcome: 'paid' })
 const pass = db().passes.find(p => p.eventId === evId && p.hostInvitation);
 r = await admin('POST', `/api/admin/kyc/${Aid}/revoke`, { reason: 'Pièce contestée par les autorités' });
 check(r.status === 200 && (await status(A)).status === 'rejected', 'validation retirée : l\'hôte repasse en « refusé » avec le motif');
-check((await A('POST', '/api/host/events', eventBody())).status === 403 && (await A('POST', `/api/host/events/${evId}/orders`, { mode: 'individual', guests: [{ name: 'Autre', phone: '0811111112' }] })).status === 403, 'sans validation : plus d\'événement ni de commande');
+check((await A('POST', '/api/host/events', eventBody())).status === 201, 'validation retirée : l\'organisateur peut continuer (KYC facultatif, simple badge)');
 const view = await fetch(`${B}/api/public/rsvp?c=${pass.passCode}&s=${JSON.parse(pass.qrPayload).sig}`);
 check(view.status === 200, 'les invitations déjà émises restent consultables par les invités');
 check((await admin('POST', `/api/admin/kyc/${Aid}/revoke`, { reason: 'bis' })).status === 409, 'retrait sur un dossier non validé : refusé');
@@ -121,7 +121,7 @@ await store.write(d => { d.users.find(u => u.id === Aid).host.kyc.idExpiry = new
 const me = (await A('GET', '/api/host/me')).json;
 check(me.kyc.status === 'expired' && me.verification.kyc === 'expired', 'pièce arrivée à échéance : statut « expired »');
 r = await A('POST', '/api/host/events', eventBody());
-check(r.status === 403 && /échéance/.test(r.json.error), 'pièce périmée : création bloquée avec un message clair');
+check(r.status === 201, 'pièce périmée : l\'événement reste possible (KYC facultatif)');
 q = (await admin('GET', '/api/admin/kyc')).json.items.find(x => x.userId === Aid);
 check(q.status === 'expired' && q.flags.expired === true, 'l\'administrateur voit « expiré »');
 r = await A('POST', '/api/host/kyc', body({ idNumber: 'OB1234567', idExpiry: '2033-05-05' }));

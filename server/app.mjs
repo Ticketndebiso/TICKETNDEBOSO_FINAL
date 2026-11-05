@@ -21,7 +21,7 @@ import { BackupError, validBackupData } from './backups.mjs';
 import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed } from './verification.mjs';
 import { createVisitCounter } from './visits.mjs';
-import { HOST_TEMPLATES, templateView } from './hotes.mjs';
+import { HOST_TEMPLATES, templateView, hostByToken, startGuestHost, pendingManageSms, markManageSms, requestManageLink, purgeAbandonedGuests } from './hotes.mjs';
 import { withdrawKyc, revokeKyc, kycOwnView, kycDecisionSms, KYC_CHECKS, saveHostDesign, removeHostDesign, DESIGN_PATTERNS, DESIGN_FONTS, DESIGN_ICONS, updateHostEvent, cancelHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
 import { auditActions, auditCsv, searchAudit, verifyAudit, withAuditContext } from './audit.mjs';
 import { FilterError } from './filters.mjs';
@@ -156,6 +156,11 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         try { await notifier.sms(j.phone, j.text); } catch (e) { ok = false; console.error('SMS invitation non envoyé :', String(e.message || e).slice(0, 100)); }
         await store.write(d => markInviteSms(d, j.passId, j.kind, ok));
       }
+      for (const j of pendingManageSms(store.read(), smsBase)) {
+        let ok = true;
+        try { await notifier.sms(j.phone, j.text); } catch (e) { ok = false; console.error('SMS lien de gestion non envoyé :', String(e.message || e).slice(0, 100)); }
+        await store.write(d => markManageSms(d, j.userId, ok));
+      }
     } finally { smsBusy = false; }
   }
   const verifyGoogle = googleVerify || (async credential => {
@@ -213,6 +218,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       // Une fois par heure : durée de conservation des données personnelles (Administration → Paramètres).
       if (now - lastRetention > 3600_000) {
         lastRetention = now;
+        await store.write(d => { purgeAbandonedGuests(d, now); }).catch(() => {});
         if (db.users.length && retentionDue(db, now)) await store.write(d => applyRetention(d, now));
       }
       const toCheck = (store.read().orders || [])
@@ -482,6 +488,15 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'kolapass') throw new HttpError(403, 'Requête refusée.');
     return s;
   }
+  /** Organisateur : session d'un compte inscrit, OU lien personnel (en-tête X-Host-Token) d'un organisateur sans compte. */
+  async function hostAuth(req) {
+    const tok = req.headers['x-host-token'];
+    if (!tok) return requireUser(req);
+    if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'kolapass') throw new HttpError(403, 'Requête refusée.');
+    const user = hostByToken(store.read(), Array.isArray(tok) ? tok[0] : tok);
+    if (!user) throw new HttpError(401, 'Lien personnel invalide ou expiré.');
+    return { user };
+  }
   const ONBOARDING_PATHS = new Set([...TWO_FA_SETUP_PATHS, '/api/auth/2fa/disable', '/api/auth/confirm', '/api/auth/confirmed', '/api/organizer/documents', '/api/organizer/payout', '/api/me/donnees']);
 
   function validateLogin(login) {
@@ -676,7 +691,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
 
     const orderMatch = /^\/api\/orders\/([\w-]+)(\/simulate|\/check)?$/.exec(p);
     if (orderMatch) {
-      const { user } = await requireUser(req);
+      const { user } = await hostAuth(req);
       const id = orderMatch[1];
       const found = store.read().orders?.find(x => x.id === id);
       const ev = found && store.read().events.find(e => e.id === found.eventId);
@@ -712,6 +727,23 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     }
 
     // ----- Hôtes : invitations numériques payantes (mariage, fêtes, gala, conférence, réunion d'affaires) -----
+    // Organisateur sans compte : premier pas (coordonnées + événement), puis gestion par lien personnel.
+    if (p === '/api/public/invitations/config' && m === 'GET') {
+      return send(res, 200, { categories: HOST_CATEGORIES, priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, paymentAvailable: !payment.configProblem });
+    }
+    if (p === '/api/public/invitations/start' && m === 'POST') {
+      const body = await readBody(req, 6 * 1024 * 1024);
+      const passwordHash = await hashPassword(crypto.randomBytes(24).toString('base64url') + 'aA1!');
+      const r = await store.write(d => startGuestHost(d, body, passwordHash, PRIVACY_VERSION));
+      return send(res, 201, { token: r.token, eventId: r.event.id });
+    }
+    if (p === '/api/public/invitations/lien' && m === 'POST') {
+      const body = await readBody(req);
+      const n = await store.write(d => requestManageLink(d, body.phone));
+      if (n) dispatchInviteSms().catch(() => {});
+      // Réponse identique que le numéro existe ou non (aucune énumération).
+      return send(res, 200, { ok: true, message: 'Si ce numéro a déjà payé des invitations, un SMS avec votre lien personnel vient d\'être envoyé.' });
+    }
     if (p === '/api/public/google' && m === 'POST') {
       const ip = clientIp(req);
       const a = ipSignups.get(ip) || { n: 0, t: Date.now() };
@@ -752,7 +784,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     }
 
     if (p === '/api/host/me' && m === 'GET') {
-      const { user } = await requireUser(req);
+      const { user } = await hostAuth(req);
       if (user.role !== CLIENT) throw new HttpError(403, 'Réservé aux comptes clients.');
       const db = store.read();
       const verification = {
@@ -762,7 +794,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         email: { value: user.email ? maskedDestination(user, 'email') : '', verified: !!user.emailVerifiedAt, pending: mustVerify(user).includes('email') },
         kyc: kycStatusOf(user),
       };
-      return send(res, 200, { verification, kyc: kycOwnView(user), categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: HOST_TEMPLATES.map(templateView), designOptions: { patterns: DESIGN_PATTERNS, fonts: DESIGN_FONTS, icons: DESIGN_ICONS }, priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
+      return send(res, 200, { guest: !!user.guestHost, verification, kyc: kycOwnView(user), categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: HOST_TEMPLATES.map(templateView), designOptions: { patterns: DESIGN_PATTERNS, fonts: DESIGN_FONTS, icons: DESIGN_ICONS }, priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
     }
     if (p === '/api/host/kyc' && (m === 'POST' || m === 'DELETE')) {
       const { user } = await requireUser(req);
@@ -772,14 +804,14 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       return send(res, 201, { kyc: kycOwnView(store.read().users.find(x => x.id === user.id)) });
     }
     if (p === '/api/host/events' && m === 'POST') {
-      const { user } = await requireUser(req);
+      const { user } = await hostAuth(req);
       const body = await readBody(req);
       const ev = await store.write(d => createHostEvent(d, d.users.find(x => x.id === user.id), body));
       return send(res, 201, { event: hostEventsView(store.read(), user).find(e => e.id === ev.id) });
     }
     const hostEv = /^\/api\/host\/events\/([\w-]+)\/(dashboard|dashboard\.csv|orders)$/.exec(p);
     if (hostEv) {
-      const { user } = await requireUser(req);
+      const { user } = await hostAuth(req);
       if (hostEv[2] === 'dashboard' && m === 'GET') return send(res, 200, hostDashboard(store.read(), user, hostEv[1]));
       if (hostEv[2] === 'dashboard.csv' && m === 'GET') {
         const csv = hostDashboardCsv(store.read(), user, hostEv[1]);
@@ -824,18 +856,18 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       return send(res, 200, { user: selfView(store.read().users.find(x => x.id === user.id)) });
     }
     if (p === '/api/host/orders' && m === 'GET') {
-      const { user } = await requireUser(req);
+      const { user } = await hostAuth(req);
       return send(res, 200, { orders: hostOrdersView(store.read(), user) });
     }
     const hostOrderCancel = /^\/api\/host\/orders\/([\w-]+)\/cancel$/.exec(p);
     if (hostOrderCancel && m === 'POST') {
-      const { user } = await requireUser(req);
+      const { user } = await hostAuth(req);
       await store.write(d => cancelInviteOrder(d, d.users.find(x => x.id === user.id), hostOrderCancel[1]));
       return send(res, 200, { ok: true });
     }
     const hostDesign = /^\/api\/host\/events\/([\w-]+)\/design$/.exec(p);
     if (hostDesign && (m === 'PUT' || m === 'DELETE')) {
-      const { user } = await requireUser(req);
+      const { user } = await hostAuth(req);
       if (m === 'DELETE') { await store.write(d => removeHostDesign(d, d.users.find(x => x.id === user.id), hostDesign[1])); return send(res, 200, { ok: true }); }
       const body = await readBody(req);
       const design = await store.write(d => saveHostDesign(d, d.users.find(x => x.id === user.id), hostDesign[1], body));
@@ -843,7 +875,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     }
     const hostEvOne = /^\/api\/host\/events\/([\w-]+)$/.exec(p);
     if (hostEvOne && (m === 'PATCH' || m === 'DELETE')) {
-      const { user } = await requireUser(req);
+      const { user } = await hostAuth(req);
       if (m === 'DELETE') { await store.write(d => deleteHostEvent(d, d.users.find(x => x.id === user.id), hostEvOne[1])); return send(res, 200, { ok: true }); }
       const body = await readBody(req);
       const r = await store.write(d => { const x = updateHostEvent(d, d.users.find(y => y.id === user.id), hostEvOne[1], body); return { changes: x.changes, notified: x.notified }; });
@@ -852,7 +884,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     }
     const hostEvAct = /^\/api\/host\/events\/([\w-]+)\/(cancel|remind)$/.exec(p);
     if (hostEvAct && m === 'POST') {
-      const { user } = await requireUser(req);
+      const { user } = await hostAuth(req);
       const body = await readBody(req);
       const r = await store.write(d => {
         const u = d.users.find(x => x.id === user.id);
@@ -864,7 +896,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     }
     const hostInvAct = /^\/api\/host\/invitations\/([\w-]+)(?:\/(resend))?$/.exec(p);
     if (hostInvAct && ((hostInvAct[2] === 'resend' && m === 'POST') || (!hostInvAct[2] && m === 'PATCH'))) {
-      const { user } = await requireUser(req);
+      const { user } = await hostAuth(req);
       const body = hostInvAct[2] ? {} : await readBody(req);
       await store.write(d => (hostInvAct[2] ? resendInvitation : editInvitation)(d, d.users.find(x => x.id === user.id), hostInvAct[1], body));
       dispatchInviteSms().catch(() => {});
@@ -872,7 +904,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     }
     const hostCancel = /^\/api\/host\/invitations\/([\w-]+)\/cancel$/.exec(p);
     if (hostCancel && m === 'POST') {
-      const { user } = await requireUser(req);
+      const { user } = await hostAuth(req);
       await store.write(d => cancelHostInvitation(d, d.users.find(x => x.id === user.id), hostCancel[1]));
       return send(res, 200, { ok: true });
     }
@@ -1754,7 +1786,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       try {
         if (rateLimited(req, url.pathname === '/api/payments/flexpay/callback' ? 'callback' : 'api')) throw new HttpError(429, 'Trop de requêtes depuis cette connexion : patientez une minute.');
         // Actions sensibles (connexion, inscription, commandes, paiement) : limite plus stricte.
-        if (req.method === 'POST' && /^\/api\/(auth\/login|setup|public\/register|public\/google|public\/rsvp|host\/(phone|email)$|host\/events\/[\w-]+\/orders$|orders$|auth\/2fa|auth\/password|auth\/confirm$|me\/supprimer|verify\/)/.test(url.pathname) && rateLimited(req, 'sensitive')) {
+        if (req.method === 'POST' && /^\/api\/(auth\/login|setup|public\/register|public\/google|public\/rsvp|public\/invitations\/(start|lien)$|host\/(phone|email)$|host\/events\/[\w-]+\/orders$|orders$|auth\/2fa|auth\/password|auth\/confirm$|me\/supprimer|verify\/)/.test(url.pathname) && rateLimited(req, 'sensitive')) {
           throw new HttpError(429, 'Trop de tentatives depuis cette connexion : patientez une minute.');
         }
         // Anti-CSRF : toute écriture (y compris connexion et inscription) vient de l'application.

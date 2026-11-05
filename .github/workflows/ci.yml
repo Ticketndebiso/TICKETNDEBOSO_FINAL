@@ -89,6 +89,7 @@ jobs:
           TNB_VERIFY_TRACKING=1 node server/tests/invitations.test.mjs
           TNB_VERIFY_TRACKING=1 node server/tests/invitations-hotes.test.mjs
           TNB_VERIFY_TRACKING=1 node server/tests/kyc-hotes.test.mjs
+          TNB_VERIFY_TRACKING=1 node server/tests/invites-sans-compte.test.mjs
           TNB_VERIFY_TRACKING=1 ROUNDS=4 node server/tests/qa-crash.test.mjs
           TNB_VERIFY_TRACKING=1 node server/tests/qa-disque-plein.test.mjs
       - name: Contrat de l'application Android (base vierge)

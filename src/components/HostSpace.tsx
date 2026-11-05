@@ -1,9 +1,9 @@
 // Espace « Invitations numériques » (2.13.0) : mariage, fêtes, soirée de gala, conférence, réunion d'affaires.
-// Étapes : compte (téléphone ou Google) → contrôle d'identité (KYC) → événement → invitations (0,62 $ pièce, payées
-// avant émission) → suivi des réponses et de la présence.
+// SANS compte obligatoire : coordonnées + événement → modèle (6 ou personnalisé) → invités → paiement (0,62 $ par QR code,
+// avant émission) → suivi des réponses et de la présence avec un lien personnel. Compte et KYC facultatifs.
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { api, type ServerUser } from '../lib/api';
+import { api, getHostToken, setGuestMode, setHostToken, type ServerUser } from '../lib/api';
 import { InvitationCard, fontOf, patternStyle, type CardTemplate } from './InvitationCard';
 
 type Kyc = { status: 'none' | 'pending' | 'approved' | 'rejected' | 'expired'; reason?: string; submittedAt?: string; decidedAt?: string; idExpiry?: string; attemptsLeft?: number; minAge?: number };
@@ -11,7 +11,7 @@ interface Verif { enabled: boolean; mailReady: boolean; google: boolean; phone: 
 interface HostEvent { id: string; cancelled?: boolean; code: string; title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string; organizerName: string; invitations: number; rsvpDeadline: string; admission?: 'free' | 'paid'; entryPriceUSD?: number; invitationsAllowed?: boolean }
 type Template = CardTemplate;
 interface Design { colors: { from: string; to: string; accent: string; text: string }; pattern: string; font: string; icon: string; heading: string; note: string }
-interface Me { designOptions: { patterns: string[]; fonts: string[]; icons: string[] }; verification: Verif; kyc: Kyc; categories: string[]; idTypes: string[]; templates: Template[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; events: HostEvent[]; payment: { label: string; testMode: boolean; available: boolean } }
+interface Me { guest?: boolean; designOptions: { patterns: string[]; fonts: string[]; icons: string[] }; verification: Verif; kyc: Kyc; categories: string[]; idTypes: string[]; templates: Template[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; events: HostEvent[]; payment: { label: string; testMode: boolean; available: boolean } }
 interface Row { qrPayload: string; template?: string; passId: string; passCode: string; name: string; phone: string; group: string | null; rsvp: 'pending' | 'confirmed' | 'declined'; rsvpAt: string | null; rsvpLate: boolean; present: boolean; enteredAt: string | null; sms: string; overdue: boolean; link: string }
 interface Dashboard {
   event: HostEvent; rsvpDeadline: string; priceUSD: number; design: Design | null;
@@ -50,35 +50,100 @@ export function readImage(file: File, max = 1000): Promise<string> {
 const Err: React.FC<{ msg: string | null }> = ({ msg }) => (msg ? <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{msg}</p> : null);
 
 /** Visiteur ou client : présentation et accès. */
-export const HostSpace: React.FC<{ user: ServerUser | null; onNeedAuth: () => void; onUserChange?: (u: ServerUser) => void }> = ({ user, onNeedAuth, onUserChange }) => {
-  if (!user) {
-    return (
-      <section className="mx-auto max-w-2xl rounded-3xl border-2 border-slate-200 bg-white p-6 text-center">
-        <h2 className="text-2xl font-black text-slate-950">Vos invitations numériques</h2>
-        <p className="mt-2 text-sm text-slate-700">Mariage, fêtes, soirée de gala, conférence, réunion d'affaires : créez un compte, faites vérifier votre identité, puis envoyez à chaque invité son invitation personnelle avec QR code, pour 0,62 $ l'invitation. Vous suivez les réponses et la présence en direct.</p>
-        <button type="button" onClick={onNeedAuth} className={`${btn} mt-4`}>Créer mon compte ou me connecter</button>
-      </section>
-    );
-  }
-  return <HostDashboardRoot onUserChange={onUserChange} />;
+export const HostSpace: React.FC<{ user: ServerUser | null; onNeedAuth?: () => void; onUserChange?: (u: ServerUser) => void }> = ({ user, onUserChange }) => {
+  // Aucun compte n'est obligatoire : sans session, l'organisateur crée son événement et se gère avec son lien personnel.
+  setGuestMode(!user);
+  return user ? <HostDashboardRoot onUserChange={onUserChange} /> : <GuestHost />;
 };
 
-const HostDashboardRoot: React.FC<{ onUserChange?: (u: ServerUser) => void }> = ({ onUserChange }) => {
+type PublicConfig = { categories: string[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; paymentAvailable: boolean };
+const GuestHost: React.FC = () => {
+  const [token, setTok] = useState(() => {
+    try { const q = new URLSearchParams(window.location.search).get('t'); if (q) { setHostToken(q); window.history.replaceState(null, '', window.location.pathname); } } catch { /* URL illisible */ }
+    return getHostToken();
+  });
+  const leave = () => { setHostToken(''); setTok(''); };
+  if (token) return <HostDashboardRoot guest onLeave={leave} />;
+  return <GuestStart onStarted={t => { setHostToken(t); setTok(t); }} />;
+};
+
+/** Page d'accueil des invitations, sans compte : coordonnées + événement, puis choix du modèle, des invités et paiement. */
+const GuestStart: React.FC<{ onStarted: (token: string) => void }> = ({ onStarted }) => {
+  const [cfg, setCfg] = useState<PublicConfig | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [lost, setLost] = useState(false);
+  useEffect(() => { api<PublicConfig>('GET', '/api/public/invitations/config').then(setCfg).catch(e => setErr(e.message)); }, []);
+  return (
+    <div className="mx-auto max-w-4xl space-y-5">
+      <section className="rounded-3xl border-2 border-slate-200 bg-white p-6 text-center">
+        <h2 className="text-2xl font-black text-slate-950">Vos invitations numériques</h2>
+        <p className="mt-2 text-sm text-slate-700">Mariage, fêtes, soirée de gala, conférence, réunion d'affaires : chaque invité reçoit sa propre invitation avec un QR code unique, et un SMS pour confirmer sa présence. <strong>Aucun compte à créer.</strong></p>
+        <p className="mt-2 text-sm font-black text-slate-950">{cfg ? `${usd(cfg.priceUSD)} par invitation (par QR code), payés en Mobile Money avant l'émission.` : ''}</p>
+        <ol className="mx-auto mt-3 max-w-xl space-y-1 text-left text-xs text-slate-700">
+          <li>1. Décrivez votre événement (gratuit ou payant à l'entrée).</li>
+          <li>2. Choisissez un des 6 modèles de la plateforme, ou créez le vôtre.</li>
+          <li>3. Ajoutez vos invités, par groupe (table) ou un par un.</li>
+          <li>4. Payez : les invitations sont émises et envoyées par SMS. Vous suivez les réponses et la présence avec votre lien personnel.</li>
+        </ol>
+      </section>
+      <Err msg={err} />
+      {cfg && <EventForm categories={cfg.categories} priceUSD={cfg.priceUSD} hasEvents={false} guest onStarted={onStarted} />}
+      <div className="text-center">
+        <button type="button" className="text-xs font-bold text-slate-600 underline" onClick={() => setLost(v => !v)}>J'ai déjà payé des invitations : retrouver mon lien</button>
+        {lost && <LostLink />}
+      </div>
+    </div>
+  );
+};
+
+const LostLink: React.FC = () => {
+  const [phone, setPhone] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <form className="mx-auto mt-3 flex max-w-md flex-wrap items-end gap-2 text-left" onSubmit={async e => { e.preventDefault(); setErr(null); setMsg(null); try { setMsg((await api<{ message: string }>('POST', '/api/public/invitations/lien', { phone })).message); } catch (x: any) { setErr(x.message); } }}>
+      <label className="min-w-[12rem] flex-1 text-xs font-bold text-slate-700">Votre numéro de téléphone<input required inputMode="tel" className={field} value={phone} onChange={e => setPhone(e.target.value)} placeholder="0812345678" /></label>
+      <button className={btn}>Recevoir mon lien par SMS</button>
+      <Err msg={err} />{msg && <p role="status" className="w-full text-xs font-bold text-emerald-800">{msg}</p>}
+    </form>
+  );
+};
+
+const HostDashboardRoot: React.FC<{ guest?: boolean; onLeave?: () => void; onUserChange?: (u: ServerUser) => void }> = ({ guest, onLeave, onUserChange }) => {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [auto, setAuto] = useState(false);
   const load = useCallback(() => api<Me>('GET', '/api/host/me').then(setMe).catch(e => setError(e.message)), []);
   useEffect(() => { load(); }, [load]);
-  if (error && !me) return <Err msg={error} />;
+  // Sans compte, on arrive directement sur l'événement qui vient d'être créé.
+  useEffect(() => { if (guest && me && !auto) { setAuto(true); if (me.events.length === 1) setOpen(me.events[0].id); } }, [guest, me, auto]);
+  if (error && !me) return <div className="mx-auto max-w-xl space-y-3"><Err msg={error} />{guest && <button type="button" className={btn2} onClick={onLeave}>Repartir de zéro</button>}</div>;
   if (!me) return <p className="p-6 text-center text-sm text-slate-600">Chargement…</p>;
+  const link = typeof window !== 'undefined' ? `${window.location.origin}/invitations?t=${getHostToken()}` : '';
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      <AccountBox me={me} reload={load} onUserChange={onUserChange} />
-      <KycBox me={me} reload={load} />
-      {me.kyc.status === 'approved' && (open
+      {guest ? (
+        <section className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+          <p className="font-black">Votre espace personnel (sans compte)</p>
+          <p className="mt-1">Gardez ce lien : il vous permet de suivre vos invitations depuis n'importe quel appareil. Il vous est aussi envoyé par SMS après votre premier paiement. Ne le partagez pas.</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <input readOnly aria-label="Lien personnel" className="min-w-[14rem] flex-1 rounded-lg border border-amber-300 bg-white px-2 py-1.5 font-mono text-[11px]" value={link} onFocus={e => e.currentTarget.select()} />
+            <button type="button" className={btn2} onClick={() => { try { navigator.clipboard?.writeText(link); } catch { /* copie impossible */ } }}>Copier</button>
+            <button type="button" className={btn2} onClick={() => { if (confirm('Quitter cet espace sur cet appareil ? Gardez votre lien pour y revenir.')) onLeave?.(); }}>Quitter</button>
+          </div>
+        </section>
+      ) : (
+        <>
+          <AccountBox me={me} reload={load} onUserChange={onUserChange} />
+          {me.kyc.status !== 'approved' && <details className="rounded-2xl border border-slate-200 bg-white p-3"><summary className="cursor-pointer text-xs font-bold text-slate-700">Vérification d'identité (facultative)</summary><div className="mt-3"><KycBox me={me} reload={load} /></div></details>}
+          {me.kyc.status === 'approved' && <KycBox me={me} reload={load} />}
+        </>
+      )}
+      {(open
         ? <EventDashboard me={me} id={open} onBack={() => { setOpen(null); load(); }} />
         : <>
-          <EventForm me={me} onCreated={id => { load(); setOpen(id); }} />
+          <EventForm categories={me.categories} priceUSD={me.priceUSD} hasEvents={me.events.length > 0} onCreated={id => { load(); setOpen(id); }} />
           <section className="rounded-2xl border-2 border-slate-200 bg-white p-4">
             <h3 className="text-sm font-black text-slate-950">Mes événements ({me.events.length})</h3>
             {!me.events.length && <p className="mt-2 text-xs text-slate-600">Aucun événement pour l'instant.</p>}
@@ -287,9 +352,10 @@ const KycBox: React.FC<{ me: Me; reload: () => void }> = ({ me, reload }) => {
   );
 };
 
-const EventForm: React.FC<{ me: Me; onCreated: (id: string) => void }> = ({ me, onCreated }) => {
-  const [show, setShow] = useState(!me.events.length);
-  const [f, setF] = useState({ category: me.categories[0], title: '', organizerName: '', venue: '', city: 'Kinshasa', eventDate: '', h1: '', h2: '' });
+const EventForm: React.FC<{ categories: string[]; priceUSD: number; hasEvents: boolean; guest?: boolean; onCreated?: (id: string) => void; onStarted?: (token: string) => void }> = ({ categories, priceUSD, hasEvents, guest, onCreated, onStarted }) => {
+  const [show, setShow] = useState(!hasEvents);
+  const [who, setWho] = useState({ name: '', phone: '', accept: false });
+  const [f, setF] = useState({ category: categories[0], title: '', organizerName: '', venue: '', city: 'Kinshasa', eventDate: '', h1: '', h2: '' });
   const [acc, setAcc] = useState<Access>({ admission: 'free', entryPriceUSD: '', invitationsAllowed: true });
   const [img, setImg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -300,11 +366,20 @@ const EventForm: React.FC<{ me: Me; onCreated: (id: string) => void }> = ({ me, 
     <form className="space-y-3 rounded-2xl border-2 border-slate-200 bg-white p-4" onSubmit={async e => {
       e.preventDefault(); setBusy(true); setErr(null);
       try {
-        const r = await api<{ event: HostEvent }>('POST', '/api/host/events', { category: f.category, title: f.title, organizerName: f.organizerName || undefined, venue: f.venue, city: f.city, eventDate: new Date(f.eventDate).toISOString(), honorees: [f.h1, two ? f.h2 : ''].filter(Boolean), imageDataUrl: img || undefined, ...accessBody(acc) });
-        onCreated(r.event.id);
+        const ev = { category: f.category, title: f.title, organizerName: f.organizerName || undefined, venue: f.venue, city: f.city, eventDate: new Date(f.eventDate).toISOString(), honorees: [f.h1, two ? f.h2 : ''].filter(Boolean), imageDataUrl: img || undefined, ...accessBody(acc) };
+        if (guest) { const r = await api<{ token: string }>('POST', '/api/public/invitations/start', { name: who.name, phone: who.phone, acceptPrivacy: who.accept, event: ev }); onStarted?.(r.token); return; }
+        const r = await api<{ event: HostEvent }>('POST', '/api/host/events', ev);
+        onCreated?.(r.event.id);
       } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
     }}>
       <h3 className="text-sm font-black text-slate-950">Créer mon événement</h3>
+      {guest && (
+        <div className="grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
+          <label className="text-xs font-bold text-slate-700">Votre nom<input required autoComplete="name" className={field} value={who.name} onChange={e => setWho({ ...who, name: e.target.value })} /></label>
+          <label className="text-xs font-bold text-slate-700">Votre téléphone (Mobile Money et SMS)<input required inputMode="tel" autoComplete="tel" className={field} value={who.phone} onChange={e => setWho({ ...who, phone: e.target.value })} placeholder="0812345678" /></label>
+          <label className="flex items-start gap-2 text-xs font-semibold text-slate-800 sm:col-span-2"><input type="checkbox" className="mt-0.5" checked={who.accept} onChange={e => setWho({ ...who, accept: e.target.checked })} /> J'ai lu et j'accepte la politique de confidentialité de Ticket Nde Biso.</label>
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs font-bold text-slate-700">Catégorie<select className={field} value={f.category} onChange={e => setF({ ...f, category: e.target.value })}>{me.categories.map(c => <option key={c}>{c}</option>)}</select></label>
         <label className="text-xs font-bold text-slate-700">Intitulé de l'invitation<input required className={field} value={f.title} onChange={e => setF({ ...f, title: e.target.value })} placeholder="Mariage de Jean et Marie" /></label>
@@ -315,13 +390,13 @@ const EventForm: React.FC<{ me: Me; onCreated: (id: string) => void }> = ({ me, 
         <label className="text-xs font-bold text-slate-700">{two ? 'Premier marié (ou mariée)' : 'Personne à l\'honneur (facultatif)'}<input required={two} className={field} value={f.h1} onChange={e => setF({ ...f, h1: e.target.value })} /></label>
         {two && <label className="text-xs font-bold text-slate-700">Second marié (ou mariée)<input className={field} value={f.h2} onChange={e => setF({ ...f, h2: e.target.value })} /></label>}
       </div>
-      <AccessFields value={acc} onChange={setAcc} priceUSD={me.priceUSD} />
+      <AccessFields value={acc} onChange={setAcc} priceUSD={priceUSD} />
       <label className="block text-xs font-bold text-slate-700">Photo de la ou des personnes à l'honneur
         <input type="file" accept="image/*" className="mt-1 block text-xs" onChange={async e => { const file = e.target.files?.[0]; if (file) { try { setImg(await readImage(file)); } catch (x: any) { setErr(x.message); } } }} />
       </label>
       {img && <img src={img} alt="Aperçu de la photo" className="h-28 rounded-xl object-cover" />}
       <Err msg={err} />
-      <div className="flex gap-2"><button disabled={busy} className={btn}>{busy ? 'Création…' : 'Créer l\'événement'}</button>{me.events.length > 0 && <button type="button" className={btn2} onClick={() => setShow(false)}>Annuler</button>}</div>
+      <div className="flex gap-2"><button disabled={busy || (!!guest && !who.accept)} className={btn}>{busy ? 'Création…' : guest ? 'Continuer' : 'Créer l\'événement'}</button>{hasEvents && <button type="button" className={btn2} onClick={() => setShow(false)}>Annuler</button>}</div>
     </form>
   );
 };

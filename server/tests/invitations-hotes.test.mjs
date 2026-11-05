@@ -53,7 +53,8 @@ check(r.status === 409, 'Google : pas de fusion avec un compte existant de même
 await verifyAll();
 const hostC = x; // compte « téléphone »
 r = await hostC('POST', '/api/host/events', eventBody());
-check(r.status === 403 && /KYC/.test(r.json.error), 'sans KYC : création d\'événement refusée', r.json);
+check(r.status === 201, 'KYC facultatif : création d\'événement acceptée sans KYC', r.json);
+await hostC('DELETE', `/api/host/events/${r.json.event.id}`);
 r = await hostC('POST', '/api/host/kyc', kycBody({ idType: 'Facture' }));
 check(r.status === 400, 'KYC : type de pièce invalide refusé');
 r = await hostC('POST', '/api/host/kyc', kycBody({ docDataUrl: undefined }));
@@ -64,7 +65,8 @@ r = await hostC('POST', '/api/host/kyc', kycBody());
 check(r.status === 201 && r.json.kyc.status === 'pending' && !r.json.kyc.docId, 'KYC : dossier soumis (en attente), pièce non renvoyée', r.json);
 check((await hostC('POST', '/api/host/kyc', kycBody())).status === 409, 'KYC : second envoi pendant la revue refusé');
 r = await hostC('POST', '/api/host/events', eventBody());
-check(r.status === 403, 'KYC en attente : événement toujours refusé');
+check(r.status === 201, 'KYC en attente : l\'événement reste possible (KYC facultatif)');
+await hostC('DELETE', `/api/host/events/${r.json.event.id}`);
 // Droits d'administration du KYC
 const hostId = db().users.find(u => u.host?.kyc && u.phone && u.name.startsWith('Client QA')).id;
 check((await hostC('GET', '/api/admin/kyc')).status === 403 && (await team.finance('GET', '/api/admin/kyc')).status === 403 && (await team.commercial('POST', `/api/admin/kyc/${hostId}/decision`, { decision: 'approved', checks: ALLCHECKS })).status === 403, 'KYC : seul l\'administrateur voit et décide');
@@ -355,7 +357,7 @@ r = await hostC('PATCH', `/api/host/events/${ev.id}`, {});
 check(r.status === 400, 'modification : rien à changer');
 r = await hostC('PATCH', `/api/host/events/${ev.id}`, { honorees: [] });
 check(r.status === 400, 'modification : mariage sans mariés refusé');
-check((await (await stranger())('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' })).status === 403, 'autre compte (sans KYC) : modification refusée');
+check((await (await stranger())('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' })).status === 404, 'autre compte : modification refusée');
 const nSms4 = sent.length;
 const newDate = days(12);
 r = await hostC('PATCH', `/api/host/events/${ev.id}`, { title: 'Mariage de Jean et Marie (nouvelle salle)', venue: 'Salle Royale', eventDate: newDate, notifyGuests: true, imageDataUrl: PNG });
@@ -370,7 +372,7 @@ check(live.some(p => JSON.parse(p.qrPayload).sig) && verifyPassSignature(db().se
 
 // Supprimer / annuler un événement
 const spare = (await hostC('POST', '/api/host/events', eventBody({ title: 'Créé par erreur', imageDataUrl: undefined }))).json.event;
-check((await (await stranger())('DELETE', `/api/host/events/${spare.id}`)).status === 403, 'autre compte (sans KYC) : suppression refusée');
+check((await (await stranger())('DELETE', `/api/host/events/${spare.id}`)).status === 404, 'autre compte : suppression refusée');
 check((await hostC('DELETE', `/api/host/events/${spare.id}`)).status === 200 && !db().events.some(e => e.id === spare.id), 'événement vide supprimé');
 check((await hostC('DELETE', `/api/host/events/${ev.id}`)).status === 409, 'événement avec invitations : suppression refusée');
 const gone = (await hostC('POST', '/api/host/events', eventBody({ title: 'À annuler', category: 'Fêtes', honorees: [], imageDataUrl: undefined }))).json.event;
@@ -379,7 +381,7 @@ const pendingGone = (await hostC('POST', `/api/host/events/${gone.id}/orders`, {
 await wait(400);
 r = await hostC('POST', `/api/host/events/${gone.id}/cancel`, {});
 check(r.status === 400, 'annulation : motif obligatoire');
-check((await (await stranger())('POST', `/api/host/events/${gone.id}/cancel`, { reason: 'x' })).status === 403, 'autre compte (sans KYC) : annulation refusée');
+check((await (await stranger())('POST', `/api/host/events/${gone.id}/cancel`, { reason: 'x' })).status === 404, 'autre compte : annulation refusée');
 const nSms5 = sent.length;
 r = await hostC('POST', `/api/host/events/${gone.id}/cancel`, { reason: 'Décès dans la famille' });
 await wait(600);
@@ -444,7 +446,7 @@ check(await rv('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' }) === 40
   check((await put({ ...good, accent: '#15803d' })).status === 400, 'accent invisible sur le fond refusé');
   check((await put({ ...good, pattern: 'url(x)' })).status === 400 && (await put({ ...good, font: 'Comic' })).status === 400 && (await put({ ...good, icon: '<script>' })).status === 400, 'décor, police et icône hors liste refusés');
   check((await put({ ...good, heading: '' })).status === 400 && (await put({ ...good, heading: '<b>x</b>' })).status === 400 && (await put({ ...good, note: 'x'.repeat(241) })).status === 400, 'titre vide, balises et mot trop long refusés');
-  check((await put(good, evC.id, await stranger())).status === 403 && await rv('PUT', `/api/host/events/${evC.id}/design`, good) === 404, 'modèle d\'un autre : refusé');
+  check((await put(good, evC.id, await stranger())).status === 404, 'modèle d\'un autre : refusé');
   x = await put(good);
   check(x.status === 200 && x.json.design.colors.from === '#14532d' && x.json.design.heading === 'Notre union, votre présence', 'modèle personnalisé enregistré');
   x = await hostC('POST', `/api/host/events/${evC.id}/orders`, { mode: 'individual', template: 'custom', guests: [{ name: 'Invité Sur Mesure', phone: '0812000002' }] });

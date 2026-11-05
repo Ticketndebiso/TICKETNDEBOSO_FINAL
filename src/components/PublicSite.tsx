@@ -343,7 +343,7 @@ export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () =>
               <h3 className="mb-1 mt-4 text-sm font-black text-slate-950">À savoir</h3>
               <ul className="list-disc space-y-1 pl-5 text-xs text-slate-600">
                 <li>Paiement en Mobile Money <strong>avant</strong> l'émission : rien n'est envoyé tant que le paiement n'est pas confirmé.</li>
-                <li>Vérification d'identité (KYC) obligatoire avant la première invitation.</li>
+                <li>Aucun compte à créer : tout le monde peut créer ses invitations (6 modèles de la plateforme, ou votre propre modèle).</li>
                 <li>Une invitation émise n'est pas remboursée, même si l'événement est annulé ; un paiement reçu sans pouvoir émettre les invitations est remboursé.</li>
                 <li>Vous pouvez ajouter des invités à tout moment : chaque nouvelle commande est facturée au même prix.</li>
               </ul>

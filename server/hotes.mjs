@@ -226,11 +226,9 @@ export function purgeHostKyc(db, userId) {
   x.host = undefined;
 }
 
+/** 2.13.0 : aucun compte ni contrôle d'identité n'est exigé (le paiement avant émission est le garde-fou). Le KYC reste facultatif. */
 function requireHost(db, u) {
-  if (!isHost(u) || u.active === false) throw new HttpError(403, 'Réservé aux comptes clients.');
-  const ks = kycStatusOf(u);
-  if (ks === 'expired') throw new HttpError(403, 'Votre pièce d\'identité validée est arrivée à échéance : envoyez un nouveau dossier KYC.');
-  if (ks !== 'approved') throw new HttpError(403, 'Contrôle d\'identité (KYC) obligatoire : faites valider votre identité avant de créer un événement ou des invitations.');
+  if (!isHost(u) || u.active === false) throw new HttpError(403, 'Accès réservé à l\'organisateur de l\'événement.');
 }
 
 // ---------------------------------------------------------------------------
@@ -466,6 +464,8 @@ function issueInviteOrder(db, order, note) {
     status: 'paid', paidAt: nowIso(), passIds: passes.map(p => p.id), paymentNote: note || undefined, failureReason: undefined,
     invoicedUSD: order.totalUSD, commissionUSD: order.totalUSD, organizerNetUSD: 0,
   });
+  const owner = db.users.find(x => x.id === order.userId);
+  if (owner?.guestHost && !owner.manageSms) owner.manageSms = { status: 'pending', tries: 0 };
   audit(db, null, 'Invitations payées', `${order.reference} — ${passes.length} invitation(s) — ${order.amount} ${order.currency}`);
   return order;
 }
@@ -796,4 +796,80 @@ export function hostOrdersView(db, u) {
     id: o.id, reference: o.reference, eventId: o.eventId, eventTitle: o.eventTitle, status: o.status, quantity: o.quantity, totalUSD: o.totalUSD, currency: o.currency, amount: o.amount,
     mode: o.mode, createdAt: o.createdAt, paidAt: o.paidAt, expiresAt: o.expiresAt, failureReason: o.failureReason, paymentAction: o.status === 'pending' ? o.paymentAction : undefined,
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Organisateur SANS compte (2.13.0) : tout le monde peut créer ses invitations.
+// Un « compte invité » est créé en silence (sans mot de passe, connexion impossible). Il se gère avec un lien personnel
+// secret (jeton signé par le serveur, jamais stocké en clair), envoyé par SMS après le premier paiement.
+// ---------------------------------------------------------------------------
+export const MAX_UNPAID_GUESTS_PER_PHONE = 3;
+export const MAX_UNPAID_GUESTS = 3000;
+export const GUEST_PURGE_MS = DAY;
+const hostSig = (db, id) => crypto.createHmac('sha256', openSecret(db.secret)).update(`host-link|${id}`).digest('base64url').slice(0, 32);
+export const hostToken = (db, u) => `${u.id}.${hostSig(db, u.id)}`;
+/** Retrouve l'organisateur sans compte d'après son lien personnel (comparaison à temps constant). */
+export function hostByToken(db, token) {
+  const t = String(token || '');
+  const i = t.indexOf('.');
+  if (i < 3 || t.length > 120) return null;
+  const u = db.users.find(x => x.id === t.slice(0, i) && x.guestHost && x.active !== false);
+  if (!u) return null;
+  const a = Buffer.from(t.slice(i + 1)), b = Buffer.from(hostSig(db, u.id));
+  return a.length === b.length && crypto.timingSafeEqual(a, b) ? u : null;
+}
+const hasPaid = (db, id) => unwrap(db.orders || []).some(o => o.userId === id && o.kind === 'invitations' && ['paid', 'refund_required', 'pending'].includes(o.status));
+
+/** Premier pas sans compte : coordonnées + événement. Rien n'est facturé ni envoyé avant le paiement des invitations. */
+export function startGuestHost(db, body = {}, passwordHash, privacyVersion) {
+  if (body.acceptPrivacy !== true) throw new HttpError(400, 'Lisez et acceptez la politique de confidentialité pour continuer.');
+  const name = clean(body.name, 'Votre nom', { max: 120, min: 2, required: true });
+  const phone = phoneOf(body.phone, 'Votre téléphone');
+  const unpaid = db.users.filter(x => x.guestHost && !hasPaid(db, x.id));
+  if (unpaid.filter(x => x.phone === phone).length >= MAX_UNPAID_GUESTS_PER_PHONE) throw new HttpError(429, 'Vous avez déjà des événements en attente de paiement : ouvrez-les avec votre lien ou payez-les d\'abord.');
+  if (unpaid.length >= MAX_UNPAID_GUESTS) throw new HttpError(503, 'Service momentanément saturé : réessayez plus tard.');
+  const id = newId('cli');
+  const u = { id, name, login: `invite-${id}`, phone, role: 'client', guestHost: true, passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: nowIso(), consentAt: nowIso(), privacyVersion };
+  const ev = createHostEvent(db, u, { ...(body.event || {}), organizerName: body.event?.organizerName || name });
+  db.users.push(u);
+  audit(db, u, 'Organisateur sans compte : événement créé', ev.code);
+  return { user: u, event: ev, token: hostToken(db, u) };
+}
+
+/** SMS du lien de gestion : après le premier paiement, ou sur demande (« lien perdu »). */
+export function pendingManageSms(db, baseUrl) {
+  return db.users.filter(u => u.guestHost && u.phone && u.manageSms?.status === 'pending' && (u.manageSms.tries || 0) < 3).slice(0, 20).map(u => ({
+    userId: u.id, phone: u.phone,
+    text: `Ticket Nde Biso : vos invitations sont enregistrées. Suivez-les et gérez-les ici (lien personnel, ne le partagez pas) : ${baseUrl}/invitations?t=${hostToken(db, u)}`,
+  }));
+}
+export function markManageSms(db, userId, ok, now = nowIso()) {
+  const u = db.users.find(x => x.id === userId);
+  if (!u?.manageSms) return;
+  u.manageSms.tries = (u.manageSms.tries || 0) + 1;
+  if (ok) { u.manageSms.status = 'sent'; u.manageSms.sentAt = now; } else if (u.manageSms.tries >= 3) u.manageSms.status = 'failed';
+}
+/** « J'ai perdu mon lien » : renvoie le lien par SMS au numéro de l'organisateur (jamais ailleurs), au plus un envoi par 10 minutes. */
+export function requestManageLink(db, phoneInput, now = Date.now()) {
+  const d = normalizePhone(phoneInput);
+  if (!d) throw new HttpError(400, 'Numéro de téléphone invalide (ex. 0812345678).');
+  let n = 0;
+  for (const u of db.users) {
+    if (!u.guestHost || u.phone !== `+${d}` || !hasPaid(db, u.id)) continue;
+    if (u.manageSms?.requestedAt && now - Date.parse(u.manageSms.requestedAt) < 10 * 60_000) continue;
+    u.manageSms = { status: 'pending', tries: 0, requestedAt: new Date(now).toISOString() };
+    n++;
+  }
+  return n;
+}
+/** Événements créés sans compte et jamais payés au bout de 24 h : supprimés (rien n'a été facturé ni envoyé). */
+export function purgeAbandonedGuests(db, now = Date.now()) {
+  const dead = new Set(db.users.filter(u => u.guestHost && now - Date.parse(u.createdAt) > GUEST_PURGE_MS && !hasPaid(db, u.id)).map(u => u.id));
+  if (!dead.size) return 0;
+  const imgs = new Set(db.events.filter(e => dead.has(e.ownerId)).map(e => e.imageId).filter(Boolean));
+  db.events = db.events.filter(e => !dead.has(e.ownerId));
+  if (imgs.size) db.media = (db.media || []).filter(m => !imgs.has(m.id));
+  db.users = db.users.filter(u => !dead.has(u.id));
+  db.sessions = (db.sessions || []).filter(x => !dead.has(x.userId));
+  return dead.size;
 }
