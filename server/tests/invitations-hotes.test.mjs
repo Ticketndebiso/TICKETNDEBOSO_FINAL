@@ -428,6 +428,41 @@ check(await rv('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' }) === 40
   const staffTpls = (await admin('GET', '/api/invitation-templates')).json.templates;
   check(staffTpls.length >= 6 && !staffTpls.some(x => x.host), 'outil du personnel : ses six modèles restent inchangés');
 }
+
+// ============ Modèle personnalisé ============
+{
+  const evC = (await hostC('POST', '/api/host/events', eventBody({ title: 'Mon mariage sur mesure', imageDataUrl: undefined }))).json.event;
+  const me2 = (await hostC('GET', '/api/host/me')).json;
+  check(me2.designOptions.patterns.length >= 6 && me2.designOptions.fonts.length === 3 && me2.designOptions.icons.length >= 20, 'options de personnalisation proposées (décors, polices, icônes)');
+  const good = { from: '#14532d', to: '#166534', accent: '#fde68a', text: '#ffffff', pattern: 'floral', font: 'script', icon: '🕊️', heading: 'Notre union, votre présence', note: 'Venez nombreux, en tenue blanche.' };
+  const put = (b, id = evC.id, c = hostC) => c('PUT', `/api/host/events/${id}/design`, b);
+  let x = await hostC('POST', `/api/host/events/${evC.id}/orders`, { mode: 'individual', template: 'custom', guests: [{ name: 'Sans Modèle', phone: '0812000001' }] });
+  check(x.status === 400, 'modèle personnalisé commandé avant d\'être créé : refusé');
+  check((await put({ ...good, from: 'vert' })).status === 400, 'couleur invalide refusée');
+  check((await put({ ...good, text: '#166534' })).status === 400, 'texte illisible sur le fond refusé (contraste)');
+  check((await put({ ...good, accent: '#15803d' })).status === 400, 'accent invisible sur le fond refusé');
+  check((await put({ ...good, pattern: 'url(x)' })).status === 400 && (await put({ ...good, font: 'Comic' })).status === 400 && (await put({ ...good, icon: '<script>' })).status === 400, 'décor, police et icône hors liste refusés');
+  check((await put({ ...good, heading: '' })).status === 400 && (await put({ ...good, heading: '<b>x</b>' })).status === 400 && (await put({ ...good, note: 'x'.repeat(241) })).status === 400, 'titre vide, balises et mot trop long refusés');
+  check((await put(good, evC.id, await stranger())).status === 403 && await rv('PUT', `/api/host/events/${evC.id}/design`, good) === 404, 'modèle d\'un autre : refusé');
+  x = await put(good);
+  check(x.status === 200 && x.json.design.colors.from === '#14532d' && x.json.design.heading === 'Notre union, votre présence', 'modèle personnalisé enregistré');
+  x = await hostC('POST', `/api/host/events/${evC.id}/orders`, { mode: 'individual', template: 'custom', guests: [{ name: 'Invité Sur Mesure', phone: '0812000002' }] });
+  check(x.status === 201 && x.json.order.template === 'custom', 'commande avec le modèle personnalisé');
+  const po = await pay(hostC, x.json.order);
+  const pp = db().passes.find(p => p.orderId === po.id);
+  let v = await fetch(`${B}/api/public/rsvp?c=${pp.passCode}&s=${JSON.parse(pp.qrPayload).sig}`).then(z => z.json());
+  check(v.invitation.card.template.id === 'custom' && v.invitation.card.template.colors.from === '#14532d' && v.invitation.card.template.title === 'Notre union, votre présence' && v.invitation.card.template.pattern === 'floral' && v.invitation.card.template.icon === '🕊️' && v.invitation.card.note === 'Venez nombreux, en tenue blanche.', 'la carte de l\'invité montre le titre, les couleurs, le décor, l\'icône et le mot de l\'hôte', v.invitation.card);
+  x = await put({ ...good, from: '#7f1d1d', to: '#991b1b', heading: 'Titre modifié' });
+  v = await fetch(`${B}/api/public/rsvp?c=${pp.passCode}&s=${JSON.parse(pp.qrPayload).sig}`).then(z => z.json());
+  check(x.status === 200 && v.invitation.card.template.title === 'Titre modifié' && v.invitation.card.template.colors.from === '#7f1d1d', 'modifier le modèle met à jour les cartes déjà émises');
+  check((await hostC('DELETE', `/api/host/events/${evC.id}/design`)).status === 409, 'suppression refusée tant que des invitations l\'utilisent');
+  check((await hostC('GET', `/api/host/events/${evC.id}/dashboard`)).json.design.heading === 'Titre modifié', 'tableau de bord : modèle personnalisé disponible');
+  const evD = (await hostC('POST', '/api/host/events', eventBody({ title: 'Sans commande', imageDataUrl: undefined }))).json.event;
+  await put(good, evD.id);
+  check((await hostC('DELETE', `/api/host/events/${evD.id}/design`)).status === 200 && (await hostC('DELETE', `/api/host/events/${evD.id}/design`)).status === 404, 'modèle sans invitation : supprimable');
+  const pc = await fetch(`${B}/api/public/events`).then(z => z.json());
+  check(pc.invitationPriceUSD === 0.62, 'le tarif de l\'invitation est publié (0,62 $)');
+}
 const acts2 = new Set(db().audit.map(z => z.action));
 check(['Téléphone modifié', 'Téléphone vérifié', 'Événement d\'hôte modifié', 'Événement d\'hôte annulé', 'Événement d\'hôte supprimé', 'SMS renvoyé', 'Relance des invités', 'Invitation corrigée', 'Commande d\'invitations abandonnée'].every(k => acts2.has(k)), 'journal d\'audit : toutes les nouvelles actions tracées');
 check(verifyAudit(db()).ok, 'chaîne du journal toujours intacte');

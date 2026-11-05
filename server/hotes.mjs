@@ -165,6 +165,63 @@ export function hostEventsView(db, u) {
 }
 
 // ---------------------------------------------------------------------------
+// Modèle PERSONNALISÉ : l'hôte compose lui-même la carte de son événement (couleurs, décor, police, icône, titre, mot)
+// ---------------------------------------------------------------------------
+export const DESIGN_PATTERNS = ['plain', 'frame', 'floral', 'confetti', 'lines', 'grid', 'minimal'];
+export const DESIGN_FONTS = ['sans', 'serif', 'script'];
+export const DESIGN_ICONS = ['💍', '💐', '🌸', '🕊️', '❤️', '🎉', '🎂', '🎈', '🥂', '✨', '👑', '🎤', '🎓', '💼', '🤝', '🏆', '🌍', '🌟', '🎶', '🪩', '🍾', '📅', '🏛️', '☀️'];
+const HEX = /^#[0-9a-fA-F]{6}$/;
+const lum = hex => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0); };
+/** Rapport de contraste WCAG entre deux couleurs (1 à 21). */
+export const contrastRatio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+
+/** Valide un modèle personnalisé : listes fermées, couleurs hexadécimales, texte lisible sur le fond (contraste ≥ 4,5 ; décor ≥ 3). */
+export function cleanDesign(input = {}) {
+  const color = (v, name) => { const s = String(v ?? '').trim(); if (!HEX.test(s)) throw new HttpError(400, `Couleur « ${name} » invalide (format #RRGGBB).`); return s.toLowerCase(); };
+  const colors = { from: color(input.from, 'fond (début)'), to: color(input.to, 'fond (fin)'), accent: color(input.accent, 'accent'), text: color(input.text, 'texte') };
+  const worst = Math.min(contrastRatio(colors.text, colors.from), contrastRatio(colors.text, colors.to));
+  if (worst < 4.5) throw new HttpError(400, `Texte illisible sur ce fond (contraste ${worst.toFixed(1)} : 4,5 au moins). Choisissez un texte plus clair ou un fond plus foncé (ou l'inverse).`);
+  const acc = Math.min(contrastRatio(colors.accent, colors.from), contrastRatio(colors.accent, colors.to));
+  if (acc < 3) throw new HttpError(400, `La couleur d'accent se voit mal sur le fond (contraste ${acc.toFixed(1)} : 3 au moins).`);
+  const pattern = DESIGN_PATTERNS.includes(input.pattern) ? input.pattern : null;
+  if (!pattern) throw new HttpError(400, 'Décor invalide.');
+  const font = DESIGN_FONTS.includes(input.font) ? input.font : null;
+  if (!font) throw new HttpError(400, 'Police invalide.');
+  const icon = DESIGN_ICONS.includes(input.icon) ? input.icon : null;
+  if (!icon) throw new HttpError(400, 'Icône invalide.');
+  return {
+    colors, pattern, font, icon,
+    heading: clean(input.heading, 'Titre de la carte', { max: 90, min: 3, required: true }),
+    note: clean(input.note, 'Mot de l\'organisateur', { max: 240 }),
+  };
+}
+/** Enregistre (ou remplace) le modèle personnalisé de l'événement : toutes les cartes déjà émises le reprennent. */
+export function saveHostDesign(db, u, eventId, input = {}) {
+  requireHost(db, u);
+  const ev = myEvent(db, u, eventId);
+  if (ev.cancelled) throw new HttpError(409, 'Événement annulé.');
+  ev.design = cleanDesign(input);
+  audit(db, u, 'Modèle personnalisé enregistré', ev.code);
+  return ev.design;
+}
+export function removeHostDesign(db, u, eventId) {
+  requireHost(db, u);
+  const ev = myEvent(db, u, eventId);
+  if (!ev.design) throw new HttpError(404, 'Aucun modèle personnalisé.');
+  if (unwrap(db.passes).some(p => p.eventId === ev.id && p.hostInvitation && p.status !== 'cancelled' && p.invitation?.template === 'custom')) throw new HttpError(409, 'Des invitations émises utilisent ce modèle : modifiez-le plutôt que de le supprimer.');
+  ev.design = undefined;
+  audit(db, u, 'Modèle personnalisé supprimé', ev.code);
+}
+/** Habillage de la carte d'une invitation : modèle du catalogue, ou modèle personnalisé de l'événement. */
+export function cardTemplateOf(ev, templateId) {
+  if (templateId === 'custom' && ev.design) {
+    const d = ev.design;
+    return { id: 'custom', name: 'Personnalisé', icon: d.icon, title: d.heading, colors: d.colors, pattern: d.pattern, font: d.font, occasion: null };
+  }
+  return templateView(templateById(templateId) || HOST_TEMPLATES[0]);
+}
+
+// ---------------------------------------------------------------------------
 // Commande d'invitations
 // ---------------------------------------------------------------------------
 export function createInviteOrder(db, u, eventId, input = {}, { provider }) {
@@ -174,7 +231,11 @@ export function createInviteOrder(db, u, eventId, input = {}, { provider }) {
   if (ev.cancelled || ev.status === 'completed') throw new HttpError(409, 'Événement clos : plus d\'invitations.');
   if (Date.parse(ev.eventDate) < Date.now()) throw new HttpError(409, 'Cet événement est passé.');
   const wanted = str(input.template, 40);
-  const tpl = wanted ? HOST_TEMPLATES.find(t => t.id === wanted) : templateById(DEFAULT_TEMPLATE[ev.category]);
+  let tpl;
+  if (wanted === 'custom') {
+    if (!ev.design) throw new HttpError(400, 'Créez d\'abord votre modèle personnalisé.');
+    tpl = { id: 'custom' };
+  } else tpl = wanted ? HOST_TEMPLATES.find(t => t.id === wanted) : templateById(DEFAULT_TEMPLATE[ev.category]);
   if (!tpl) throw new HttpError(400, 'Modèle d\'invitation inconnu.');
   const mode = input.mode === 'group' ? 'group' : input.mode === 'individual' ? 'individual' : null;
   if (!mode) throw new HttpError(400, 'Choisissez « groupe » ou « individu ».');
@@ -344,14 +405,13 @@ function passBySig(db, code, sig) {
 export function rsvpView(db, code, sig) {
   const p = passBySig(db, code, sig);
   const ev = db.events.find(e => e.id === p.eventId);
-  const t = templateById(p.invitation?.template) || HOST_TEMPLATES[0];
   const deadline = rsvpDeadlineOf(ev);
   return {
     guestName: p.invitation.guestName, group: p.invitation.group || null, status: p.status,
     rsvp: p.rsvp || { status: 'pending' }, deadline, late: Date.parse(deadline) <= Date.now(),
     cancelled: p.status === 'cancelled' || !!ev.cancelled,
     event: { title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, organizerName: ev.organizerName, honorees: ev.honorees || [], imageId: ev.imageId || null },
-    card: { template: templateView(t), confirmation: `Vous êtes invité(e), ${p.invitation.guestName}` },
+    card: { template: cardTemplateOf(ev, p.invitation?.template), note: p.invitation?.template === 'custom' ? (ev.design?.note || '') : '', confirmation: `Vous êtes invité(e), ${p.invitation.guestName}` },
     qrPayload: p.status === 'cancelled' ? null : p.qrPayload, passCode: p.passCode,
   };
 }
@@ -399,7 +459,7 @@ export function hostDashboard(db, u, eventId) {
   const orders = unwrap(db.orders).filter(o => o.kind === 'invitations' && o.eventId === ev.id).map(o => ({ id: o.id, reference: o.reference, status: o.status, quantity: o.quantity, totalUSD: o.totalUSD, mode: o.mode, createdAt: o.createdAt, failureReason: o.failureReason }));
   return {
     event: { id: ev.id, code: ev.code, title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, honorees: ev.honorees, imageId: ev.imageId || null, organizerName: ev.organizerName },
-    rsvpDeadline: deadline, priceUSD: INVITATION_PRICE_USD, totals, groups: [...tables.values()], individuals: rows.filter(r => !r.group), orders,
+    rsvpDeadline: deadline, priceUSD: INVITATION_PRICE_USD, design: ev.design || null, totals, groups: [...tables.values()], individuals: rows.filter(r => !r.group), orders,
   };
 }
 

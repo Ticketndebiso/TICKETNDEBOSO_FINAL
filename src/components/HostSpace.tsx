@@ -10,10 +10,11 @@ type Kyc = { status: 'none' | 'pending' | 'approved' | 'rejected'; reason?: stri
 interface Verif { enabled: boolean; mailReady: boolean; google: boolean; phone: { value: string; verified: boolean; pending: boolean }; email: { value: string; verified: boolean; pending: boolean }; kyc: string }
 interface HostEvent { id: string; cancelled?: boolean; code: string; title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string; organizerName: string; invitations: number; rsvpDeadline: string }
 type Template = CardTemplate;
-interface Me { verification: Verif; kyc: Kyc; categories: string[]; idTypes: string[]; templates: Template[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; events: HostEvent[]; payment: { label: string; testMode: boolean; available: boolean } }
+interface Design { colors: { from: string; to: string; accent: string; text: string }; pattern: string; font: string; icon: string; heading: string; note: string }
+interface Me { designOptions: { patterns: string[]; fonts: string[]; icons: string[] }; verification: Verif; kyc: Kyc; categories: string[]; idTypes: string[]; templates: Template[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; events: HostEvent[]; payment: { label: string; testMode: boolean; available: boolean } }
 interface Row { qrPayload: string; template?: string; passId: string; passCode: string; name: string; phone: string; group: string | null; rsvp: 'pending' | 'confirmed' | 'declined'; rsvpAt: string | null; rsvpLate: boolean; present: boolean; enteredAt: string | null; sms: string; overdue: boolean; link: string }
 interface Dashboard {
-  event: HostEvent; rsvpDeadline: string; priceUSD: number;
+  event: HostEvent; rsvpDeadline: string; priceUSD: number; design: Design | null;
   totals: { invitations: number; confirmed: number; declined: number; pending: number; overdue: number; present: number; absent: number; smsSent: number; smsFailed: number; smsWaiting: number; confirmedAndAbsent: number; presentWithoutRsvp: number };
   groups: Array<{ name: string; total: number; confirmed: number; declined: number; pending: number; present: number; members: Row[] }>;
   individuals: Row[];
@@ -212,8 +213,9 @@ const PrintCards: React.FC<{ d: Dashboard; me: Me; rows: Row[]; onClose: () => v
     <div className="mb-4 flex gap-2 print:hidden"><button className={btn} onClick={() => window.print()}>Imprimer / PDF ({rows.length} cartes)</button><button className={btn2} onClick={onClose}>Fermer</button></div>
     <div className="grid gap-6 sm:grid-cols-2">
       {rows.map(r => {
-        const tpl = me.templates.find(x => x.id === r.template) || me.templates[0];
-        return <div key={r.passId} className="print-card"><InvitationCard inv={{ guestName: r.name, group: r.group, passCode: r.passCode, qrPayload: r.qrPayload, event: { ...d.event, imageId: d.event.imageId || null }, card: { template: tpl, confirmation: '' } }} /></div>;
+        const custom = r.template === 'custom' && d.design;
+        const tpl = custom ? designToTemplate(d.design!) : (me.templates.find(x => x.id === r.template) || me.templates[0]);
+        return <div key={r.passId} className="print-card"><InvitationCard inv={{ guestName: r.name, group: r.group, passCode: r.passCode, qrPayload: r.qrPayload, event: { ...d.event, imageId: d.event.imageId || null }, card: { template: tpl, note: custom ? d.design!.note : '', confirmation: '' } }} /></div>;
       })}
     </div>
   </div>, document.body);
@@ -371,7 +373,7 @@ const RowsTable: React.FC<{ rows: Row[]; reload: () => void; setErr: (m: string 
 );
 
 /** Choix du modèle : six cartes prêtes à l'emploi, celle de la catégorie de l'événement en premier. */
-const TemplatePicker: React.FC<{ templates: Template[]; value: string; onChange: (id: string) => void; category: string }> = ({ templates, value, onChange, category }) => {
+const TemplatePicker: React.FC<{ templates: Template[]; value: string; onChange: (id: string) => void; category: string; custom: Design }> = ({ templates, value, onChange, category, custom }) => {
   const list = [...templates].sort((a, b) => Number(b.occasion === category) - Number(a.occasion === category));
   return (
     <fieldset>
@@ -391,8 +393,82 @@ const TemplatePicker: React.FC<{ templates: Template[]; value: string; onChange:
             </button>
           );
         })}
+        {(() => {
+          const x = designToTemplate(custom); const on = value === 'custom';
+          return (
+            <button type="button" role="radio" aria-checked={on} onClick={() => onChange('custom')} className={`relative overflow-hidden rounded-2xl border-2 border-dashed p-3 text-center shadow-sm transition ${on ? 'border-slate-950 ring-2 ring-slate-950' : 'border-slate-400 hover:border-slate-700'}`} style={{ background: `linear-gradient(160deg, ${x.colors.from}, ${x.colors.to})`, color: x.colors.text, fontFamily: fontOf(x.font) }}>
+              <span aria-hidden className="pointer-events-none absolute inset-0" style={patternStyle(x.pattern, x.colors.accent)} />
+              <span className="relative block text-2xl" aria-hidden>{x.icon}</span>
+              <span className="relative mt-1 block text-[13px] font-black leading-tight">Créer le mien</span>
+              <span className="relative mt-1 block text-[10px] leading-tight opacity-90">Vos couleurs, votre titre, votre mot</span>
+              <span className="relative mx-auto mt-2 block h-1 w-10 rounded-full" style={{ background: x.colors.accent }} />
+              {on && <span className="absolute right-2 top-2 rounded-full bg-slate-950 px-1.5 py-0.5 text-[10px] font-bold text-white">✓</span>}
+            </button>
+          );
+        })()}
       </div>
     </fieldset>
+  );
+};
+
+const flatDesign = (d: Design) => ({ ...d.colors, pattern: d.pattern, font: d.font, icon: d.icon, heading: d.heading, note: d.note });
+export const designToTemplate = (d: Design): Template => ({ id: 'custom', name: 'Personnalisé', icon: d.icon, title: d.heading, colors: d.colors, pattern: d.pattern, font: d.font });
+const lumOf = (hex: string) => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0); };
+const ratio = (a: string, b: string) => { const x = lumOf(a), y = lumOf(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+const isHex = (v: string) => /^#[0-9a-fA-F]{6}$/.test(v);
+/** Palettes de départ : l'hôte part d'une base harmonieuse et ajuste. */
+const DESIGN_PRESETS: Array<{ name: string; design: (icon: string) => Design }> = [
+  { name: 'Émeraude et or', design: icon => ({ colors: { from: '#14532d', to: '#166534', accent: '#fde68a', text: '#ffffff' }, pattern: 'frame', font: 'serif', icon, heading: 'Vous êtes invité(e) à notre événement', note: '' }) },
+  { name: 'Bordeaux et rose', design: icon => ({ colors: { from: '#7f1d1d', to: '#9f1239', accent: '#fecdd3', text: '#ffffff' }, pattern: 'floral', font: 'script', icon, heading: 'Vous êtes invité(e) à notre événement', note: '' }) },
+  { name: 'Nuit et argent', design: icon => ({ colors: { from: '#0f172a', to: '#1e293b', accent: '#cbd5e1', text: '#f8fafc' }, pattern: 'lines', font: 'serif', icon, heading: 'Vous êtes invité(e) à notre événement', note: '' }) },
+  { name: 'Océan', design: icon => ({ colors: { from: '#0c4a6e', to: '#0e7490', accent: '#a5f3fc', text: '#ffffff' }, pattern: 'grid', font: 'sans', icon, heading: 'Vous êtes invité(e) à notre événement', note: '' }) },
+  { name: 'Ivoire et cuivre', design: icon => ({ colors: { from: '#fffbeb', to: '#fde68a', accent: '#9a3412', text: '#431407' }, pattern: 'frame', font: 'serif', icon, heading: 'Vous êtes invité(e) à notre événement', note: '' }) },
+  { name: 'Fête violette', design: icon => ({ colors: { from: '#581c87', to: '#be185d', accent: '#fde047', text: '#ffffff' }, pattern: 'confetti', font: 'sans', icon, heading: 'Vous êtes invité(e) à notre événement', note: '' }) },
+];
+const PATTERN_LABEL: Record<string, string> = { plain: 'Uni', frame: 'Cadre doré', floral: 'Fleurs', confetti: 'Confettis', lines: 'Lignes', grid: 'Quadrillage', minimal: 'Bandeau sobre' };
+const FONT_LABEL: Record<string, string> = { sans: 'Moderne', serif: 'Élégante', script: 'Manuscrite' };
+
+/** Éditeur du modèle personnalisé : aperçu en direct, contrôle de lisibilité avant l'envoi. */
+const DesignEditor: React.FC<{ design: Design; setDesign: (d: Design) => void; options: Me['designOptions']; event: HostEvent; guestGroup: string | null }> = ({ design, setDesign, options, event, guestGroup }) => {
+  const c = design.colors;
+  const set = (patch: Partial<Design>) => setDesign({ ...design, ...patch });
+  const setColor = (k: keyof Design['colors'], v: string) => setDesign({ ...design, colors: { ...c, [k]: v } });
+  const allHex = [c.from, c.to, c.accent, c.text].every(isHex);
+  const textRatio = allHex ? Math.min(ratio(c.text, c.from), ratio(c.text, c.to)) : 0;
+  const accentRatio = allHex ? Math.min(ratio(c.accent, c.from), ratio(c.accent, c.to)) : 0;
+  const okText = textRatio >= 4.5, okAccent = accentRatio >= 3;
+  const colorField = (k: keyof Design['colors'], label: string) => (
+    <label className="text-xs font-bold text-slate-700">{label}
+      <span className="mt-1 flex items-center gap-2"><input type="color" aria-label={label} value={isHex(c[k]) ? c[k] : '#000000'} onChange={e => setColor(k, e.target.value)} className="h-10 w-12 cursor-pointer rounded border border-slate-300 bg-white p-0.5" /><input aria-label={`${label} (code)`} className={`${field} font-mono`} value={c[k]} maxLength={7} onChange={e => setColor(k, e.target.value)} /></span>
+    </label>
+  );
+  return (
+    <section className="space-y-4 rounded-2xl border-2 border-dashed border-slate-400 bg-slate-50 p-4" aria-label="Créer mon modèle d'invitation">
+      <h4 className="text-sm font-black text-slate-950">Mon modèle d'invitation</h4>
+      <div className="flex flex-wrap gap-2" aria-label="Palettes de départ">
+        {DESIGN_PRESETS.map(pr => <button key={pr.name} type="button" className={btn2} onClick={() => { const x = pr.design(design.icon); setDesign({ ...x, heading: design.heading, note: design.note }); }}>{pr.name}</button>)}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs font-bold text-slate-700 sm:col-span-2">Titre de la carte (3 à 90 caractères)<input className={field} maxLength={90} value={design.heading} onChange={e => set({ heading: e.target.value })} placeholder="Nous avons la joie de vous inviter" /></label>
+        <label className="text-xs font-bold text-slate-700 sm:col-span-2">Mot de l'organisateur (facultatif, 240 caractères)<textarea className={field} rows={2} maxLength={240} value={design.note} onChange={e => set({ note: e.target.value })} placeholder="Tenue élégante souhaitée. Venez nombreux !" /></label>
+        {colorField('from', 'Fond (début)')}{colorField('to', 'Fond (fin)')}{colorField('text', 'Texte')}{colorField('accent', 'Accent (titres, bordures)')}
+      </div>
+      <p role="status" className={`rounded-xl border px-3 py-2 text-xs font-bold ${okText && okAccent ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-rose-300 bg-rose-50 text-rose-800'}`}>
+        {!allHex ? 'Couleurs au format #RRGGBB.' : okText && okAccent ? `Lisibilité correcte (texte ${textRatio.toFixed(1)} : 1, accent ${accentRatio.toFixed(1)} : 1).` : `${okText ? '' : `Texte difficile à lire sur ce fond (${textRatio.toFixed(1)} : 4,5 au moins). `}${okAccent ? '' : `Accent peu visible (${accentRatio.toFixed(1)} : 3 au moins).`}`}
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs font-bold text-slate-700">Décor<select className={field} value={design.pattern} onChange={e => set({ pattern: e.target.value })}>{options.patterns.map(x => <option key={x} value={x}>{PATTERN_LABEL[x] || x}</option>)}</select></label>
+        <label className="text-xs font-bold text-slate-700">Police<select className={field} value={design.font} onChange={e => set({ font: e.target.value })}>{options.fonts.map(x => <option key={x} value={x}>{FONT_LABEL[x] || x}</option>)}</select></label>
+      </div>
+      <fieldset><legend className="mb-1 text-xs font-bold text-slate-700">Icône</legend>
+        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Icône">{options.icons.map(i => <button key={i} type="button" role="radio" aria-checked={design.icon === i} onClick={() => set({ icon: i })} className={`h-10 w-10 rounded-xl border-2 text-xl ${design.icon === i ? 'border-slate-950 bg-white' : 'border-slate-200 bg-white/60'}`}>{i}</button>)}</div>
+      </fieldset>
+      <div>
+        <p className="mb-2 text-xs font-bold text-slate-700">Aperçu en direct</p>
+        <InvitationCard preview inv={{ guestName: 'Nom de l\'invité', group: guestGroup, passCode: 'APERCU', qrPayload: 'APERCU', event: { ...event, imageId: event.imageId || null }, card: { template: designToTemplate(design), note: design.note, confirmation: '' } }} />
+      </div>
+      <p className="text-[11px] text-slate-500">Ce modèle est enregistré avec votre événement au moment du paiement ; si vous le modifiez plus tard, toutes les cartes déjà envoyées prennent le nouveau style.</p>
+    </section>
   );
 };
 
@@ -407,7 +483,9 @@ const OrderForm: React.FC<{ me: Me; d: Dashboard; onPaid: () => void }> = ({ me,
   const [order, setOrder] = useState<any>(null);
   const count = mode === 'group' ? groups.reduce((n, g) => n + g.members.length, 0) : guests.length;
   const total = Math.round(count * me.priceUSD * 100) / 100;
-  const tpl = me.templates.find(x => x.id === template) || me.templates[0];
+  const [design, setDesign] = useState<Design>(d.design || DESIGN_PRESETS[0].design(me.designOptions.icons[0]));
+  const custom = template === 'custom';
+  const tpl: Template = custom ? designToTemplate(design) : (me.templates.find(x => x.id === template) || me.templates[0]);
 
   // Après le lancement du paiement : on interroge la commande jusqu'à confirmation.
   useEffect(() => {
@@ -435,6 +513,7 @@ const OrderForm: React.FC<{ me: Me; d: Dashboard; onPaid: () => void }> = ({ me,
   const submit = async () => {
     setBusy(true); setErr(null);
     try {
+      if (custom) await api('PUT', `/api/host/events/${d.event.id}/design`, flatDesign(design));
       const body = mode === 'group' ? { mode, template, payPhone: payPhone || undefined, groups: groups.map(g => ({ table: g.table, members: g.members })) } : { mode, template, payPhone: payPhone || undefined, guests };
       setOrder((await api<{ order: any }>('POST', `/api/host/events/${d.event.id}/orders`, body)).order);
     } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
@@ -453,7 +532,8 @@ const OrderForm: React.FC<{ me: Me; d: Dashboard; onPaid: () => void }> = ({ me,
         <button role="tab" aria-selected={mode === 'individual'} className={mode === 'individual' ? btn : btn2} onClick={() => setMode('individual')}>Par individu</button>
       </div>
       <p className="text-xs text-slate-600">{mode === 'group' ? 'Un groupe porte le nom de la table. Chaque personne du groupe reçoit SA propre invitation, avec un QR code distinct et unique.' : 'Une invitation pour une seule personne.'} {usd(me.priceUSD)} par invitation, payés avant l'émission.</p>
-      <TemplatePicker templates={me.templates} value={template} onChange={setTemplate} category={d.event.category} />
+      <TemplatePicker templates={me.templates} value={template} onChange={setTemplate} category={d.event.category} custom={design} />
+      {custom && <DesignEditor design={design} setDesign={setDesign} options={me.designOptions} event={d.event} guestGroup={mode === 'group' ? (groups[0]?.table || 'Table') : null} />}
       {mode === 'group' ? (
         <div className="space-y-3">
           {groups.map((g, gi) => (
@@ -472,7 +552,7 @@ const OrderForm: React.FC<{ me: Me; d: Dashboard; onPaid: () => void }> = ({ me,
         </div>
       )}
       <details className="rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-xs font-bold text-slate-700">Aperçu de la carte</summary>
-        <div className="mt-3"><InvitationCard preview inv={{ guestName: 'Nom de l\'invité', group: mode === 'group' ? (groups[0]?.table || 'Table') : null, passCode: 'APERCU', qrPayload: 'APERCU', event: { ...d.event, imageId: d.event.imageId || null }, card: { template: tpl, confirmation: '' } }} /></div></details>
+        <div className="mt-3"><InvitationCard preview inv={{ guestName: 'Nom de l\'invité', group: mode === 'group' ? (groups[0]?.table || 'Table') : null, passCode: 'APERCU', qrPayload: 'APERCU', event: { ...d.event, imageId: d.event.imageId || null }, card: { template: tpl, note: custom ? design.note : '', confirmation: '' } }} /></div></details>
       <label className="block text-xs font-bold text-slate-700">Numéro Mobile Money qui paie (si différent du vôtre)<input inputMode="tel" className={field} value={payPhone} onChange={e => setPayPhone(e.target.value)} placeholder="0812345678" /></label>
       <Err msg={err} />
       <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm font-black text-slate-950">{count} invitation(s) × {usd(me.priceUSD)} = {usd(total)}</p><button disabled={busy || !me.payment.available} className={btn} onClick={submit}>{busy ? 'Envoi…' : `Payer ${usd(total)}`}</button></div>

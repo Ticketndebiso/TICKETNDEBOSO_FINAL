@@ -28,7 +28,7 @@ export interface InvitationData {
   late: boolean;
   cancelled: boolean;
   event: { title: string; category: string; eventDate: string; venue: string; city: string; organizerName: string; honorees: string[]; imageId: string | null };
-  card: { template: CardTemplate; confirmation: string };
+  card: { template: CardTemplate; note?: string; confirmation: string };
   qrPayload: string | null;
   passCode: string;
 }
@@ -62,6 +62,7 @@ export const InvitationCard: React.FC<{ inv: Pick<InvitationData, 'guestName' | 
         <p className="text-base font-semibold">Vous êtes invité(e)</p>
         <p className="text-xl font-black">{inv.guestName}</p>
         {inv.group && <p className="mt-1 text-xs font-bold uppercase tracking-wide opacity-90" style={{ color: c.accent }}>Table : {inv.group}</p>}
+        {inv.card.note && <p className="mt-3 whitespace-pre-line text-sm italic opacity-95">{inv.card.note}</p>}
       </div>
       {/* 5. QR code et date */}
       <div className="mx-4 mb-4 rounded-2xl bg-white p-4 text-center text-slate-900">

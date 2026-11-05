@@ -275,7 +275,7 @@ const Steps: React.FC<{ items: string[] }> = ({ items }) => (
 // ---------------------------------------------------------------------------
 // Tarifs
 // ---------------------------------------------------------------------------
-export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () => void }> = ({ brand, onRegisterOrganizer }) => {
+export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () => void; invitation?: { priceUSD: number; cdfRate: number }; onInvitations?: () => void }> = ({ brand, onRegisterOrganizer, invitation, onInvitations }) => {
   const plans = brand.plans?.length ? brand.plans : DEFAULT_PLANS;
   const levels: PartnerLevel[] = brand.partnerLevels || [];
   const included = [
@@ -305,6 +305,52 @@ export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () =>
           </article>
         ))}
       </div>
+
+      {invitation && invitation.priceUSD > 0 && (
+        <section className={`${card} space-y-4 p-5`} aria-labelledby="tarif-invitations">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="max-w-2xl">
+              <h2 id="tarif-invitations" className="text-lg font-black text-slate-950">Invitations numériques</h2>
+              <p className="mt-1 text-sm text-slate-600">Pour un mariage, une fête, une soirée de gala, une conférence ou une réunion d'affaires : chaque invité reçoit sa propre invitation avec un QR code unique, sans abonnement et sans commission.</p>
+            </div>
+            <p className="flex items-baseline gap-1"><span className="text-4xl font-black text-rose-800">{invitation.priceUSD.toFixed(2).replace('.', ',')} $</span><span className="text-xs font-semibold text-slate-500">par invitation{invitation.cdfRate > 0 ? ` (≈ ${Math.round(invitation.priceUSD * invitation.cdfRate).toLocaleString('fr-FR')} FC)` : ''}</span></p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <h3 className="mb-2 text-sm font-black text-slate-950">Ce que comprend ce prix</h3>
+              <ul className="space-y-1.5">
+                {[
+                  'Une invitation nominative par personne, avec un QR code distinct et unique, signé par le serveur',
+                  'Invitation par groupe (nom de la table, autant de personnes que vous voulez) ou par individu',
+                  'Six modèles prêts à l\'emploi (deux pour le mariage) ou votre propre modèle : titre, couleurs, décor, police, icône, mot de l\'organisateur',
+                  'Photo de la ou des personnes à l\'honneur, organisateur, date et QR code sur chaque carte',
+                  'SMS à chaque invité avec son lien pour confirmer sa présence, et un rappel avant la date limite (3 jours avant l\'événement)',
+                  'Tableau de bord : réponses, présence à l\'entrée, suivi par table, export CSV, impression des cartes',
+                ].map(t => <li key={t} className="flex items-start gap-2 text-sm text-slate-700"><BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> {t}</li>)}
+              </ul>
+            </div>
+            <div>
+              <h3 className="mb-2 text-sm font-black text-slate-950">Exemples de coût</h3>
+              <table className="w-full border-collapse text-left text-sm">
+                <thead><tr className="border-b-2 border-slate-200 text-xs uppercase text-slate-500"><th className="py-2 pr-3">Invitations</th><th className="py-2 pr-3">Total</th><th className="py-2">Exemple</th></tr></thead>
+                <tbody>
+                  {[[20, 'petite réunion'], [50, 'cérémonie familiale'], [100, 'mariage'], [200, 'grand mariage, gala'], [300, 'maximum par commande']].map(([n, ex]) => (
+                    <tr key={n as number} className="border-b border-slate-100"><td className="py-2 pr-3 font-black text-slate-950">{n}</td><td className="py-2 pr-3 font-mono font-black text-rose-800">{(Math.round((n as number) * invitation.priceUSD * 100) / 100).toFixed(2).replace('.', ',')} $</td><td className="py-2 text-slate-600">{ex}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+              <h3 className="mb-1 mt-4 text-sm font-black text-slate-950">À savoir</h3>
+              <ul className="list-disc space-y-1 pl-5 text-xs text-slate-600">
+                <li>Paiement en Mobile Money <strong>avant</strong> l'émission : rien n'est envoyé tant que le paiement n'est pas confirmé.</li>
+                <li>Vérification d'identité (KYC) obligatoire avant la première invitation.</li>
+                <li>Une invitation émise n'est pas remboursée, même si l'événement est annulé ; un paiement reçu sans pouvoir émettre les invitations est remboursé.</li>
+                <li>Vous pouvez ajouter des invités à tout moment : chaque nouvelle commande est facturée au même prix.</li>
+              </ul>
+            </div>
+          </div>
+          {onInvitations && <button type="button" onClick={onInvitations} className={btnPrimary}>Créer mes invitations</button>}
+        </section>
+      )}
 
       <section className={`${card} p-5`}>
         <h2 className="mb-3 text-base font-black text-slate-950">Inclus dans toutes les formules</h2>

@@ -31,6 +31,10 @@ Toute action est réservée au propriétaire de l'événement : un autre compte,
 
 Les cinq éléments : 1) intitulé, 2) organisateur, 3) texte « Vous êtes invité(e) » suivi du nom de l'invité (et de sa table), 4) photo de la ou des personnes à l'honneur, 5) QR code et date de l'événement. Six habillages pré-établis (`server/invitation-templates.mjs`), choisis par défaut selon la catégorie.
 
+### Votre propre modèle (« Créer le mien »)
+
+Septième choix du sélecteur : l'hôte compose sa carte avec un **aperçu en direct** : titre (3 à 90 caractères), mot de l'organisateur (240), quatre couleurs (fond début et fin, texte, accent), décor (uni, cadre, fleurs, confettis, lignes, quadrillage, bandeau), police (moderne, élégante, manuscrite) et icône (24 au choix), à partir de six palettes de départ. Le serveur **refuse** une carte illisible : contraste texte/fond d'au moins 4,5 et accent/fond d'au moins 3, listes fermées pour décor, police et icône, aucun HTML. Le modèle est rattaché à l'événement (un par événement, `PUT /api/host/events/:id/design`) ; le modifier met à jour toutes les cartes déjà émises ; il ne peut être supprimé tant que des invitations l'utilisent.
+
 ### Les six modèles prêts à l'emploi
 
 | Modèle | Pour | Décor |
@@ -47,6 +51,10 @@ L'hôte les voit sous forme de petites cartes, celle de la catégorie de son év
 ## Confirmation de présence « 3 jours avant »
 
 Interprétation retenue : la **date limite de confirmation** est fixée à **3 jours avant l'événement** (`RSVP_DEADLINE_DAYS`). Le SMS l'indique ; un **rappel unique** part la veille de cette date limite aux invités sans réponse ; une réponse après la date limite reste possible mais est marquée « tardive » ; une invitation émise après la date limite dit « dès que possible ». Si l'on voulait au contraire un SMS envoyé *3 jours avant*, seul `pendingInviteSms` (server/hotes.mjs) est à changer.
+
+## Tarif affiché sur le site
+
+Le menu **Tarifs** du site public comporte une section « Invitations numériques » : prix par invitation (équivalent en francs congolais si un taux est défini), ce que comprend le prix, exemples de coût (20, 50, 100, 200 et 300 invitations) et conditions (paiement avant émission, KYC, pas de remboursement d'une invitation émise). Le prix vient du serveur (`INVITATION_PRICE_USD` dans `server/hotes.mjs`), donc une seule valeur pour la facturation et l'affichage.
 
 ## Règles et sécurité
 

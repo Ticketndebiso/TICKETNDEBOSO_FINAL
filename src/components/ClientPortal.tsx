@@ -167,7 +167,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
 
         {view === 'home' && <HomeSection brand={brand} catalog={catalog} onGo={setView} onOpenEvent={setDetail} onRegisterOrganizer={registerOrganizer} />}
         {view === 'invitations' && <HostSpace user={user} onUserChange={onAuthenticated} onNeedAuth={() => setAuth({ mode: 'register', accountType: 'client', reason: 'Créez votre compte pour envoyer vos invitations numériques (identité vérifiée avant la première invitation).' })} />}
-        {view === 'tarifs' && <PricingSection brand={brand} onRegisterOrganizer={registerOrganizer} />}
+        {view === 'tarifs' && <PricingSection brand={brand} onRegisterOrganizer={registerOrganizer} invitation={catalog?.invitationPriceUSD ? { priceUSD: catalog.invitationPriceUSD, cdfRate: catalog.rates.CDF } : undefined} onInvitations={() => setView('invitations')} />}
         {view === 'contact' && <ContactSection key={organizerIntro ? 'orga' : 'tous'} brand={brand} organizerIntro={organizerIntro} />}
 
         {view === 'events' && (

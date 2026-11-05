@@ -22,7 +22,7 @@ import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed } from './verification.mjs';
 import { createVisitCounter } from './visits.mjs';
 import { HOST_TEMPLATES, templateView } from './hotes.mjs';
-import { updateHostEvent, cancelHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
+import { saveHostDesign, removeHostDesign, DESIGN_PATTERNS, DESIGN_FONTS, DESIGN_ICONS, updateHostEvent, cancelHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
 import { auditActions, auditCsv, searchAudit, verifyAudit, withAuditContext } from './audit.mjs';
 import { FilterError } from './filters.mjs';
 import { archiveOverview, buildArchive, commitArchive, readArchiveFile, restoreArchive, writeArchiveFile } from './archives.mjs';
@@ -571,6 +571,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         phone: db.settings.phone || '',
         brand: brandOf(db.settings),
         googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+        invitationPriceUSD: INVITATION_PRICE_USD,
         rates: { CDF: db.settings.rates?.CDF || 0 },
         payment: { provider: payment.name, label: payment.label, testMode: payment.testMode, methods: payment.methods, available: !payment.configProblem },
         events: publicCatalog(db),
@@ -761,7 +762,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         email: { value: user.email ? maskedDestination(user, 'email') : '', verified: !!user.emailVerifiedAt, pending: mustVerify(user).includes('email') },
         kyc: kycStatusOf(user),
       };
-      return send(res, 200, { verification, kyc: { ...(user.host?.kyc || {}), status: kycStatusOf(user), docId: undefined }, categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: HOST_TEMPLATES.map(templateView), priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
+      return send(res, 200, { verification, kyc: { ...(user.host?.kyc || {}), status: kycStatusOf(user), docId: undefined }, categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: HOST_TEMPLATES.map(templateView), designOptions: { patterns: DESIGN_PATTERNS, fonts: DESIGN_FONTS, icons: DESIGN_ICONS }, priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
     }
     if (p === '/api/host/kyc' && m === 'POST') {
       const { user } = await requireUser(req);
@@ -830,6 +831,14 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const { user } = await requireUser(req);
       await store.write(d => cancelInviteOrder(d, d.users.find(x => x.id === user.id), hostOrderCancel[1]));
       return send(res, 200, { ok: true });
+    }
+    const hostDesign = /^\/api\/host\/events\/([\w-]+)\/design$/.exec(p);
+    if (hostDesign && (m === 'PUT' || m === 'DELETE')) {
+      const { user } = await requireUser(req);
+      if (m === 'DELETE') { await store.write(d => removeHostDesign(d, d.users.find(x => x.id === user.id), hostDesign[1])); return send(res, 200, { ok: true }); }
+      const body = await readBody(req);
+      const design = await store.write(d => saveHostDesign(d, d.users.find(x => x.id === user.id), hostDesign[1], body));
+      return send(res, 200, { design });
     }
     const hostEvOne = /^\/api\/host\/events\/([\w-]+)$/.exec(p);
     if (hostEvOne && (m === 'PATCH' || m === 'DELETE')) {
