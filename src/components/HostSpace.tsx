@@ -381,7 +381,7 @@ const EventForm: React.FC<{ categories: string[]; priceUSD: number; hasEvents: b
         </div>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-xs font-bold text-slate-700">Catégorie<select className={field} value={f.category} onChange={e => setF({ ...f, category: e.target.value })}>{me.categories.map(c => <option key={c}>{c}</option>)}</select></label>
+        <label className="text-xs font-bold text-slate-700">Catégorie<select className={field} value={f.category} onChange={e => setF({ ...f, category: e.target.value })}>{categories.map(c => <option key={c}>{c}</option>)}</select></label>
         <label className="text-xs font-bold text-slate-700">Intitulé de l'invitation<input required className={field} value={f.title} onChange={e => setF({ ...f, title: e.target.value })} placeholder="Mariage de Jean et Marie" /></label>
         <label className="text-xs font-bold text-slate-700">Organisateur (affiché sur l'invitation)<input className={field} value={f.organizerName} onChange={e => setF({ ...f, organizerName: e.target.value })} placeholder="Votre nom, par défaut" /></label>
         <label className="text-xs font-bold text-slate-700">Date et heure<input required type="datetime-local" className={field} value={f.eventDate} onChange={e => setF({ ...f, eventDate: e.target.value })} /></label>
