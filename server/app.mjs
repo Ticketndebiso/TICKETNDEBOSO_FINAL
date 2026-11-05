@@ -21,7 +21,7 @@ import { BackupError, validBackupData } from './backups.mjs';
 import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed } from './verification.mjs';
 import { createVisitCounter } from './visits.mjs';
-import { submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
+import { updateHostEvent, cancelHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
 import { auditActions, auditCsv, searchAudit, verifyAudit, withAuditContext } from './audit.mjs';
 import { FilterError } from './filters.mjs';
 import { archiveOverview, buildArchive, commitArchive, readArchiveFile, restoreArchive, writeArchiveFile } from './archives.mjs';
@@ -726,7 +726,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         if (store.read().users.some(x => String(x.email || '').toLowerCase() === g.email || String(x.login).toLowerCase() === g.email)) throw new HttpError(409, 'Un compte existe déjà avec cette adresse : connectez-vous avec votre mot de passe.');
         const passwordHash = await hashPassword(crypto.randomBytes(24).toString('base64url') + 'aA1!');
         user = await store.write(d => {
-          const u = { id: newId('cli'), name: g.name.slice(0, 120), login: g.email, email: g.email, role: CLIENT, googleSub: g.sub, passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: new Date().toISOString(), consentAt: new Date().toISOString(), privacyVersion: PRIVACY_VERSION };
+          const u = { id: newId('cli'), name: g.name.slice(0, 120), login: g.email, email: g.email, role: CLIENT, googleSub: g.sub, emailVerifiedAt: new Date().toISOString(), passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: new Date().toISOString(), consentAt: new Date().toISOString(), privacyVersion: PRIVACY_VERSION };
           d.users.push(u);
           audit(d, u, 'Compte créé avec Google', u.id);
           return u;
@@ -753,7 +753,14 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const { user } = await requireUser(req);
       if (user.role !== CLIENT) throw new HttpError(403, 'Réservé aux comptes clients.');
       const db = store.read();
-      return send(res, 200, { kyc: { ...(user.host?.kyc || {}), status: kycStatusOf(user), docId: undefined }, categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: INVITATION_TEMPLATES, priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
+      const verification = {
+        enabled: verificationOn, mailReady: !!(notifier && (notifier.mailReady ?? notifier.mode !== 'off')),
+        google: !!user.googleSub,
+        phone: { value: user.phone ? maskedDestination(user, 'phone') : '', verified: !!user.phoneVerifiedAt, pending: mustVerify(user).includes('phone') },
+        email: { value: user.email ? maskedDestination(user, 'email') : '', verified: !!user.emailVerifiedAt, pending: mustVerify(user).includes('email') },
+        kyc: kycStatusOf(user),
+      };
+      return send(res, 200, { verification, kyc: { ...(user.host?.kyc || {}), status: kycStatusOf(user), docId: undefined }, categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: INVITATION_TEMPLATES, priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
     }
     if (p === '/api/host/kyc' && m === 'POST') {
       const { user } = await requireUser(req);
@@ -783,6 +790,74 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const saved = await startPayment(order);
         return send(res, 201, { order: orderView(store.read(), saved) });
       }
+    }
+
+    // Coordonnées de l'hôte : ajouter ou changer son téléphone / son e-mail, puis les faire vérifier par code (routes /api/verify/*).
+    if ((p === '/api/host/phone' || p === '/api/host/email') && m === 'POST') {
+      const { user } = await requireUser(req);
+      if (user.role !== CLIENT) throw new HttpError(403, 'Réservé aux comptes clients.');
+      const body = await readBody(req);
+      const isPhone = p === '/api/host/phone';
+      let value;
+      if (isPhone) {
+        const digits = normalizePhone(body.phone);
+        if (!digits) throw new HttpError(400, 'Numéro de téléphone invalide (ex. 0812345678).');
+        value = `+${digits}`;
+      } else {
+        value = String(body.email ?? '').trim().toLowerCase().slice(0, 120);
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) throw new HttpError(400, 'Adresse e-mail invalide.');
+        if (verificationOn && !(notifier.mailReady ?? notifier.mode !== 'off')) throw new HttpError(409, 'La vérification par e-mail n\'est pas disponible pour l\'instant.');
+      }
+      const same = u => (isPhone ? [u.phone, u.login].some(x => x && normalizePhone(x) === normalizePhone(value)) : [u.email, u.login].some(x => x && String(x).toLowerCase() === value));
+      await store.write(d => {
+        const me = d.users.find(x => x.id === user.id);
+        if (d.users.some(x => x.id !== me.id && same(x))) throw new HttpError(409, isPhone ? 'Ce numéro est déjà utilisé par un autre compte.' : 'Cette adresse est déjà utilisée par un autre compte.');
+        if (isPhone ? (me.phone === value && me.phoneVerifiedAt) : (me.email === value && me.emailVerifiedAt)) throw new HttpError(409, 'Déjà vérifié.');
+        if (isPhone) { me.phone = value; me.phoneVerifiedAt = undefined; } else { me.email = value; me.emailVerifiedAt = undefined; }
+        if (verificationOn) me.verifyRequired = [...new Set([...(me.verifyRequired || []), isPhone ? 'phone' : 'email'])];
+        audit(d, me, isPhone ? 'Téléphone modifié' : 'E-mail modifié', me.id);
+      });
+      if (verificationOn) await sendCodeQuietly(user.id, isPhone ? 'phone' : 'email');
+      return send(res, 200, { user: selfView(store.read().users.find(x => x.id === user.id)) });
+    }
+    if (p === '/api/host/orders' && m === 'GET') {
+      const { user } = await requireUser(req);
+      return send(res, 200, { orders: hostOrdersView(store.read(), user) });
+    }
+    const hostOrderCancel = /^\/api\/host\/orders\/([\w-]+)\/cancel$/.exec(p);
+    if (hostOrderCancel && m === 'POST') {
+      const { user } = await requireUser(req);
+      await store.write(d => cancelInviteOrder(d, d.users.find(x => x.id === user.id), hostOrderCancel[1]));
+      return send(res, 200, { ok: true });
+    }
+    const hostEvOne = /^\/api\/host\/events\/([\w-]+)$/.exec(p);
+    if (hostEvOne && (m === 'PATCH' || m === 'DELETE')) {
+      const { user } = await requireUser(req);
+      if (m === 'DELETE') { await store.write(d => deleteHostEvent(d, d.users.find(x => x.id === user.id), hostEvOne[1])); return send(res, 200, { ok: true }); }
+      const body = await readBody(req);
+      const r = await store.write(d => { const x = updateHostEvent(d, d.users.find(y => y.id === user.id), hostEvOne[1], body); return { changes: x.changes, notified: x.notified }; });
+      if (r.notified) dispatchInviteSms().catch(() => {});
+      return send(res, 200, { ...r, event: hostEventsView(store.read(), user).find(e => e.id === hostEvOne[1]) });
+    }
+    const hostEvAct = /^\/api\/host\/events\/([\w-]+)\/(cancel|remind)$/.exec(p);
+    if (hostEvAct && m === 'POST') {
+      const { user } = await requireUser(req);
+      const body = await readBody(req);
+      const r = await store.write(d => {
+        const u = d.users.find(x => x.id === user.id);
+        if (hostEvAct[2] === 'cancel') { const x = cancelHostEvent(d, u, hostEvAct[1], body); return { cancelledInvitations: x.cancelledInvitations, abandonedOrders: x.abandonedOrders }; }
+        return remindPending(d, u, hostEvAct[1]);
+      });
+      dispatchInviteSms().catch(() => {});
+      return send(res, 200, r);
+    }
+    const hostInvAct = /^\/api\/host\/invitations\/([\w-]+)(?:\/(resend))?$/.exec(p);
+    if (hostInvAct && ((hostInvAct[2] === 'resend' && m === 'POST') || (!hostInvAct[2] && m === 'PATCH'))) {
+      const { user } = await requireUser(req);
+      const body = hostInvAct[2] ? {} : await readBody(req);
+      await store.write(d => (hostInvAct[2] ? resendInvitation : editInvitation)(d, d.users.find(x => x.id === user.id), hostInvAct[1], body));
+      dispatchInviteSms().catch(() => {});
+      return send(res, 200, { ok: true });
     }
     const hostCancel = /^\/api\/host\/invitations\/([\w-]+)\/cancel$/.exec(p);
     if (hostCancel && m === 'POST') {
@@ -1666,7 +1741,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       try {
         if (rateLimited(req, url.pathname === '/api/payments/flexpay/callback' ? 'callback' : 'api')) throw new HttpError(429, 'Trop de requêtes depuis cette connexion : patientez une minute.');
         // Actions sensibles (connexion, inscription, commandes, paiement) : limite plus stricte.
-        if (req.method === 'POST' && /^\/api\/(auth\/login|setup|public\/register|public\/google|public\/rsvp|host\/events\/[\w-]+\/orders$|orders$|auth\/2fa|auth\/password|auth\/confirm$|me\/supprimer|verify\/)/.test(url.pathname) && rateLimited(req, 'sensitive')) {
+        if (req.method === 'POST' && /^\/api\/(auth\/login|setup|public\/register|public\/google|public\/rsvp|host\/(phone|email)$|host\/events\/[\w-]+\/orders$|orders$|auth\/2fa|auth\/password|auth\/confirm$|me\/supprimer|verify\/)/.test(url.pathname) && rateLimited(req, 'sensitive')) {
           throw new HttpError(429, 'Trop de tentatives depuis cette connexion : patientez une minute.');
         }
         // Anti-CSRF : toute écriture (y compris connexion et inscription) vient de l'application.

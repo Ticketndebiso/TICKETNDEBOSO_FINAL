@@ -205,7 +205,7 @@ const soldBefore = db().events.find(e => e.id === ev.id).tiers[0].sold;
 r = await hostC('POST', `/api/host/invitations/${ind[0].id}/cancel`, {});
 check(r.status === 200 && db().events.find(e => e.id === ev.id).tiers[0].sold === soldBefore - 1, 'l\'hôte retire une invitation non utilisée : place rendue');
 check((await hostC('POST', `/api/host/invitations/${mine.id}/cancel`, {})).status === 409, 'invitation déjà utilisée : annulation refusée');
-check((await (await stranger())('POST', `/api/host/invitations/${ind[1].id}/cancel`, {})).status === 404, 'autre compte : annulation refusée');
+check((await (await stranger())('POST', `/api/host/invitations/${ind[1].id}/cancel`, {})).status === 404, 'autre compte (sans KYC) : annulation refusée');
 const cancelled = await fetch(`${B}/api/public/rsvp?c=${ind[0].passCode}&s=${JSON.parse(ind[0].qrPayload).sig}`).then(z => z.json());
 check(cancelled.invitation.cancelled === true && cancelled.invitation.qrPayload === null, 'invitation annulée : plus de QR code montré');
 const sc = await ag('POST', '/api/scan', { code: ind[0].qrPayload, gate: 'Entrée principale' });
@@ -256,6 +256,150 @@ check(verifyAudit(db()).ok, 'chaîne du journal intacte');
 // Compte supprimé / autres rôles
 check((await team.finance('POST', `/api/host/events/${ev.id}/orders`, groupBody())).status === 403, 'personnel : pas d\'espace hôte');
 check((await client(B)('GET', '/api/host/me')).status === 401, 'visiteur : espace hôte refusé');
+
+
+// ============ Vérification du compte et coordonnées ============
+const codeFor = (to) => { const m = [...sent].reverse().find(s => s.to === to && /\b\d{6}\b/.test(s.text)); return m && m.text.match(/\b(\d{6})\b/)[1]; };
+// Compte Google : e-mail vérifié d'office, pas de téléphone.
+let gv = (await g('GET', '/api/host/me')).json.verification;
+check(gv.google === true && gv.email.verified === true && gv.phone.value === '' && gv.enabled === true, 'Google : e-mail déjà vérifié, téléphone à ajouter', gv);
+r = await g('POST', '/api/host/kyc', kycBody());
+check(r.status === 400 && /téléphone/i.test(r.json.error), 'KYC refusé tant que le téléphone n\'est pas ajouté');
+r = await g('POST', '/api/host/phone', { phone: '12' });
+check(r.status === 400, 'téléphone invalide refusé');
+r = await g('POST', '/api/host/phone', { phone: '0993000001' });
+check(r.status === 409, 'téléphone déjà utilisé par un autre compte refusé', r.json);
+r = await g('POST', '/api/host/phone', { phone: '0994000222' });
+check(r.status === 200 && r.json.user.mustVerify?.includes('phone'), 'ajout du téléphone : vérification demandée', r.json.user?.mustVerify);
+await wait(200);
+r = await g('POST', '/api/host/kyc', kycBody());
+check(r.status === 403, 'tant que le téléphone n\'est pas vérifié, le compte est bloqué');
+r = await g('POST', '/api/verify/confirm', { channel: 'phone', code: '000000' });
+check(r.status === 400, 'mauvais code refusé');
+const gcode = codeFor('+243994000222');
+check(!!gcode, 'le code arrive par SMS');
+r = await g('POST', '/api/verify/confirm', { channel: 'phone', code: gcode });
+check(r.status === 200, 'téléphone vérifié par code', r.json);
+gv = (await g('GET', '/api/host/me')).json.verification;
+check(gv.phone.verified === true && gv.phone.pending === false, 'état : téléphone vérifié');
+r = await g('POST', '/api/host/phone', { phone: '0994000222' });
+check(r.status === 409, 'numéro déjà vérifié : rien à refaire');
+r = await g('POST', '/api/host/kyc', kycBody({ fullName: 'Marie Kabila Ngoy' }));
+check(r.status === 201, 'après vérification : KYC possible (téléphone du compte utilisé)');
+check(db().users.find(u => u.googleSub === 'sub1').host.kyc.phone === '+243994000222', 'le KYC reprend le téléphone vérifié du compte');
+r = await g('POST', '/api/host/email', { email: 'marie2@gmail.com' });
+check(r.status === 409 && /e-mail/i.test(r.json.error), 'e-mail : refusé si la messagerie n\'est pas configurée');
+r = await g('POST', '/api/host/email', { email: 'pas-un-mail' });
+check(r.status === 400, 'e-mail invalide refusé');
+// Compte téléphone : changement de numéro = nouvelle vérification
+await store.write(d => { for (const u of d.users) u.verifyCodes = undefined; }); // délai de renvoi (60 s) de l'inscription levé
+r = await hostC('POST', '/api/host/phone', { phone: '0995000333' });
+check(r.status === 200 && r.json.user.mustVerify?.includes('phone'), 'changement de numéro : nouvelle vérification exigée');
+r = await hostC('POST', `/api/host/events/${ev.id}/orders`, { mode: 'individual', guests: [{ name: 'X Y', phone: '0810000009' }] });
+check(r.status === 403, 'numéro non vérifié : commande bloquée');
+await wait(200);
+r = await hostC('POST', '/api/verify/confirm', { channel: 'phone', code: codeFor('+243995000333') });
+check(r.status === 200, 'nouveau numéro vérifié', [r.status, r.json, codeFor('+243995000333'), sent.slice(-3)]);
+
+// ============ Actions complètes de l'hôte ============
+// Commande en attente : abandon
+r = await hostC('POST', `/api/host/events/${ev.id}/orders`, { mode: 'individual', guests: [{ name: 'Abandon Test', phone: '0880000001' }] });
+const abandon = r.json.order;
+r = await hostC('GET', '/api/host/orders');
+check(r.status === 200 && r.json.orders.some(o => o.id === abandon.id && o.status === 'pending') && r.json.orders.some(o => o.status === 'paid'), 'liste des commandes : en attente et payées');
+check((await (await stranger())('POST', `/api/host/orders/${abandon.id}/cancel`, {})).status === 404, 'autre compte : abandon refusé');
+r = await hostC('POST', `/api/host/orders/${abandon.id}/cancel`, {});
+check(r.status === 200 && db().orders.find(o => o.id === abandon.id).status === 'failed', 'paiement en attente abandonné');
+check((await hostC('POST', `/api/host/orders/${order.id}/cancel`, {})).status === 409, 'commande payée : abandon refusé');
+
+// Corriger un invité
+const fix = db().passes.find(p => p.holderName === 'Membre Famille 5');
+const codeBefore = fix.passCode, qrBefore = fix.qrPayload;
+r = await hostC('PATCH', `/api/host/invitations/${fix.id}`, { name: '' });
+check(r.status === 400, 'correction : nom vide refusé');
+r = await hostC('PATCH', `/api/host/invitations/${fix.id}`, {});
+check(r.status === 400, 'correction : rien à changer');
+const nSms = sent.length;
+r = await hostC('PATCH', `/api/host/invitations/${fix.id}`, { name: 'Membre Famille Cinq', phone: '0896000555' });
+await wait(300);
+const fixed = db().passes.find(p => p.id === fix.id);
+check(r.status === 200 && fixed.invitation.guestName === 'Membre Famille Cinq' && fixed.holderName === 'Membre Famille Cinq' && fixed.holderPhone === '+243896000555', 'invité corrigé (nom et téléphone)');
+check(fixed.passCode === codeBefore && fixed.qrPayload === qrBefore && verifyPassSignature(db().secret, fixed, JSON.parse(fixed.qrPayload).sig), 'le QR code et sa signature ne changent pas');
+check(sent.length === nSms + 1 && sent[sent.length - 1].to === '+243896000555', 'nouveau numéro : SMS renvoyé automatiquement');
+check((await (await stranger())('PATCH', `/api/host/invitations/${fix.id}`, { name: 'Pirate' })).status === 404, 'autre compte : correction refusée');
+check((await hostC('PATCH', `/api/host/invitations/${mine.id}`, { name: 'Déjà entré' })).status === 409, 'invitation utilisée : correction refusée');
+
+// Renvoyer un SMS
+const nSms2 = sent.length;
+const rs = db().passes.find(p => p.holderName === 'Membre Famille 6');
+r = await hostC('POST', `/api/host/invitations/${rs.id}/resend`, {});
+await wait(300);
+check(r.status === 200 && sent.length === nSms2 + 1 && /rsvp\?c=/.test(sent[sent.length - 1].text), 'SMS renvoyé à un invité');
+r = await hostC('POST', `/api/host/invitations/${rs.id}/resend`, {});
+check(r.status === 429, 'renvoi répété : délai de 10 minutes');
+check((await (await stranger())('POST', `/api/host/invitations/${rs.id}/resend`, {})).status === 404, 'autre compte : renvoi refusé');
+// Relance de tous les sans-réponse
+const nSms3 = sent.length;
+r = await hostC('POST', `/api/host/events/${ev.id}/remind`, {});
+await wait(500);
+const waiting = db().passes.filter(p => p.eventId === ev.id && p.hostInvitation && p.status === 'valid' && p.rsvp.status === 'pending').length;
+check(r.status === 200 && r.json.queued > 0 && r.json.queued + r.json.skipped === waiting && sent.length === nSms3 + r.json.queued, 'relance de tous les invités sans réponse', r.json);
+r = await hostC('POST', `/api/host/events/${ev.id}/remind`, {});
+check(r.status === 409, 'relance répétée : refusée (10 minutes)');
+
+// Modifier l'événement
+r = await hostC('PATCH', `/api/host/events/${ev.id}`, { eventDate: days(-1) });
+check(r.status === 400, 'modification : date passée refusée');
+r = await hostC('PATCH', `/api/host/events/${ev.id}`, {});
+check(r.status === 400, 'modification : rien à changer');
+r = await hostC('PATCH', `/api/host/events/${ev.id}`, { honorees: [] });
+check(r.status === 400, 'modification : mariage sans mariés refusé');
+check((await (await stranger())('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' })).status === 403, 'autre compte (sans KYC) : modification refusée');
+const nSms4 = sent.length;
+const newDate = days(12);
+r = await hostC('PATCH', `/api/host/events/${ev.id}`, { title: 'Mariage de Jean et Marie (nouvelle salle)', venue: 'Salle Royale', eventDate: newDate, notifyGuests: true, imageDataUrl: PNG });
+await wait(800);
+check(r.status === 200 && r.json.changes.includes('venue') && r.json.changes.includes('eventDate') && r.json.notified > 0, 'événement modifié, invités à prévenir', r.json);
+const live = db().passes.filter(p => p.eventId === ev.id && p.hostInvitation);
+check(live.every(p => p.eventTitle === 'Mariage de Jean et Marie (nouvelle salle)' && p.venue === 'Salle Royale' && p.eventDate === new Date(newDate).toISOString()), 'les invitations émises reprennent le nouvel intitulé, lieu et date');
+check(sent.length >= nSms4 + r.json.notified && sent.slice(nSms4).some(s => /changement/i.test(s.text) && /Salle Royale/.test(s.text)), 'SMS de changement envoyés aux invités');
+const dd2 = (await hostC('GET', `/api/host/events/${ev.id}/dashboard`)).json;
+check(dd2.rsvpDeadline === new Date(Date.parse(newDate) - 3 * 86400_000).toISOString() && dd2.event.venue === 'Salle Royale', 'la date limite de confirmation suit la nouvelle date');
+check(live.some(p => JSON.parse(p.qrPayload).sig) && verifyPassSignature(db().secret, live[0], JSON.parse(live[0].qrPayload).sig), 'les QR codes restent valides après modification');
+
+// Supprimer / annuler un événement
+const spare = (await hostC('POST', '/api/host/events', eventBody({ title: 'Créé par erreur', imageDataUrl: undefined }))).json.event;
+check((await (await stranger())('DELETE', `/api/host/events/${spare.id}`)).status === 403, 'autre compte (sans KYC) : suppression refusée');
+check((await hostC('DELETE', `/api/host/events/${spare.id}`)).status === 200 && !db().events.some(e => e.id === spare.id), 'événement vide supprimé');
+check((await hostC('DELETE', `/api/host/events/${ev.id}`)).status === 409, 'événement avec invitations : suppression refusée');
+const gone = (await hostC('POST', '/api/host/events', eventBody({ title: 'À annuler', category: 'Fêtes', honorees: [], imageDataUrl: undefined }))).json.event;
+const go = await pay(hostC, (await hostC('POST', `/api/host/events/${gone.id}/orders`, { mode: 'individual', guests: [{ name: 'Invité Annulé', phone: '0891000001' }, { name: 'Autre Annulé', phone: '0891000002' }] })).json.order);
+const pendingGone = (await hostC('POST', `/api/host/events/${gone.id}/orders`, { mode: 'individual', guests: [{ name: 'En Attente', phone: '0891000003' }] })).json.order;
+await wait(400);
+r = await hostC('POST', `/api/host/events/${gone.id}/cancel`, {});
+check(r.status === 400, 'annulation : motif obligatoire');
+check((await (await stranger())('POST', `/api/host/events/${gone.id}/cancel`, { reason: 'x' })).status === 403, 'autre compte (sans KYC) : annulation refusée');
+const nSms5 = sent.length;
+r = await hostC('POST', `/api/host/events/${gone.id}/cancel`, { reason: 'Décès dans la famille' });
+await wait(600);
+check(r.status === 200 && r.json.cancelledInvitations === 2 && r.json.abandonedOrders === 1, 'événement annulé : 2 invitations annulées, 1 paiement en attente abandonné', r.json);
+check(db().passes.filter(p => p.eventId === gone.id).every(p => p.status === 'cancelled'), 'toutes les invitations sont invalides');
+check(sent.slice(nSms5).filter(s => /ANNULE/.test(s.text)).length === 2, 'les invités sont prévenus par SMS');
+const sg = await ag('POST', '/api/scan', { code: db().passes.find(p => p.eventId === gone.id).qrPayload, gate: 'Entrée principale' });
+check(sg.json.result?.outcome !== 'valid_entry', 'invitation d\'un événement annulé : refusée au portique');
+check((await hostC('POST', `/api/host/events/${gone.id}/cancel`, { reason: 'bis' })).status === 409, 'annulation répétée refusée');
+check((await hostC('POST', `/api/host/events/${gone.id}/orders`, { mode: 'individual', guests: [{ name: 'Tard Venu', phone: '0891000009' }] })).status === 409, 'plus de commande sur un événement annulé');
+check(db().orders.find(o => o.id === pendingGone.id).status === 'failed', 'paiement en attente de l\'événement annulé : abandonné');
+
+// Autre hôte DÉJÀ validé (KYC) : ne peut rien sur l'événement d'autrui
+const rival = await stranger();
+const rivalId = db().users.filter(u => u.role === 'client').at(-1).id;
+await store.write(d => { d.users.find(u => u.id === rivalId).host = { kyc: { status: 'approved' } }; });
+const rv = async (m, url, b) => (await rival(m, url, b)).status;
+check(await rv('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' }) === 404 && await rv('DELETE', `/api/host/events/${ev.id}`) === 404 && await rv('POST', `/api/host/events/${ev.id}/cancel`, { reason: 'x' }) === 404 && await rv('POST', `/api/host/events/${ev.id}/remind`, {}) === 404 && await rv('GET', `/api/host/events/${ev.id}/dashboard`) === 404 && await rv('POST', `/api/host/events/${ev.id}/orders`, { mode: 'individual', guests: [{ name: 'A B', phone: '0810000001' }] }) === 404, 'hôte validé mais autre : 404 sur modification, suppression, annulation, relance, suivi et commande');
+const acts2 = new Set(db().audit.map(z => z.action));
+check(['Téléphone modifié', 'Téléphone vérifié', 'Événement d\'hôte modifié', 'Événement d\'hôte annulé', 'Événement d\'hôte supprimé', 'SMS renvoyé', 'Relance des invités', 'Invitation corrigée', 'Commande d\'invitations abandonnée'].every(k => acts2.has(k)), 'journal d\'audit : toutes les nouvelles actions tracées');
+check(verifyAudit(db()).ok, 'chaîne du journal toujours intacte');
 
 ctx.srv.close();
 finish('invitations-hotes');

@@ -2,14 +2,16 @@
 // Étapes : compte (téléphone ou Google) → contrôle d'identité (KYC) → événement → invitations (0,62 $ pièce, payées
 // avant émission) → suivi des réponses et de la présence.
 import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, type ServerUser } from '../lib/api';
 import { InvitationCard } from './InvitationCard';
 
 type Kyc = { status: 'none' | 'pending' | 'approved' | 'rejected'; reason?: string; submittedAt?: string };
-interface HostEvent { id: string; code: string; title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string; organizerName: string; invitations: number; rsvpDeadline: string }
+interface Verif { enabled: boolean; mailReady: boolean; google: boolean; phone: { value: string; verified: boolean; pending: boolean }; email: { value: string; verified: boolean; pending: boolean }; kyc: string }
+interface HostEvent { id: string; cancelled?: boolean; code: string; title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string; organizerName: string; invitations: number; rsvpDeadline: string }
 interface Template { id: string; name: string; icon: string; title: string; colors: { from: string; to: string; accent: string; text: string } }
-interface Me { kyc: Kyc; categories: string[]; idTypes: string[]; templates: Template[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; events: HostEvent[]; payment: { label: string; testMode: boolean; available: boolean } }
-interface Row { passId: string; passCode: string; name: string; phone: string; group: string | null; rsvp: 'pending' | 'confirmed' | 'declined'; rsvpAt: string | null; rsvpLate: boolean; present: boolean; enteredAt: string | null; sms: string; overdue: boolean; link: string }
+interface Me { verification: Verif; kyc: Kyc; categories: string[]; idTypes: string[]; templates: Template[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; events: HostEvent[]; payment: { label: string; testMode: boolean; available: boolean } }
+interface Row { qrPayload: string; template?: string; passId: string; passCode: string; name: string; phone: string; group: string | null; rsvp: 'pending' | 'confirmed' | 'declined'; rsvpAt: string | null; rsvpLate: boolean; present: boolean; enteredAt: string | null; sms: string; overdue: boolean; link: string }
 interface Dashboard {
   event: HostEvent; rsvpDeadline: string; priceUSD: number;
   totals: { invitations: number; confirmed: number; declined: number; pending: number; overdue: number; present: number; absent: number; smsSent: number; smsFailed: number; smsWaiting: number; confirmedAndAbsent: number; presentWithoutRsvp: number };
@@ -17,6 +19,7 @@ interface Dashboard {
   individuals: Row[];
   orders: Array<{ id: string; reference: string; status: string; quantity: number; totalUSD: number; mode: string; createdAt: string }>;
 }
+interface MyOrder { id: string; reference: string; eventId: string; eventTitle: string; status: string; quantity: number; totalUSD: number; createdAt: string; failureReason?: string; paymentAction?: { message?: string } }
 
 const field = 'w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-slate-800 focus:outline-none';
 const btn = 'rounded-xl border-2 border-slate-800 bg-slate-800 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50';
@@ -46,7 +49,7 @@ export function readImage(file: File, max = 1000): Promise<string> {
 const Err: React.FC<{ msg: string | null }> = ({ msg }) => (msg ? <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{msg}</p> : null);
 
 /** Visiteur ou client : présentation et accès. */
-export const HostSpace: React.FC<{ user: ServerUser | null; onNeedAuth: () => void }> = ({ user, onNeedAuth }) => {
+export const HostSpace: React.FC<{ user: ServerUser | null; onNeedAuth: () => void; onUserChange?: (u: ServerUser) => void }> = ({ user, onNeedAuth, onUserChange }) => {
   if (!user) {
     return (
       <section className="mx-auto max-w-2xl rounded-3xl border-2 border-slate-200 bg-white p-6 text-center">
@@ -56,10 +59,10 @@ export const HostSpace: React.FC<{ user: ServerUser | null; onNeedAuth: () => vo
       </section>
     );
   }
-  return <HostDashboardRoot />;
+  return <HostDashboardRoot onUserChange={onUserChange} />;
 };
 
-const HostDashboardRoot: React.FC = () => {
+const HostDashboardRoot: React.FC<{ onUserChange?: (u: ServerUser) => void }> = ({ onUserChange }) => {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -69,6 +72,7 @@ const HostDashboardRoot: React.FC = () => {
   if (!me) return <p className="p-6 text-center text-sm text-slate-600">Chargement…</p>;
   return (
     <div className="mx-auto max-w-4xl space-y-5">
+      <AccountBox me={me} reload={load} onUserChange={onUserChange} />
       <KycBox me={me} reload={load} />
       {me.kyc.status === 'approved' && (open
         ? <EventDashboard me={me} id={open} onBack={() => { setOpen(null); load(); }} />
@@ -80,16 +84,139 @@ const HostDashboardRoot: React.FC = () => {
             <ul className="mt-2 divide-y divide-slate-100">
               {me.events.map(e => (
                 <li key={e.id} className="flex items-center justify-between gap-3 py-2.5">
-                  <div className="min-w-0"><p className="truncate text-sm font-bold text-slate-900">{e.title}</p><p className="text-xs text-slate-600">{e.category} · {date(e.eventDate)} · {e.invitations} invitation(s)</p></div>
+                  <div className="min-w-0"><p className="truncate text-sm font-bold text-slate-900">{e.title}{e.cancelled && <span className="ml-2 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800">annulé</span>}</p><p className="text-xs text-slate-600">{e.category} · {date(e.eventDate)} · {e.invitations} invitation(s)</p></div>
                   <button type="button" className={btn2} onClick={() => setOpen(e.id)}>Ouvrir</button>
                 </li>
               ))}
             </ul>
           </section>
+          <OrdersBox />
         </>)}
     </div>
   );
 };
+
+
+/** Mon compte : téléphone, e-mail, identité. Les codes sont saisis dans la fenêtre « Vérifiez votre compte » qui s'ouvre d'elle-même. */
+const AccountBox: React.FC<{ me: Me; reload: () => void; onUserChange?: (u: ServerUser) => void }> = ({ me, reload, onUserChange }) => {
+  const v = me.verification;
+  const [edit, setEdit] = useState<null | 'phone' | 'email'>(null);
+  const [val, setVal] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const badge = (ok: boolean, pending: boolean) => ok ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-900">Vérifié</span> : <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">{pending ? 'À vérifier' : 'Non vérifié'}</span>;
+  const kycLabel: Record<string, string> = { none: 'À faire', pending: 'En cours de vérification', approved: 'Validée', rejected: 'Refusée : à renvoyer' };
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true); setErr(null);
+    try { const r = await api<{ user: ServerUser }>('POST', `/api/host/${edit}`, edit === 'phone' ? { phone: val } : { email: val }); setEdit(null); setVal(''); onUserChange?.(r.user); reload(); }
+    catch (x: any) { setErr(x.message); } finally { setBusy(false); }
+  };
+  const row = (label: string, value: string, ok: boolean, pending: boolean, kind: 'phone' | 'email', canEdit: boolean) => (
+    <li className="flex flex-wrap items-center justify-between gap-2 py-2">
+      <div><p className="text-[11px] font-bold uppercase text-slate-500">{label}</p><p className="text-sm font-semibold text-slate-900">{value || 'Non renseigné'}</p></div>
+      <div className="flex items-center gap-2">{value ? badge(ok, pending) : null}{canEdit && <button type="button" className={btn2} onClick={() => { setEdit(kind); setVal(''); setErr(null); }}>{value ? 'Changer' : 'Ajouter'}</button>}</div>
+    </li>
+  );
+  return (
+    <section className="rounded-2xl border-2 border-slate-200 bg-white p-4">
+      <h3 className="text-sm font-black text-slate-950">Mon compte et ma vérification</h3>
+      <ul className="mt-1 divide-y divide-slate-100">
+        {row('Téléphone (SMS, paiements)', v.phone.value, v.phone.verified, v.phone.pending, 'phone', true)}
+        {row(v.google ? 'E-mail (compte Google)' : 'E-mail', v.email.value, v.email.verified, v.email.pending, 'email', !v.google && (!v.enabled || v.mailReady))}
+        <li className="flex items-center justify-between gap-2 py-2"><div><p className="text-[11px] font-bold uppercase text-slate-500">Identité (KYC)</p><p className="text-sm font-semibold text-slate-900">{kycLabel[v.kyc] || v.kyc}</p></div></li>
+      </ul>
+      {edit && (
+        <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={submit}>
+          <label className="flex-1 min-w-[12rem] text-xs font-bold text-slate-700">{edit === 'phone' ? 'Nouveau numéro de téléphone' : 'Nouvelle adresse e-mail'}
+            <input required autoFocus className={field} inputMode={edit === 'phone' ? 'tel' : 'email'} value={val} onChange={e => setVal(e.target.value)} placeholder={edit === 'phone' ? '0812345678' : 'nom@exemple.cd'} /></label>
+          <button disabled={busy} className={btn}>{busy ? 'Envoi…' : v.enabled ? 'Envoyer le code' : 'Enregistrer'}</button>
+          <button type="button" className={btn2} onClick={() => setEdit(null)}>Annuler</button>
+        </form>
+      )}
+      <Err msg={err} />
+      <p className="mt-2 text-[11px] text-slate-500">{v.enabled ? 'Un code à 6 chiffres est envoyé pour confirmer chaque nouveau numéro ou adresse ; tant qu\'il n\'est pas saisi, le compte reste bloqué. Changer de téléphone ne change pas votre identifiant de connexion.' : 'La vérification par code n\'est pas activée sur cette plateforme.'}</p>
+    </section>
+  );
+};
+
+/** Mes commandes d'invitations : reçus, paiements en attente (suivre ou abandonner). */
+const OrdersBox: React.FC = () => {
+  const [orders, setOrders] = useState<MyOrder[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(() => api<{ orders: MyOrder[] }>('GET', '/api/host/orders').then(r => setOrders(r.orders)).catch(e => setErr(e.message)), []);
+  useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);
+  if (!orders?.length) return <Err msg={err} />;
+  const label: Record<string, string> = { pending: 'En attente de paiement', paid: 'Payée', failed: 'Abandonnée / refusée', expired: 'Expirée', refund_required: 'À rembourser', refunded: 'Remboursée' };
+  return (
+    <section className="rounded-2xl border-2 border-slate-200 bg-white p-4">
+      <h3 className="text-sm font-black text-slate-950">Mes commandes d'invitations</h3>
+      <Err msg={err} />
+      <ul className="mt-2 divide-y divide-slate-100 text-xs">
+        {orders.map(o => (
+          <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <div><p className="font-bold text-slate-900">{o.reference} — {o.quantity} invitation(s) — {usd(o.totalUSD)}</p><p className="text-slate-600">{o.eventTitle} · {date(o.createdAt)} · {label[o.status] || o.status}{o.failureReason ? ` (${o.failureReason})` : ''}</p>{o.status === 'pending' && o.paymentAction?.message && <p className="text-slate-500">{o.paymentAction.message}</p>}</div>
+            {o.status === 'pending' && <button className={btn2} onClick={async () => { if (!confirm('Abandonner cette commande ? Rien ne sera émis. Ne le faites pas si vous avez déjà validé le paiement sur votre téléphone.')) return; try { await api('POST', `/api/host/orders/${o.id}/cancel`, {}); load(); } catch (x: any) { setErr(x.message); } }}>Abandonner</button>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
+
+/** Modifier l'événement (les invités peuvent être prévenus par SMS si la date, le lieu ou l'intitulé changent). */
+const EditEvent: React.FC<{ d: Dashboard; onDone: () => void; onCancel: () => void }> = ({ d, onDone, onCancel }) => {
+  const e = d.event;
+  const local = (iso: string) => { const x = new Date(iso); const p = (n: number) => String(n).padStart(2, '0'); return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(x.getHours())}:${p(x.getMinutes())}`; };
+  const [f, setF] = useState({ title: e.title, organizerName: e.organizerName, venue: e.venue, city: e.city, eventDate: local(e.eventDate), h1: e.honorees[0] || '', h2: e.honorees[1] || '', notify: true });
+  const [img, setImg] = useState('');
+  const [rm, setRm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [res, setRes] = useState<string | null>(null);
+  const initialDate = local(e.eventDate);
+  return (
+    <form className="space-y-3 rounded-2xl border-2 border-slate-200 bg-white p-4" onSubmit={async ev => {
+      ev.preventDefault(); setBusy(true); setErr(null);
+      try {
+        const body: any = { title: f.title, organizerName: f.organizerName, venue: f.venue, city: f.city, honorees: [f.h1, f.h2].filter(Boolean), notifyGuests: f.notify && d.totals.invitations > 0 };
+        if (f.eventDate !== initialDate) body.eventDate = new Date(f.eventDate).toISOString();
+        if (img) body.imageDataUrl = img;
+        if (rm) body.removeImage = true;
+        const r = await api<{ changes: string[]; notified: number }>('PATCH', `/api/host/events/${e.id}`, body);
+        setRes(`Modifié (${r.changes.join(', ')}).${r.notified ? ` ${r.notified} invité(s) prévenu(s) par SMS.` : ''}`); setTimeout(onDone, 1200);
+      } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
+    }}>
+      <h4 className="text-sm font-black text-slate-950">Modifier l'événement</h4>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs font-bold text-slate-700">Intitulé<input required className={field} value={f.title} onChange={x => setF({ ...f, title: x.target.value })} /></label>
+        <label className="text-xs font-bold text-slate-700">Organisateur<input required className={field} value={f.organizerName} onChange={x => setF({ ...f, organizerName: x.target.value })} /></label>
+        <label className="text-xs font-bold text-slate-700">Date et heure<input required type="datetime-local" className={field} value={f.eventDate} onChange={x => setF({ ...f, eventDate: x.target.value })} /></label>
+        <label className="text-xs font-bold text-slate-700">Lieu<input required className={field} value={f.venue} onChange={x => setF({ ...f, venue: x.target.value })} /></label>
+        <label className="text-xs font-bold text-slate-700">Ville<input className={field} value={f.city} onChange={x => setF({ ...f, city: x.target.value })} /></label>
+        <label className="text-xs font-bold text-slate-700">À l'honneur (1)<input className={field} value={f.h1} onChange={x => setF({ ...f, h1: x.target.value })} /></label>
+        <label className="text-xs font-bold text-slate-700">À l'honneur (2)<input className={field} value={f.h2} onChange={x => setF({ ...f, h2: x.target.value })} /></label>
+      </div>
+      <label className="block text-xs font-bold text-slate-700">Nouvelle photo (facultatif)<input type="file" accept="image/*" className="mt-1 block text-xs" onChange={async x => { const file = x.target.files?.[0]; if (file) { try { setImg(await readImage(file)); setRm(false); } catch (z: any) { setErr(z.message); } } }} /></label>
+      {e.imageId && <label className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" checked={rm} onChange={x => setRm(x.target.checked)} /> Retirer la photo actuelle</label>}
+      {d.totals.invitations > 0 && <label className="flex items-start gap-2 text-xs text-slate-700"><input type="checkbox" className="mt-0.5" checked={f.notify} onChange={x => setF({ ...f, notify: x.target.checked })} /> Prévenir les {d.totals.invitations} invité(s) par SMS si la date, le lieu ou l'intitulé change. Les QR codes restent valables.</label>}
+      <Err msg={err} />{res && <p role="status" className="text-xs font-bold text-emerald-700">{res}</p>}
+      <div className="flex gap-2"><button disabled={busy} className={btn}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button><button type="button" className={btn2} onClick={onCancel}>Fermer</button></div>
+    </form>
+  );
+};
+
+/** Impression de toutes les cartes (une par invité) : le navigateur propose l'impression ou « Enregistrer en PDF ». */
+const PrintCards: React.FC<{ d: Dashboard; me: Me; rows: Row[]; onClose: () => void }> = ({ d, me, rows, onClose }) => createPortal(
+  <div className="print-root fixed inset-0 z-[60] overflow-auto bg-white p-4">
+    <style>{'@media print { body > *:not(.print-root) { display: none !important; } .print-root { position: static !important; overflow: visible !important; } .print-card { break-inside: avoid; page-break-inside: avoid; } }'}</style>
+    <div className="mb-4 flex gap-2 print:hidden"><button className={btn} onClick={() => window.print()}>Imprimer / PDF ({rows.length} cartes)</button><button className={btn2} onClick={onClose}>Fermer</button></div>
+    <div className="grid gap-6 sm:grid-cols-2">
+      {rows.map(r => {
+        const tpl = me.templates.find(x => x.id === r.template) || me.templates[0];
+        return <div key={r.passId} className="print-card"><InvitationCard inv={{ guestName: r.name, group: r.group, passCode: r.passCode, qrPayload: r.qrPayload, event: { ...d.event, imageId: d.event.imageId || null }, card: { template: tpl, confirmation: '' } }} /></div>;
+      })}
+    </div>
+  </div>, document.body);
 
 const KycBox: React.FC<{ me: Me; reload: () => void }> = ({ me, reload }) => {
   const [f, setF] = useState({ fullName: '', idType: me.idTypes[0], idNumber: '', address: '', phone: '' });
@@ -166,7 +293,9 @@ type GroupDraft = { table: string; members: Person[] };
 const EventDashboard: React.FC<{ me: Me; id: string; onBack: () => void }> = ({ me, id, onBack }) => {
   const [d, setD] = useState<Dashboard | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [tab, setTab] = useState<'suivi' | 'creer'>('suivi');
+  const [tab, setTab] = useState<'suivi' | 'creer' | 'modifier'>('suivi');
+  const [printing, setPrinting] = useState(false);
+  const [info, setInfo] = useState<string | null>(null);
   const load = useCallback(() => api<Dashboard>('GET', `/api/host/events/${id}/dashboard`).then(setD).catch(e => setErr(e.message)), [id]);
   useEffect(() => { load(); const t = setInterval(load, 20000); return () => clearInterval(t); }, [load]);
   if (!d) return <div><Err msg={err} /><p className="p-6 text-center text-sm text-slate-600">Chargement…</p></div>;
@@ -177,26 +306,32 @@ const EventDashboard: React.FC<{ me: Me; id: string; onBack: () => void }> = ({ 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><button type="button" className="text-xs font-bold text-slate-500 underline" onClick={onBack}>← Mes événements</button>
           <h3 className="text-lg font-black text-slate-950">{d.event.title}</h3><p className="text-xs text-slate-600">{d.event.category} · {date(d.event.eventDate)} · {d.event.venue}</p></div>
-        <div className="flex gap-2"><button className={tab === 'suivi' ? btn : btn2} onClick={() => setTab('suivi')}>Suivi</button><button className={tab === 'creer' ? btn : btn2} onClick={() => setTab('creer')}>Créer des invitations</button></div>
+        <div className="flex gap-2"><button className={tab === 'suivi' ? btn : btn2} onClick={() => setTab('suivi')}>Suivi</button>{!d.event.cancelled && <button className={tab === 'creer' ? btn : btn2} onClick={() => setTab('creer')}>Créer des invitations</button>}{!d.event.cancelled && <button className={tab === 'modifier' ? btn : btn2} onClick={() => setTab('modifier')}>Modifier</button>}</div>
       </div>
-      <Err msg={err} />
-      {tab === 'creer' ? <OrderForm me={me} d={d} onPaid={() => { load(); setTab('suivi'); }} /> : (
+      <Err msg={err} />{info && <p role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">{info}</p>}
+      {d.event.cancelled && <p className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">Événement annulé : toutes les invitations sont invalides.</p>}
+      {tab === 'modifier' ? <EditEvent d={d} onDone={() => { load(); setTab('suivi'); }} onCancel={() => setTab('suivi')} /> : tab === 'creer' ? <OrderForm me={me} d={d} onPaid={() => { load(); setTab('suivi'); }} /> : (
         <>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {tile('Invitations', t.invitations)}{tile('Confirmées', t.confirmed, 'text-emerald-700')}{tile('Sans réponse', t.pending, 'text-amber-700')}{tile('Déclinées', t.declined)}
             {tile('Présents à l\'entrée', t.present, 'text-emerald-700')}{tile('Confirmés absents', t.confirmedAndAbsent)}{tile('SMS envoyés', t.smsSent)}{tile('SMS en échec', t.smsFailed, t.smsFailed ? 'text-rose-700' : 'text-slate-950')}
           </div>
           <p className="text-xs text-slate-600">Date limite de confirmation : <strong>{date(d.rsvpDeadline)}</strong> ({me.rsvpDays} jours avant l'événement). {t.overdue > 0 && <strong className="text-rose-700">{t.overdue} invité(s) n'ont pas répondu à temps.</strong>}</p>
-          <div className="flex gap-2"><a className={btn2} href={`/api/host/events/${id}/dashboard.csv`} download>Exporter en CSV</a><button className={btn2} onClick={load}>Actualiser</button></div>
+          <div className="flex flex-wrap gap-2"><a className={btn2} href={`/api/host/events/${id}/dashboard.csv`} download>Exporter en CSV</a><button className={btn2} onClick={load}>Actualiser</button>
+            {t.invitations > 0 && <button className={btn2} onClick={() => setPrinting(true)}>Imprimer les cartes</button>}
+            {!d.event.cancelled && t.pending > 0 && <button className={btn2} onClick={async () => { try { const r = await api<{ queued: number; skipped: number }>('POST', `/api/host/events/${id}/remind`, {}); setInfo(`Relance envoyée à ${r.queued} invité(s) sans réponse.`); load(); } catch (x: any) { setErr(x.message); } }}>Relancer les {t.pending} sans réponse</button>}
+            {!d.event.cancelled && <button className="rounded-xl border-2 border-rose-300 px-3 py-2 text-xs font-bold text-rose-700" onClick={async () => { const reason = prompt('Motif de l\'annulation (envoyé aux invités par SMS). Les invitations déjà payées ne sont pas remboursées.'); if (!reason) return; try { const r = await api<{ cancelledInvitations: number }>('POST', `/api/host/events/${id}/cancel`, { reason }); setInfo(`Événement annulé : ${r.cancelledInvitations} invitation(s) annulée(s), invités prévenus.`); load(); } catch (x: any) { setErr(x.message); } }}>Annuler l'événement</button>}
+            {t.invitations === 0 && !d.orders.some(o => o.status !== 'failed') && <button className="rounded-xl border-2 border-rose-300 px-3 py-2 text-xs font-bold text-rose-700" onClick={async () => { if (!confirm('Supprimer cet événement vide ?')) return; try { await api('DELETE', `/api/host/events/${id}`); onBack(); } catch (x: any) { setErr(x.message); } }}>Supprimer l'événement</button>}</div>
           {d.groups.map(g => (
             <section key={g.name} className="rounded-2xl border-2 border-slate-200 bg-white p-3">
               <h4 className="text-sm font-black text-slate-950">Table « {g.name} » — {g.total} invité(s) · {g.confirmed} confirmé(s) · {g.present} présent(s)</h4>
-              <RowsTable rows={g.members} reload={load} setErr={setErr} />
+              <RowsTable rows={g.members} reload={load} setErr={setErr} setInfo={setInfo} title={d.event.title} />
             </section>
           ))}
           {d.individuals.length > 0 && (
-            <section className="rounded-2xl border-2 border-slate-200 bg-white p-3"><h4 className="text-sm font-black text-slate-950">Invités individuels ({d.individuals.length})</h4><RowsTable rows={d.individuals} reload={load} setErr={setErr} /></section>
+            <section className="rounded-2xl border-2 border-slate-200 bg-white p-3"><h4 className="text-sm font-black text-slate-950">Invités individuels ({d.individuals.length})</h4><RowsTable rows={d.individuals} reload={load} setErr={setErr} setInfo={setInfo} title={d.event.title} /></section>
           )}
+          {printing && <PrintCards d={d} me={me} rows={[...d.groups.flatMap(g => g.members), ...d.individuals]} onClose={() => setPrinting(false)} />}
           {d.orders.length > 0 && <p className="text-[11px] text-slate-500">Commandes : {d.orders.map(o => `${o.reference} (${o.quantity} × ${usd(d.priceUSD)} — ${o.status === 'paid' ? 'payée' : o.status === 'pending' ? 'en attente' : o.status})`).join(' · ')}</p>}
         </>
       )}
@@ -204,7 +339,7 @@ const EventDashboard: React.FC<{ me: Me; id: string; onBack: () => void }> = ({ 
   );
 };
 
-const RowsTable: React.FC<{ rows: Row[]; reload: () => void; setErr: (m: string | null) => void }> = ({ rows, reload, setErr }) => (
+const RowsTable: React.FC<{ rows: Row[]; reload: () => void; setErr: (m: string | null) => void; setInfo: (m: string | null) => void; title: string }> = ({ rows, reload, setErr, setInfo, title }) => (
   <div className="mt-2 overflow-x-auto">
     <table className="w-full min-w-[34rem] text-left text-xs">
       <thead><tr className="text-[11px] uppercase text-slate-500"><th className="py-1 pr-2">Invité</th><th className="pr-2">Téléphone</th><th className="pr-2">SMS</th><th className="pr-2">Réponse</th><th className="pr-2">Présence</th><th /></tr></thead>
@@ -218,9 +353,14 @@ const RowsTable: React.FC<{ rows: Row[]; reload: () => void; setErr: (m: string 
               <td className="pr-2">{r.sms === 'sent' ? '✔ envoyé' : r.sms === 'failed' ? <span className="font-bold text-rose-700">échec</span> : 'en attente'}</td>
               <td className="pr-2"><span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${tone}`}>{lab}{r.rsvpLate ? ' (tardive)' : ''}</span>{r.overdue && <span className="ml-1 text-[11px] font-bold text-rose-700">en retard</span>}</td>
               <td className="pr-2">{r.present ? <span className="font-bold text-emerald-700">Présent</span> : <span className="text-slate-500">Absent</span>}</td>
-              <td className="text-right">
-                {!r.present && <button className="text-[11px] font-bold text-rose-700 underline" onClick={async () => { if (!confirm(`Annuler l'invitation de ${r.name} ?`)) return; try { await api('POST', `/api/host/invitations/${r.passId}/cancel`, {}); reload(); } catch (x: any) { setErr(x.message); } }}>Retirer</button>}
-                {r.sms === 'failed' && <button className="ml-2 text-[11px] font-bold text-slate-700 underline" onClick={() => navigator.clipboard?.writeText(`${window.location.origin}${r.link}`)}>Copier le lien</button>}
+              <td className="whitespace-nowrap text-right">
+                {!r.present && <>
+                  <button className="mr-2 text-[11px] font-bold text-slate-700 underline" onClick={async () => { const name = prompt('Nom complet', r.name); if (name === null) return; const phone = prompt('Téléphone (un nouveau numéro renvoie le SMS)', r.phone); if (phone === null) return; try { await api('PATCH', `/api/host/invitations/${r.passId}`, { name, phone }); setInfo('Invitation corrigée.'); reload(); } catch (x: any) { setErr(x.message); } }}>Corriger</button>
+                  <button className="mr-2 text-[11px] font-bold text-slate-700 underline" onClick={async () => { try { await api('POST', `/api/host/invitations/${r.passId}/resend`, {}); setInfo(`SMS renvoyé à ${r.name}.`); reload(); } catch (x: any) { setErr(x.message); } }}>Renvoyer le SMS</button>
+                  <a className="mr-2 text-[11px] font-bold text-emerald-700 underline" target="_blank" rel="noreferrer" href={`https://wa.me/${r.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Bonjour ${r.name}, voici votre invitation pour « ${title} » : ${window.location.origin}${r.link}`)}`}>WhatsApp</a>
+                  <button className="mr-2 text-[11px] font-bold text-slate-700 underline" onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}${r.link}`); setInfo('Lien copié.'); }}>Copier le lien</button>
+                  <button className="text-[11px] font-bold text-rose-700 underline" onClick={async () => { if (!confirm(`Annuler l'invitation de ${r.name} ?`)) return; try { await api('POST', `/api/host/invitations/${r.passId}/cancel`, {}); reload(); } catch (x: any) { setErr(x.message); } }}>Retirer</button>
+                </>}
               </td>
             </tr>
           );

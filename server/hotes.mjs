@@ -11,7 +11,7 @@
 //
 // TNB ne fait que vendre l'invitation et contrôler l'entrée : l'organisateur de la fête, c'est l'hôte.
 import crypto from 'node:crypto';
-import { HttpError, ORDER_TTL_MS, internals, newId, nextReference, registerOrderIssuer, audit, seatsLeft, parseEventImage } from './kolapass.mjs';
+import { HttpError, ORDER_TTL_MS, internals, newId, nextReference, registerOrderIssuer, audit, seatsLeft, parseEventImage, failOrder } from './kolapass.mjs';
 import { INVITATION_TEMPLATES, templateById } from './invitation-templates.mjs';
 import { amountIn, normalizePhone } from './payments.mjs';
 import { sealRecord } from './fieldcrypto.mjs';
@@ -65,7 +65,8 @@ export function submitKyc(db, u, body = {}) {
   if (!idType) throw new HttpError(400, 'Type de pièce d\'identité invalide.');
   const idNumber = clean(body.idNumber, 'Numéro de la pièce', { max: 40, min: 4, required: true });
   const address = clean(body.address, 'Adresse', { max: 200, min: 5, required: true });
-  const phone = phoneOf(body.phone || u.phone, 'Téléphone');
+  if (!u.phone) throw new HttpError(400, 'Ajoutez d\'abord votre numéro de téléphone (Mon compte), puis faites-le vérifier.');
+  const phone = u.phone;
   if (!body.docDataUrl) throw new HttpError(400, 'Joignez la photo de votre pièce d\'identité.');
   const img = parseEventImage(body.docDataUrl);
   db.media ||= [];
@@ -290,18 +291,32 @@ export function inviteSmsText(ev, p, baseUrl, kind = 'invite') {
     : `Ticket Nde Biso : ${p.holderName}, ${who} vous invite a « ${ev.title} » le ${day}. Ouvrez votre invitation et confirmez votre presence ${when} : ${link}`;
 }
 
-/** SMS à envoyer maintenant : invitations payées pas encore notifiées, et rappels (veille de l'échéance de confirmation). */
+export function noticeSmsText(ev, p, baseUrl, kind) {
+  const link = `${String(baseUrl || '').replace(/\/$/, '')}${rsvpPath(p)}`;
+  const day = fmtDate(ev.eventDate, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  const who = ev.organizerName || 'votre hote';
+  return kind === 'cancel'
+    ? `Ticket Nde Biso : « ${ev.title} » est ANNULE par ${who}. Votre invitation n'est plus valable.`
+    : `Ticket Nde Biso : changement pour « ${ev.title} » : ${day}, ${[ev.venue, ev.city].filter(Boolean).join(', ')}. Votre invitation : ${link}`;
+}
+
+/** SMS à envoyer maintenant : invitations payées, renvois demandés, avis de changement ou d'annulation, rappels (veille de l'échéance). */
 export function pendingInviteSms(db, baseUrl, now = Date.now(), limit = 50) {
   const out = [];
   const evs = new Map(db.events.filter(e => e.hostEvent).map(e => [e.id, e]));
   if (!evs.size) return out;
   for (const p of unwrap(db.passes)) {
     if (out.length >= limit) break;
-    if (!p.hostInvitation || p.status !== 'valid') continue;
+    if (!p.hostInvitation || !p.sms) continue;
     const ev = evs.get(p.eventId);
-    if (!ev || ev.cancelled || Date.parse(ev.eventDate) < now) continue;
-    if (p.sms?.status === 'pending' && (p.sms.tries || 0) < 3) out.push({ passId: p.id, phone: p.holderPhone, kind: 'invite', text: inviteSmsText(ev, p, baseUrl) });
-    else if (p.sms?.status === 'sent' && !p.sms.reminderAt && p.rsvp?.status === 'pending' && Date.parse(rsvpDeadlineOf(ev)) - DAY <= now) out.push({ passId: p.id, phone: p.holderPhone, kind: 'reminder', text: inviteSmsText(ev, p, baseUrl, 'reminder') });
+    if (!ev) continue;
+    const job = (kind, text) => out.push({ passId: p.id, phone: p.holderPhone, kind, text });
+    if (p.sms.notice === 'cancel') { job('cancel', noticeSmsText(ev, p, baseUrl, 'cancel')); continue; }
+    if (p.status !== 'valid' || ev.cancelled || Date.parse(ev.eventDate) < now) continue;
+    if (p.sms.notice === 'update') job('update', noticeSmsText(ev, p, baseUrl, 'update'));
+    else if (p.sms.resend) job('resend', inviteSmsText(ev, p, baseUrl));
+    else if (p.sms.status === 'pending' && (p.sms.tries || 0) < 3) job('invite', inviteSmsText(ev, p, baseUrl));
+    else if (p.sms.status === 'sent' && !p.sms.reminderAt && p.rsvp?.status === 'pending' && Date.parse(rsvpDeadlineOf(ev)) - DAY <= now) job('reminder', inviteSmsText(ev, p, baseUrl, 'reminder'));
   }
   return out;
 }
@@ -309,6 +324,8 @@ export function markInviteSms(db, passId, kind, ok, now = nowIso()) {
   const p = db.passes.find(x => x.id === passId);
   if (!p?.sms) return;
   if (kind === 'reminder') { p.sms.reminderAt = now; return; }
+  if (kind === 'update' || kind === 'cancel') { p.sms.notice = undefined; return; }
+  if (kind === 'resend') { p.sms.resend = undefined; if (ok) { p.sms.status = 'sent'; p.sms.sentAt = now; } return; }
   p.sms.tries = (p.sms.tries || 0) + 1;
   if (ok) { p.sms.status = 'sent'; p.sms.sentAt = now; } else if (p.sms.tries >= 3) p.sms.status = 'failed';
 }
@@ -362,7 +379,7 @@ export function hostDashboard(db, u, eventId) {
     present: p.status === 'used', enteredAt: p.checkedInAt || null,
     sms: p.sms?.status || 'none', smsSentAt: p.sms?.sentAt || null, reminderAt: p.sms?.reminderAt || null,
     overdue: (p.rsvp?.status || 'pending') === 'pending' && Date.parse(deadline) <= now,
-    link: rsvpPath(p),
+    link: rsvpPath(p), qrPayload: p.qrPayload, template: p.invitation?.template,
   }));
   const count = f => rows.filter(f).length;
   const totals = {
@@ -409,4 +426,169 @@ export function cancelHostInvitation(db, u, passId) {
   const tier = ev.tiers[0]; tier.sold = Math.max(0, tier.sold - 1);
   audit(db, u, 'Invitation annulée par l\'hôte', `${p.passCode} — ${ev.code}`);
   return p;
+}
+
+// ---------------------------------------------------------------------------
+// Autres actions de l'hôte : modifier, annuler, supprimer l'événement ; renvoyer un SMS ; corriger un invité ;
+// annuler un paiement en attente ; liste de ses commandes
+// ---------------------------------------------------------------------------
+const hasGuests = (db, ev) => unwrap(db.passes).some(p => p.eventId === ev.id && p.hostInvitation);
+
+/** Modifie l'événement (intitulé, organisateur, lieu, ville, date, personnes à l'honneur, description, photo). notifyGuests : SMS de changement. */
+export function updateHostEvent(db, u, id, body = {}) {
+  requireHost(db, u);
+  const ev = myEvent(db, u, id);
+  if (ev.cancelled) throw new HttpError(409, 'Événement annulé : plus de modification.');
+  if (Date.parse(ev.eventDate) < Date.now()) throw new HttpError(409, 'Événement passé : plus de modification.');
+  const changes = [];
+  const next = {};
+  if (body.title !== undefined) next.title = clean(body.title, 'Intitulé', { max: 120, min: 3, required: true });
+  if (body.organizerName !== undefined) next.organizerName = clean(body.organizerName, 'Organisateur', { max: 120, required: true });
+  if (body.venue !== undefined) next.venue = clean(body.venue, 'Lieu', { max: 120, required: true });
+  if (body.city !== undefined) next.city = clean(body.city, 'Ville', { max: 80 });
+  if (body.description !== undefined) next.description = clean(body.description, 'Description', { max: 600 });
+  if (body.eventDate !== undefined) {
+    const d = new Date(body.eventDate);
+    if (Number.isNaN(d.getTime())) throw new HttpError(400, 'Date de l\'événement invalide.');
+    if (d.getTime() < Date.now() + 3600_000) throw new HttpError(400, 'La date de l\'événement doit être dans le futur.');
+    next.eventDate = d.toISOString();
+  }
+  if (body.honorees !== undefined) {
+    next.honorees = (Array.isArray(body.honorees) ? body.honorees : []).map(h => clean(h, 'Personne à l\'honneur', { max: 80 })).filter(Boolean).slice(0, 2);
+    if (ev.category === 'Mariage' && !next.honorees.length) throw new HttpError(400, 'Indiquez le nom des mariés.');
+  }
+  const image = body.imageDataUrl ? parseEventImage(body.imageDataUrl) : null;
+  for (const [k, v] of Object.entries(next)) {
+    if (JSON.stringify(ev[k]) !== JSON.stringify(v)) { ev[k] = v; changes.push(k); }
+  }
+  if (body.removeImage === true && ev.imageId) { db.media = (db.media || []).filter(m => m.id !== ev.imageId); ev.imageId = undefined; changes.push('photo'); }
+  if (image) { if (ev.imageId) db.media = (db.media || []).filter(m => m.id !== ev.imageId); attachEventImage(db, ev, image); changes.push('photo'); }
+  if (!changes.length) throw new HttpError(400, 'Aucune modification.');
+  // Les billets et commandes déjà émis recopient intitulé, lieu et date (la signature n'en dépend pas).
+  const copy = {};
+  if (changes.includes('title')) copy.eventTitle = ev.title;
+  if (changes.includes('venue')) copy.venue = ev.venue;
+  if (changes.includes('eventDate')) copy.eventDate = ev.eventDate;
+  if (Object.keys(copy).length) {
+    for (const p of db.passes) if (p.eventId === ev.id) Object.assign(p, copy);
+    for (const o of db.orders || []) if (o.eventId === ev.id) Object.assign(o, copy);
+  }
+  if (changes.includes('organizerName') || changes.includes('honorees')) for (const p of db.passes) if (p.eventId === ev.id && p.invitation) Object.assign(p.invitation, { hostName: ev.organizerName, honorees: ev.honorees });
+  let notified = 0;
+  if (body.notifyGuests === true && changes.some(c => ['eventDate', 'venue', 'city', 'title'].includes(c))) {
+    for (const p of db.passes) if (p.eventId === ev.id && p.hostInvitation && p.status === 'valid' && p.sms) { p.sms.notice = 'update'; notified++; }
+  }
+  // Date changée : la date limite de confirmation change aussi, le rappel est à refaire.
+  if (changes.includes('eventDate')) for (const p of db.passes) if (p.eventId === ev.id && p.hostInvitation && p.sms) p.sms.reminderAt = undefined;
+  audit(db, u, 'Événement d\'hôte modifié', `${ev.code} : ${changes.join(', ')}${notified ? ` — ${notified} invité(s) prévenu(s)` : ''}`);
+  return { event: ev, changes, notified };
+}
+
+/** Annule l'événement : toutes les invitations deviennent invalides, les invités sont prévenus par SMS. Les invitations déjà payées ne sont pas remboursées. */
+export function cancelHostEvent(db, u, id, body = {}) {
+  requireHost(db, u);
+  const ev = myEvent(db, u, id);
+  if (ev.cancelled) throw new HttpError(409, 'Événement déjà annulé.');
+  const reason = clean(body.reason, 'Motif', { max: 200, required: true });
+  ev.cancelled = { reason, at: nowIso(), by: u.id };
+  ev.status = 'completed';
+  let n = 0;
+  for (const p of db.passes) {
+    if (p.eventId !== ev.id || !p.hostInvitation) continue;
+    if (p.status === 'valid') { p.status = 'cancelled'; p.cancelReason = 'Événement annulé par l\'hôte'; if (p.sms) p.sms.notice = 'cancel'; n++; }
+  }
+  ev.tiers[0].sold = Math.max(0, ev.tiers[0].sold - n);
+  let pending = 0;
+  for (const o of db.orders || []) if (o.eventId === ev.id && o.kind === 'invitations' && ['pending', 'expired'].includes(o.status)) { failOrder(db, o, 'Événement annulé par l\'hôte.'); pending++; }
+  audit(db, u, 'Événement d\'hôte annulé', `${ev.code} — ${n} invitation(s) annulée(s), ${pending} paiement(s) en attente abandonné(s) — ${reason}`);
+  return { event: ev, cancelledInvitations: n, abandonedOrders: pending };
+}
+
+/** Supprime un événement sans aucune invitation ni commande (créé par erreur). */
+export function deleteHostEvent(db, u, id) {
+  requireHost(db, u);
+  const ev = myEvent(db, u, id);
+  if (hasGuests(db, ev) || unwrap(db.orders || []).some(o => o.eventId === ev.id && o.kind === 'invitations' && o.status !== 'failed')) throw new HttpError(409, 'Cet événement a des invitations ou des commandes : annulez-le plutôt que de le supprimer.');
+  db.events = db.events.filter(e => e.id !== ev.id);
+  if (ev.imageId) db.media = (db.media || []).filter(m => m.id !== ev.imageId);
+  audit(db, u, 'Événement d\'hôte supprimé', ev.code);
+  return { ok: true };
+}
+
+const myPass = (db, u, passId) => {
+  if (!isHost(u)) throw new HttpError(403, 'Réservé aux comptes clients.');
+  const p = db.passes.find(x => x.id === passId && x.hostInvitation);
+  if (!p) throw new HttpError(404, 'Invitation introuvable.');
+  return { p, ev: myEvent(db, u, p.eventId) };
+};
+const MANUAL_SMS_MAX = 5;
+const MANUAL_SMS_GAP_MS = 10 * 60_000;
+function queueResend(p, now) {
+  p.sms ||= { status: 'pending', tries: 0 };
+  if ((p.sms.manual || 0) >= MANUAL_SMS_MAX) throw new HttpError(429, `${MANUAL_SMS_MAX} renvois au plus par invité.`);
+  if (p.sms.lastManualAt && now - Date.parse(p.sms.lastManualAt) < MANUAL_SMS_GAP_MS) throw new HttpError(429, 'Un SMS vient d\'être renvoyé à cet invité : patientez 10 minutes.');
+  p.sms.resend = true; p.sms.manual = (p.sms.manual || 0) + 1; p.sms.lastManualAt = new Date(now).toISOString();
+}
+/** Renvoie le SMS d'invitation à un invité (numéro mal reçu, SMS perdu). */
+export function resendInvitation(db, u, passId) {
+  const { p, ev } = myPass(db, u, passId);
+  if (p.status !== 'valid' || ev.cancelled) throw new HttpError(409, 'Invitation inactive.');
+  queueResend(p, Date.now());
+  audit(db, u, 'SMS renvoyé', `${p.passCode} — ${ev.code}`);
+  return p;
+}
+/** Relance tous les invités sans réponse (au plus un renvoi par invité toutes les 10 minutes). */
+export function remindPending(db, u, eventId) {
+  if (!isHost(u)) throw new HttpError(403, 'Réservé aux comptes clients.');
+  const ev = myEvent(db, u, eventId);
+  if (ev.cancelled) throw new HttpError(409, 'Événement annulé.');
+  const now = Date.now();
+  let n = 0, skipped = 0;
+  for (const p of db.passes) {
+    if (p.eventId !== ev.id || !p.hostInvitation || p.status !== 'valid' || (p.rsvp?.status || 'pending') !== 'pending') continue;
+    try { queueResend(p, now); n++; } catch { skipped++; }
+  }
+  if (!n) throw new HttpError(409, skipped ? 'Relance déjà faite il y a moins de 10 minutes (ou limite atteinte).' : 'Aucun invité sans réponse.');
+  audit(db, u, 'Relance des invités', `${ev.code} — ${n} SMS`);
+  return { queued: n, skipped };
+}
+
+/** Corrige le nom ou le téléphone d'un invité (invitation non utilisée). Nouveau numéro : SMS renvoyé. Le QR code ne change pas. */
+export function editInvitation(db, u, passId, body = {}) {
+  const { p, ev } = myPass(db, u, passId);
+  if (p.status === 'used') throw new HttpError(409, 'Invitation déjà utilisée à l\'entrée.');
+  if (p.status !== 'valid' || ev.cancelled) throw new HttpError(409, 'Invitation inactive.');
+  const changes = [];
+  if (body.name !== undefined) {
+    const name = clean(body.name, 'Nom complet', { max: 120, min: 2, required: true });
+    if (name !== p.invitation.guestName) { p.invitation.guestName = name; p.holderName = name; changes.push('nom'); }
+  }
+  if (body.phone !== undefined) {
+    const phone = phoneOf(body.phone, 'Téléphone');
+    if (phone !== p.holderPhone) { p.holderPhone = phone; changes.push('téléphone'); }
+  }
+  if (!changes.length) throw new HttpError(400, 'Aucune modification.');
+  if (changes.includes('téléphone')) { p.sms ||= { status: 'pending', tries: 0 }; p.sms.manual = 0; p.sms.lastManualAt = undefined; p.sms.resend = true; p.sms.reminderAt = undefined; }
+  audit(db, u, 'Invitation corrigée', `${p.passCode} — ${changes.join(', ')}`);
+  return p;
+}
+
+/** Abandonne un paiement en attente (l'hôte s'est trompé de groupe ou de numéro). Rien n'est émis. */
+export function cancelInviteOrder(db, u, orderId) {
+  if (!isHost(u)) throw new HttpError(403, 'Réservé aux comptes clients.');
+  const o = db.orders?.find(x => x.id === orderId && x.kind === 'invitations' && x.userId === u.id);
+  if (!o) throw new HttpError(404, 'Commande introuvable.');
+  if (!['pending', 'expired'].includes(o.status)) throw new HttpError(409, o.status === 'paid' ? 'Commande déjà payée : retirez les invitations une à une.' : 'Commande déjà close.');
+  failOrder(db, o, 'Commande abandonnée par l\'hôte.');
+  audit(db, u, 'Commande d\'invitations abandonnée', o.reference);
+  return o;
+}
+
+/** Toutes les commandes d'invitations de l'hôte (reçus, paiements en attente). */
+export function hostOrdersView(db, u) {
+  if (!isHost(u)) throw new HttpError(403, 'Réservé aux comptes clients.');
+  return unwrap(db.orders || []).filter(o => o.kind === 'invitations' && o.userId === u.id).slice(0, 200).map(o => ({
+    id: o.id, reference: o.reference, eventId: o.eventId, eventTitle: o.eventTitle, status: o.status, quantity: o.quantity, totalUSD: o.totalUSD, currency: o.currency, amount: o.amount,
+    mode: o.mode, createdAt: o.createdAt, paidAt: o.paidAt, expiresAt: o.expiresAt, failureReason: o.failureReason, paymentAction: o.status === 'pending' ? o.paymentAction : undefined,
+  }));
 }

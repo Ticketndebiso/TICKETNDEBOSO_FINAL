@@ -15,6 +15,18 @@ Un **hôte** (mariage, fêtes, soirée de gala, conférence, réunion d'affaires
 6. **SMS** : une fois payé, chaque invité reçoit un SMS avec **son** lien `/rsvp?c=…&s=…`. Le lien ouvre sa carte et un bouton pour confirmer (ou décliner) sa présence.
 7. **Tableau de bord** : réponses (confirmée, déclinée, sans réponse, en retard), état des SMS, **présence réelle** (mise à jour par les agents de portique à chaque scan), suivi par table et par individu, export CSV, retrait d'une invitation non utilisée.
 
+## Toutes les actions de l'hôte
+
+| Domaine | Actions |
+| --- | --- |
+| Compte et vérification | ajouter ou changer son **téléphone** (code SMS) et son **e-mail** (code par e-mail, si la messagerie est configurée) ; état de chaque vérification et du KYC ; compte Google : e-mail vérifié d'office, téléphone à ajouter et vérifier avant le KYC. Tant qu'un code n'est pas saisi, le compte est bloqué. Le KYC reprend le téléphone vérifié du compte. |
+| Événement | créer, **modifier** (intitulé, organisateur, date, lieu, ville, personnes à l'honneur, photo) avec option « prévenir les invités par SMS » ; **annuler** (motif obligatoire, invités prévenus, paiements en attente abandonnés, pas de remboursement des invitations déjà payées) ; **supprimer** un événement vide créé par erreur |
+| Commandes | commander par groupe ou par individu (ajouter des personnes à une table existante = nouvelle commande avec le même nom de table) ; liste de ses commandes ; **abandonner** un paiement en attente |
+| Invités | **corriger** nom ou téléphone d'une invitation non utilisée (le QR code ne change pas ; un nouveau numéro renvoie le SMS) ; **renvoyer** le SMS (5 fois au plus, un renvoi toutes les 10 minutes) ; **relancer** tous les sans-réponse ; retirer une invitation ; copier le lien ou l'envoyer par **WhatsApp** |
+| Suivi | tableau de bord en direct, export CSV, **impression** de toutes les cartes (ou PDF) |
+
+Toute action est réservée au propriétaire de l'événement : un autre compte, même validé, reçoit « introuvable ».
+
 ## La carte d'invitation
 
 Les cinq éléments : 1) intitulé, 2) organisateur, 3) texte « Vous êtes invité(e) » suivi du nom de l'invité (et de sa table), 4) photo de la ou des personnes à l'honneur, 5) QR code et date de l'événement. Six habillages pré-établis (`server/invitation-templates.mjs`), choisis par défaut selon la catégorie.
