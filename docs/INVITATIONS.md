@@ -31,6 +31,19 @@ Toute action est réservée au propriétaire de l'événement : un autre compte,
 
 Les cinq éléments : 1) intitulé, 2) organisateur, 3) texte « Vous êtes invité(e) » suivi du nom de l'invité (et de sa table), 4) photo de la ou des personnes à l'honneur, 5) QR code et date de l'événement. Six habillages pré-établis (`server/invitation-templates.mjs`), choisis par défaut selon la catégorie.
 
+### Les six modèles prêts à l'emploi
+
+| Modèle | Pour | Décor |
+| --- | --- | --- |
+| Mariage royal (par défaut du Mariage) | mariage | ivoire et or, cadre, police à empattements |
+| Mariage floral | mariage | rose et fleurs, police manuscrite |
+| Fête et anniversaire | fêtes | violet, rose et confettis |
+| Gala prestige | soirée de gala | bleu nuit et champagne, motif en lignes |
+| Conférence professionnelle | conférence | bleu et quadrillage |
+| Réunion d'affaires | réunion d'affaires | gris clair, bandeau turquoise, sobre |
+
+L'hôte les voit sous forme de petites cartes, celle de la catégorie de son événement en premier (« Recommandé »), avec un aperçu complet avant de payer. Sans choix, le modèle par défaut de la catégorie est utilisé. Chaque modèle garde un texte lisible sur son fond (contraste contrôlé par le test). Ils sont définis dans `server/invitation-templates.mjs` (marqués `host: true`) ; l'outil « Invitations offertes » du personnel garde ses propres modèles.
+
 ## Confirmation de présence « 3 jours avant »
 
 Interprétation retenue : la **date limite de confirmation** est fixée à **3 jours avant l'événement** (`RSVP_DEADLINE_DAYS`). Le SMS l'indique ; un **rappel unique** part la veille de cette date limite aux invités sans réponse ; une réponse après la date limite reste possible mais est marquée « tardive » ; une invitation émise après la date limite dit « dès que possible ». Si l'on voulait au contraire un SMS envoyé *3 jours avant*, seul `pendingInviteSms` (server/hotes.mjs) est à changer.

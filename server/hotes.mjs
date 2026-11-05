@@ -12,7 +12,7 @@
 // TNB ne fait que vendre l'invitation et contrôler l'entrée : l'organisateur de la fête, c'est l'hôte.
 import crypto from 'node:crypto';
 import { HttpError, ORDER_TTL_MS, internals, newId, nextReference, registerOrderIssuer, audit, seatsLeft, parseEventImage, failOrder } from './kolapass.mjs';
-import { INVITATION_TEMPLATES, templateById } from './invitation-templates.mjs';
+import { INVITATION_TEMPLATES, HOST_TEMPLATES, templateById, templateView } from './invitation-templates.mjs';
 import { amountIn, normalizePhone } from './payments.mjs';
 import { sealRecord } from './fieldcrypto.mjs';
 import { verifyPassSignature } from './auth.mjs';
@@ -20,6 +20,7 @@ import { unwrap } from './tracking.mjs';
 
 const { buildPass, findEvent, notArchived, usedPassCodes, gateNewPasses, attachEventImage, railForPhone, round2, nowIso, str } = internals;
 
+export { HOST_TEMPLATES, templateView };
 export const HOST_CATEGORIES = ['Mariage', 'Fêtes', 'Soirée de gala', 'Conférence', 'Réunion d\'affaires'];
 export const INVITATION_PRICE_USD = 0.62;
 export const MAX_INVITES_PER_ORDER = 300;
@@ -29,7 +30,7 @@ export const MAX_HOST_EVENTS = 20;
 export const RSVP_DEADLINE_DAYS = 3;
 export const KYC_ID_TYPES = ['Carte d\'électeur', 'Passeport', 'Permis de conduire', 'Carte de service', 'Autre pièce officielle'];
 const DAY = 86400_000;
-const DEFAULT_TEMPLATE = { 'Mariage': 'ceremonie', 'Fêtes': 'soiree', 'Soirée de gala': 'soiree', 'Conférence': 'conference', 'Réunion d\'affaires': 'conference' };
+const DEFAULT_TEMPLATE = { 'Mariage': 'mariage-royal', 'Fêtes': 'fete-confetti', 'Soirée de gala': 'gala-prestige', 'Conférence': 'conference-pro', 'Réunion d\'affaires': 'affaires-executif' };
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029<>]/;
 
 /** Texte propre : sans contrôle, balise ni formule de tableur. */
@@ -172,7 +173,9 @@ export function createInviteOrder(db, u, eventId, input = {}, { provider }) {
   const ev = myEvent(db, u, eventId);
   if (ev.cancelled || ev.status === 'completed') throw new HttpError(409, 'Événement clos : plus d\'invitations.');
   if (Date.parse(ev.eventDate) < Date.now()) throw new HttpError(409, 'Cet événement est passé.');
-  const tpl = templateById(str(input.template, 40)) || templateById(DEFAULT_TEMPLATE[ev.category]);
+  const wanted = str(input.template, 40);
+  const tpl = wanted ? HOST_TEMPLATES.find(t => t.id === wanted) : templateById(DEFAULT_TEMPLATE[ev.category]);
+  if (!tpl) throw new HttpError(400, 'Modèle d\'invitation inconnu.');
   const mode = input.mode === 'group' ? 'group' : input.mode === 'individual' ? 'individual' : null;
   if (!mode) throw new HttpError(400, 'Choisissez « groupe » ou « individu ».');
   const invitees = [];
@@ -341,14 +344,14 @@ function passBySig(db, code, sig) {
 export function rsvpView(db, code, sig) {
   const p = passBySig(db, code, sig);
   const ev = db.events.find(e => e.id === p.eventId);
-  const t = templateById(p.invitation?.template) || INVITATION_TEMPLATES[0];
+  const t = templateById(p.invitation?.template) || HOST_TEMPLATES[0];
   const deadline = rsvpDeadlineOf(ev);
   return {
     guestName: p.invitation.guestName, group: p.invitation.group || null, status: p.status,
     rsvp: p.rsvp || { status: 'pending' }, deadline, late: Date.parse(deadline) <= Date.now(),
     cancelled: p.status === 'cancelled' || !!ev.cancelled,
     event: { title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, organizerName: ev.organizerName, honorees: ev.honorees || [], imageId: ev.imageId || null },
-    card: { template: { id: t.id, name: t.name, icon: t.icon, title: t.title, colors: t.colors }, confirmation: `Vous êtes invité(e), ${p.invitation.guestName}` },
+    card: { template: templateView(t), confirmation: `Vous êtes invité(e), ${p.invitation.guestName}` },
     qrPayload: p.status === 'cancelled' ? null : p.qrPayload, passCode: p.passCode,
   };
 }

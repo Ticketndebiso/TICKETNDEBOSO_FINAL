@@ -4,6 +4,21 @@
 import React from 'react';
 import { SvgQrCode } from './SvgQrCode';
 
+export interface CardTemplate { id: string; name: string; icon: string; title: string; colors: { from: string; to: string; accent: string; text: string }; pattern?: string; font?: string; occasion?: string | null }
+
+const FONT: Record<string, string> = { serif: 'Georgia, "Times New Roman", serif', script: '"Brush Script MT", "Segoe Script", "Lucida Handwriting", cursive', sans: 'system-ui, -apple-system, "Segoe UI", sans-serif' };
+/** Décor de la carte selon le modèle (dessiné en CSS : aucune image à charger, impression nette). */
+export function patternStyle(pattern: string | undefined, accent: string): React.CSSProperties {
+  switch (pattern) {
+    case 'grid': return { backgroundImage: `linear-gradient(${accent}22 1px, transparent 1px), linear-gradient(90deg, ${accent}22 1px, transparent 1px)`, backgroundSize: '22px 22px' };
+    case 'lines': return { backgroundImage: `repeating-linear-gradient(135deg, ${accent}18 0 2px, transparent 2px 14px)` };
+    case 'confetti': return { backgroundImage: `radial-gradient(${accent} 3px, transparent 3.5px), radial-gradient(#ffffffaa 2px, transparent 2.5px), radial-gradient(#34d399 2.5px, transparent 3px)`, backgroundSize: '58px 58px, 41px 41px, 73px 73px', backgroundPosition: '0 0, 20px 30px, 40px 10px' };
+    case 'floral': return { backgroundImage: `radial-gradient(circle at 12% 8%, ${accent}33 0 38px, transparent 39px), radial-gradient(circle at 92% 14%, ${accent}2a 0 30px, transparent 31px), radial-gradient(circle at 88% 92%, ${accent}33 0 44px, transparent 45px), radial-gradient(circle at 6% 88%, ${accent}2a 0 28px, transparent 29px)` };
+    default: return {};
+  }
+}
+export const fontOf = (f?: string) => FONT[f || 'sans'] || FONT.sans;
+
 export interface InvitationData {
   guestName: string;
   group: string | null;
@@ -13,7 +28,7 @@ export interface InvitationData {
   late: boolean;
   cancelled: boolean;
   event: { title: string; category: string; eventDate: string; venue: string; city: string; organizerName: string; honorees: string[]; imageId: string | null };
-  card: { template: { id: string; name: string; icon: string; title: string; colors: { from: string; to: string; accent: string; text: string } }; confirmation: string };
+  card: { template: CardTemplate; confirmation: string };
   qrPayload: string | null;
   passCode: string;
 }
@@ -24,7 +39,9 @@ export const InvitationCard: React.FC<{ inv: Pick<InvitationData, 'guestName' | 
   const c = inv.card.template.colors;
   const { event } = inv;
   return (
-    <article className="mx-auto w-full max-w-md overflow-hidden rounded-3xl shadow-xl" style={{ background: `linear-gradient(160deg, ${c.from}, ${c.to})`, color: c.text }} aria-label={`Invitation : ${event.title}`}>
+    <article className="relative mx-auto w-full max-w-md overflow-hidden rounded-3xl shadow-xl" style={{ background: `linear-gradient(160deg, ${c.from}, ${c.to})`, color: c.text, fontFamily: fontOf(inv.card.template.font), ...(inv.card.template.pattern === 'frame' ? { outline: `2px solid ${c.accent}`, outlineOffset: '-10px' } : {}) }} aria-label={`Invitation : ${event.title}`}>
+      {inv.card.template.pattern && !['frame', 'minimal', 'plain'].includes(inv.card.template.pattern) && <div aria-hidden className="pointer-events-none absolute inset-0" style={patternStyle(inv.card.template.pattern, c.accent)} />}
+      {inv.card.template.pattern === 'minimal' && <div aria-hidden className="absolute inset-x-0 top-0 h-2" style={{ background: c.accent }} />}
       <div className="px-6 pb-2 pt-6 text-center">
         <p className="text-3xl" aria-hidden>{inv.card.template.icon}</p>
         <p className="mt-1 text-[11px] font-bold uppercase tracking-[0.2em]" style={{ color: c.accent }}>{event.category}</p>

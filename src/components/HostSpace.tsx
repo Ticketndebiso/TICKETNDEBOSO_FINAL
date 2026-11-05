@@ -4,12 +4,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, type ServerUser } from '../lib/api';
-import { InvitationCard } from './InvitationCard';
+import { InvitationCard, fontOf, patternStyle, type CardTemplate } from './InvitationCard';
 
 type Kyc = { status: 'none' | 'pending' | 'approved' | 'rejected'; reason?: string; submittedAt?: string };
 interface Verif { enabled: boolean; mailReady: boolean; google: boolean; phone: { value: string; verified: boolean; pending: boolean }; email: { value: string; verified: boolean; pending: boolean }; kyc: string }
 interface HostEvent { id: string; cancelled?: boolean; code: string; title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string; organizerName: string; invitations: number; rsvpDeadline: string }
-interface Template { id: string; name: string; icon: string; title: string; colors: { from: string; to: string; accent: string; text: string } }
+type Template = CardTemplate;
 interface Me { verification: Verif; kyc: Kyc; categories: string[]; idTypes: string[]; templates: Template[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; events: HostEvent[]; payment: { label: string; testMode: boolean; available: boolean } }
 interface Row { qrPayload: string; template?: string; passId: string; passCode: string; name: string; phone: string; group: string | null; rsvp: 'pending' | 'confirmed' | 'declined'; rsvpAt: string | null; rsvpLate: boolean; present: boolean; enteredAt: string | null; sms: string; overdue: boolean; link: string }
 interface Dashboard {
@@ -370,9 +370,35 @@ const RowsTable: React.FC<{ rows: Row[]; reload: () => void; setErr: (m: string 
   </div>
 );
 
+/** Choix du modèle : six cartes prêtes à l'emploi, celle de la catégorie de l'événement en premier. */
+const TemplatePicker: React.FC<{ templates: Template[]; value: string; onChange: (id: string) => void; category: string }> = ({ templates, value, onChange, category }) => {
+  const list = [...templates].sort((a, b) => Number(b.occasion === category) - Number(a.occasion === category));
+  return (
+    <fieldset>
+      <legend className="mb-2 text-xs font-bold text-slate-700">Modèle de carte (prêt à l'emploi)</legend>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3" role="radiogroup" aria-label="Modèle de carte">
+        {list.map(x => {
+          const on = x.id === value;
+          return (
+            <button key={x.id} type="button" role="radio" aria-checked={on} onClick={() => onChange(x.id)} className={`relative overflow-hidden rounded-2xl border-2 p-3 text-center shadow-sm transition ${on ? 'border-slate-950 ring-2 ring-slate-950' : 'border-slate-200 hover:border-slate-500'}`} style={{ background: `linear-gradient(160deg, ${x.colors.from}, ${x.colors.to})`, color: x.colors.text, fontFamily: fontOf(x.font) }}>
+              <span aria-hidden className="pointer-events-none absolute inset-0" style={patternStyle(x.pattern, x.colors.accent)} />
+              <span className="relative block text-2xl" aria-hidden>{x.icon}</span>
+              <span className="relative mt-1 block text-[13px] font-black leading-tight">{x.name}</span>
+              <span className="relative mt-1 block text-[10px] leading-tight opacity-90">{x.title}</span>
+              <span className="relative mx-auto mt-2 block h-1 w-10 rounded-full" style={{ background: x.colors.accent }} />
+              {x.occasion === category && <span className="relative mt-2 inline-block rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-slate-900">Recommandé</span>}
+              {on && <span className="absolute right-2 top-2 rounded-full bg-slate-950 px-1.5 py-0.5 text-[10px] font-bold text-white">✓</span>}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+};
+
 const OrderForm: React.FC<{ me: Me; d: Dashboard; onPaid: () => void }> = ({ me, d, onPaid }) => {
   const [mode, setMode] = useState<'group' | 'individual'>('group');
-  const [template, setTemplate] = useState(me.templates.find(x => ({ 'Mariage': 'ceremonie', 'Fêtes': 'soiree', 'Soirée de gala': 'soiree' } as Record<string, string>)[d.event.category] === x.id)?.id || 'conference');
+  const [template, setTemplate] = useState(me.templates.find(x => x.occasion === d.event.category)?.id || me.templates[0].id);
   const [groups, setGroups] = useState<GroupDraft[]>([{ table: '', members: [{ name: '', phone: '' }] }]);
   const [guests, setGuests] = useState<Person[]>([{ name: '', phone: '' }]);
   const [payPhone, setPayPhone] = useState('');
@@ -427,9 +453,7 @@ const OrderForm: React.FC<{ me: Me; d: Dashboard; onPaid: () => void }> = ({ me,
         <button role="tab" aria-selected={mode === 'individual'} className={mode === 'individual' ? btn : btn2} onClick={() => setMode('individual')}>Par individu</button>
       </div>
       <p className="text-xs text-slate-600">{mode === 'group' ? 'Un groupe porte le nom de la table. Chaque personne du groupe reçoit SA propre invitation, avec un QR code distinct et unique.' : 'Une invitation pour une seule personne.'} {usd(me.priceUSD)} par invitation, payés avant l'émission.</p>
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Modèle de carte">
-        {me.templates.map(x => <button key={x.id} type="button" role="radio" aria-checked={x.id === template} onClick={() => setTemplate(x.id)} className={`rounded-xl border-2 px-3 py-1.5 text-xs font-bold ${x.id === template ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 text-slate-700'}`}>{x.icon} {x.name}</button>)}
-      </div>
+      <TemplatePicker templates={me.templates} value={template} onChange={setTemplate} category={d.event.category} />
       {mode === 'group' ? (
         <div className="space-y-3">
           {groups.map((g, gi) => (

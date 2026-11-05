@@ -21,6 +21,7 @@ import { BackupError, validBackupData } from './backups.mjs';
 import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed } from './verification.mjs';
 import { createVisitCounter } from './visits.mjs';
+import { HOST_TEMPLATES, templateView } from './hotes.mjs';
 import { updateHostEvent, cancelHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
 import { auditActions, auditCsv, searchAudit, verifyAudit, withAuditContext } from './audit.mjs';
 import { FilterError } from './filters.mjs';
@@ -539,7 +540,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (p === '/api/invitation-templates' && m === 'GET') {
       const { user } = await requireUser(req);
       if (!['admin', 'organizer'].includes(user.role)) throw new HttpError(403, 'Action non autorisée pour votre rôle.');
-      return send(res, 200, { templates: INVITATION_TEMPLATES, maxPercent: store.read().settings.maxInvitationPercent ?? 10 });
+      return send(res, 200, { templates: INVITATION_TEMPLATES.filter(t => !t.host), maxPercent: store.read().settings.maxInvitationPercent ?? 10 });
     }
 
     // Page publique d'un billet (lien envoyé à l'acheteur) : accessible seulement avec la signature.
@@ -760,7 +761,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         email: { value: user.email ? maskedDestination(user, 'email') : '', verified: !!user.emailVerifiedAt, pending: mustVerify(user).includes('email') },
         kyc: kycStatusOf(user),
       };
-      return send(res, 200, { verification, kyc: { ...(user.host?.kyc || {}), status: kycStatusOf(user), docId: undefined }, categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: INVITATION_TEMPLATES, priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
+      return send(res, 200, { verification, kyc: { ...(user.host?.kyc || {}), status: kycStatusOf(user), docId: undefined }, categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: HOST_TEMPLATES.map(templateView), priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
     }
     if (p === '/api/host/kyc' && m === 'POST') {
       const { user } = await requireUser(req);

@@ -47,9 +47,51 @@ export const INVITATION_TEMPLATES = [
     colors: { from: '#1c1917', to: '#44403c', accent: '#facc15', text: '#fafaf9' },
     message: 'Bonjour {invite}, c\'est un honneur de vous compter parmi nos invités à « {evenement} », le {date} à {heure}, à {lieu}. Votre accès personnel : {lien}',
   },
+  // ----- Modèles pour les hôtes (invitations numériques payantes) : utilisables tels quels, un par grande occasion. -----
+  // pattern : décor de la carte (frame, floral, confetti, lines, minimal, grid) ; font : serif, script ou sans ; host : proposé aux hôtes.
+  {
+    id: 'mariage-royal', host: true, name: 'Mariage royal', category: 'mariage', occasion: 'Mariage', icon: '💍', pattern: 'frame', font: 'serif',
+    title: 'Nous avons la joie de vous convier à notre mariage',
+    colors: { from: '#fffbeb', to: '#fef3c7', accent: '#b45309', text: '#451a03' },
+    message: 'Bonjour {invite}, {organisateur} a la joie de vous convier à « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
+  },
+  {
+    id: 'mariage-floral', host: true, name: 'Mariage floral', category: 'mariage', occasion: 'Mariage', icon: '🌸', pattern: 'floral', font: 'script',
+    title: 'Partagez avec nous le plus beau jour',
+    colors: { from: '#fdf2f8', to: '#fbcfe8', accent: '#be185d', text: '#500724' },
+    message: 'Bonjour {invite}, {organisateur} vous invite à célébrer « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
+  },
+  {
+    id: 'fete-confetti', host: true, name: 'Fête et anniversaire', category: 'fete', occasion: 'Fêtes', icon: '🎉', pattern: 'confetti', font: 'sans',
+    title: 'C\'est la fête, et vous êtes invité(e) !',
+    colors: { from: '#7c3aed', to: '#db2777', accent: '#fde047', text: '#ffffff' },
+    message: 'Bonjour {invite}, {organisateur} vous invite à « {evenement} », le {date} à {heure}, à {lieu}. Venez faire la fête avec nous : {lien}',
+  },
+  {
+    id: 'gala-prestige', host: true, name: 'Gala prestige', category: 'gala', occasion: 'Soirée de gala', icon: '🥂', pattern: 'lines', font: 'serif',
+    title: 'Soirée de gala sur invitation',
+    colors: { from: '#0b1220', to: '#1e293b', accent: '#e7c873', text: '#f8fafc' },
+    message: 'Bonjour {invite}, nous serions honorés de vous accueillir à « {evenement} », le {date} à {heure}, à {lieu}. Tenue de soirée exigée. Votre invitation : {lien}',
+  },
+  {
+    id: 'conference-pro', host: true, name: 'Conférence professionnelle', category: 'conference', occasion: 'Conférence', icon: '🎤', pattern: 'grid', font: 'sans',
+    title: 'Vous êtes invité(e) à la conférence',
+    colors: { from: '#0c4a6e', to: '#0369a1', accent: '#7dd3fc', text: '#f0f9ff' },
+    message: 'Bonjour {invite}, {organisateur} vous invite à « {evenement} », le {date} à {heure}, à {lieu}. Merci d\'arriver 30 minutes avant le début. Votre accès personnel : {lien}',
+  },
+  {
+    id: 'affaires-executif', host: true, name: 'Réunion d\'affaires', category: 'affaires', occasion: 'Réunion d\'affaires', icon: '💼', pattern: 'minimal', font: 'sans',
+    title: 'Invitation à une réunion d\'affaires',
+    colors: { from: '#f8fafc', to: '#e2e8f0', accent: '#0f766e', text: '#0f172a' },
+    message: 'Bonjour {invite}, {organisateur} vous convie à « {evenement} », le {date} à {heure}, à {lieu}. Ponctualité appréciée. Votre accès personnel : {lien}',
+  },
 ];
 
 export const templateById = id => INVITATION_TEMPLATES.find(t => t.id === id) || null;
+/** Modèles proposés aux hôtes (six, un par grande occasion). */
+export const HOST_TEMPLATES = INVITATION_TEMPLATES.filter(t => t.host);
+/** Habillage envoyé à la carte (jamais le message interne). */
+export const templateView = t => ({ id: t.id, name: t.name, icon: t.icon, title: t.title, colors: t.colors, pattern: t.pattern || 'plain', font: t.font || 'sans', occasion: t.occasion || null });
 
 /** Remplace les variables {…} ; une variable inconnue est laissée telle quelle. */
 export function renderMessage(text, vars) {

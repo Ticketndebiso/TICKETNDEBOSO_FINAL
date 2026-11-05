@@ -397,6 +397,37 @@ const rivalId = db().users.filter(u => u.role === 'client').at(-1).id;
 await store.write(d => { d.users.find(u => u.id === rivalId).host = { kyc: { status: 'approved' } }; });
 const rv = async (m, url, b) => (await rival(m, url, b)).status;
 check(await rv('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' }) === 404 && await rv('DELETE', `/api/host/events/${ev.id}`) === 404 && await rv('POST', `/api/host/events/${ev.id}/cancel`, { reason: 'x' }) === 404 && await rv('POST', `/api/host/events/${ev.id}/remind`, {}) === 404 && await rv('GET', `/api/host/events/${ev.id}/dashboard`) === 404 && await rv('POST', `/api/host/events/${ev.id}/orders`, { mode: 'individual', guests: [{ name: 'A B', phone: '0810000001' }] }) === 404, 'hôte validé mais autre : 404 sur modification, suppression, annulation, relance, suivi et commande');
+
+// ============ Six modèles prêts à l'emploi ============
+{
+  const tpls = (await hostC('GET', '/api/host/me')).json.templates;
+  check(tpls.length === 6 && new Set(tpls.map(x => x.id)).size === 6, 'six modèles proposés aux hôtes, identifiants distincts', tpls.map(x => x.id));
+  check(tpls.every(x => x.name && x.icon && x.title && x.pattern && x.font && x.colors.from && x.colors.to && x.colors.accent && x.colors.text && !('message' in x)), 'chaque modèle : nom, icône, titre, couleurs, décor, police (sans message interne)');
+  check(['Mariage', 'Fêtes', 'Soirée de gala', 'Conférence', 'Réunion d\'affaires'].every(c => tpls.some(x => x.occasion === c)) && tpls.filter(x => x.occasion === 'Mariage').length === 2, 'un modèle au moins par catégorie (deux pour le mariage)');
+  const contrast = c => { const L = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0); }; const a = L(c.text), b = L(c.from); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+  check(tpls.every(x => contrast(x.colors) >= 4.5), 'lisibilité : texte et fond de chaque modèle contrastés (≥ 4,5)', tpls.map(x => [x.id, contrast(x.colors).toFixed(1)]));
+  const ev3 = (await hostC('POST', '/api/host/events', eventBody({ title: 'Test modèles', imageDataUrl: undefined }))).json.event;
+  const g1 = [{ name: 'Modèle Un', phone: '0811000001' }];
+  let rr = await hostC('POST', `/api/host/events/${ev3.id}/orders`, { mode: 'individual', template: 'concert', guests: g1 });
+  check(rr.status === 400, 'un ancien modèle (concert) n\'est pas accepté pour un hôte');
+  rr = await hostC('POST', `/api/host/events/${ev3.id}/orders`, { mode: 'individual', template: 'inconnu', guests: g1 });
+  check(rr.status === 400, 'modèle inconnu refusé');
+  const seenTpl = [];
+  for (const x of tpls) {
+    const o = await hostC('POST', `/api/host/events/${ev3.id}/orders`, { mode: 'individual', template: x.id, guests: [{ name: `Invité ${x.id}`, phone: '0811000002' }] });
+    check(o.status === 201 && o.json.order.template === x.id, `commande avec le modèle « ${x.name} »`, o.json);
+    const paidO = await pay(hostC, o.json.order);
+    const ps = db().passes.find(p => p.orderId === paidO.id);
+    const pv = await fetch(`${B}/api/public/rsvp?c=${ps.passCode}&s=${JSON.parse(ps.qrPayload).sig}`).then(z => z.json());
+    seenTpl.push(pv.invitation.card.template.id === x.id && pv.invitation.card.template.pattern === x.pattern && pv.invitation.card.template.font === x.font);
+  }
+  check(seenTpl.length === 6 && seenTpl.every(Boolean), 'la carte de l\'invité reprend le modèle choisi (couleurs, décor, police)');
+  rr = await hostC('POST', `/api/host/events/${ev3.id}/orders`, { mode: 'individual', guests: [{ name: 'Par Défaut', phone: '0811000003' }] });
+  const pd = await pay(hostC, rr.json.order);
+  check(rr.json.order.template === 'mariage-royal', 'sans choix : modèle par défaut de la catégorie (Mariage → Mariage royal)');
+  const staffTpls = (await admin('GET', '/api/invitation-templates')).json.templates;
+  check(staffTpls.length >= 6 && !staffTpls.some(x => x.host), 'outil du personnel : ses six modèles restent inchangés');
+}
 const acts2 = new Set(db().audit.map(z => z.action));
 check(['Téléphone modifié', 'Téléphone vérifié', 'Événement d\'hôte modifié', 'Événement d\'hôte annulé', 'Événement d\'hôte supprimé', 'SMS renvoyé', 'Relance des invités', 'Invitation corrigée', 'Commande d\'invitations abandonnée'].every(k => acts2.has(k)), 'journal d\'audit : toutes les nouvelles actions tracées');
 check(verifyAudit(db()).ok, 'chaîne du journal toujours intacte');
