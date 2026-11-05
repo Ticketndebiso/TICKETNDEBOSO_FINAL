@@ -1172,6 +1172,9 @@ export function createOrder(db, u, input, { provider }) {
 }
 
 /** Paiement confirmé : émission des billets (idempotent). */
+const CLIENT_PURGERS = [];
+/** Modules voisins qui doivent effacer leurs données à la suppression d'un compte client (ex. dossier KYC). */
+export function registerClientPurge(fn) { CLIENT_PURGERS.push(fn); }
 const ORDER_ISSUERS = {};
 /** Commandes d'un autre type que « billets » (ex. invitations payantes) : leur module enregistre sa propre émission. */
 export function registerOrderIssuer(kind, fn) { ORDER_ISSUERS[kind] = fn; }
@@ -2339,6 +2342,7 @@ function anonymizeClients(db, users, reason, { cleanAudit }) {
   if (passIds.size) for (const l of db.logs) if (passIds.has(l.passId) || passCodes.has(l.passCode)) { l.holderName = ANON; l.holderPhone = undefined; }
   const traces = cleanAudit ? users.flatMap(u => [u.name, u.login, u.phone, u.phone?.replace(/^\+/, ''), u.email]).filter(x => x && String(x).length >= 4) : [];
   for (const u of users) {
+    for (const purge of CLIENT_PURGERS) purge(db, u.id);
     Object.assign(u, {
       name: label, phone: '', email: undefined, login: `supprime-${u.id}`, active: false,
       passwordHash: `supprime:${crypto.randomBytes(16).toString('hex')}`, deletedAt: nowIso(),

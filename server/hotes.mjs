@@ -11,11 +11,11 @@
 //
 // TNB ne fait que vendre l'invitation et contrôler l'entrée : l'organisateur de la fête, c'est l'hôte.
 import crypto from 'node:crypto';
-import { HttpError, ORDER_TTL_MS, internals, newId, nextReference, registerOrderIssuer, audit, seatsLeft, parseEventImage, failOrder } from './kolapass.mjs';
+import { registerClientPurge, HttpError, ORDER_TTL_MS, internals, newId, nextReference, registerOrderIssuer, audit, seatsLeft, parseEventImage, failOrder } from './kolapass.mjs';
 import { INVITATION_TEMPLATES, HOST_TEMPLATES, templateById, templateView } from './invitation-templates.mjs';
 import { amountIn, normalizePhone } from './payments.mjs';
 import { sealRecord } from './fieldcrypto.mjs';
-import { verifyPassSignature } from './auth.mjs';
+import { verifyPassSignature, openSecret } from './auth.mjs';
 import { unwrap } from './tracking.mjs';
 
 const { buildPass, findEvent, notArchived, usedPassCodes, gateNewPasses, attachEventImage, railForPhone, round2, nowIso, str } = internals;
@@ -53,40 +53,125 @@ const isHost = u => u?.role === 'client';
 // ---------------------------------------------------------------------------
 // KYC
 // ---------------------------------------------------------------------------
-export const kycStatusOf = u => u?.host?.kyc?.status || 'none';
+/** none | pending | approved | rejected | expired (pièce périmée : à renouveler). */
+export function kycStatusOf(u, now = Date.now()) {
+  const k = u?.host?.kyc;
+  if (!k) return 'none';
+  if (k.status === 'approved' && k.idExpiry && Date.parse(`${k.idExpiry}T23:59:59Z`) < now) return 'expired';
+  return k.status;
+}
+export const KYC_MAX_ATTEMPTS = 5;
+export const KYC_CHECKS = ['identity', 'photo', 'selfie'];
+export const KYC_MIN_AGE = 18;
+const DOC_KINDS = { front: 'docId', back: 'backId', selfie: 'selfieId' };
 
-/** L'hôte envoie son identité et la photo de sa pièce. Revue par l'administrateur ; refaire n'est possible qu'après un refus. */
+const normId = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** Empreinte du numéro de pièce (comparer deux comptes sans stocker le numéro en clair à côté). */
+const idHashOf = (db, type, number) => crypto.createHmac('sha256', openSecret(db.secret)).update(`kyc|${type}|${normId(number)}`).digest('hex').slice(0, 32);
+const ymd = (v, field, { required = false } = {}) => {
+  const s = String(v ?? '').trim();
+  if (!s) { if (required) throw new HttpError(400, `${field} : champ obligatoire.`); return ''; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(`${s}T00:00:00Z`))) throw new HttpError(400, `${field} : date invalide (AAAA-MM-JJ).`);
+  return s;
+};
+const ageOf = (birth, now = Date.now()) => { const b = new Date(`${birth}T00:00:00Z`); const n = new Date(now); let a = n.getUTCFullYear() - b.getUTCFullYear(); if (n.getUTCMonth() < b.getUTCMonth() || (n.getUTCMonth() === b.getUTCMonth() && n.getUTCDate() < b.getUTCDate())) a--; return a; };
+const tokens = v => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/[^a-z]+/).filter(x => x.length > 1);
+/** Les noms se ressemblent-ils ? (au moins la moitié des mots de l'un se retrouvent dans l'autre) */
+export const namesMatch = (a, b) => { const x = tokens(a), y = new Set(tokens(b)); if (!x.length || !y.size) return false; return x.filter(t => y.has(t)).length >= Math.ceil(Math.min(x.length, y.size) / 2); };
+
+function storeKycImage(db, u, dataUrl, label) {
+  const img = parseEventImage(dataUrl);
+  const media = { id: `kyc-${crypto.randomBytes(12).toString('hex')}`, mime: img.mime, data: img.clean.toString('base64'), size: img.clean.length, userId: u.id, private: true, label, createdAt: nowIso() };
+  db.media.unshift(media);
+  return media.id;
+}
+function purgeKycImages(db, k) {
+  const ids = new Set(Object.values(DOC_KINDS).map(f => k?.[f]).filter(Boolean));
+  if (ids.size) db.media = (db.media || []).filter(m => !ids.has(m.id));
+}
+
+/**
+ * L'hôte envoie son dossier : identité (nom, naissance, pièce, numéro, validité, adresse), photo de la pièce (recto, et verso
+ * sauf passeport) et un selfie. Majeur, pièce non périmée, pièce jamais utilisée par un autre compte. Revue par l'administrateur.
+ */
 export function submitKyc(db, u, body = {}) {
   if (!isHost(u)) throw new HttpError(403, 'Le contrôle d\'identité concerne les comptes clients.');
   const st = kycStatusOf(u);
   if (st === 'approved') throw new HttpError(409, 'Votre identité est déjà validée.');
   if (st === 'pending') throw new HttpError(409, 'Votre dossier est en cours de vérification.');
+  if ((u.host?.kycAttempts || 0) >= KYC_MAX_ATTEMPTS) throw new HttpError(429, `${KYC_MAX_ATTEMPTS} dossiers déjà envoyés : contactez l'assistance de la billetterie.`);
   const fullName = clean(body.fullName, 'Nom complet', { min: 3, required: true });
+  const birthDate = ymd(body.birthDate, 'Date de naissance', { required: true });
+  const age = ageOf(birthDate);
+  if (age < KYC_MIN_AGE) throw new HttpError(400, `Il faut avoir au moins ${KYC_MIN_AGE} ans pour ouvrir un compte hôte.`);
+  if (age > 110) throw new HttpError(400, 'Date de naissance invalide.');
   const idType = KYC_ID_TYPES.includes(body.idType) ? body.idType : null;
   if (!idType) throw new HttpError(400, 'Type de pièce d\'identité invalide.');
   const idNumber = clean(body.idNumber, 'Numéro de la pièce', { max: 40, min: 4, required: true });
+  const idExpiry = ymd(body.idExpiry, 'Date de fin de validité de la pièce', { required: idType !== 'Carte d\'électeur' });
+  if (idExpiry && Date.parse(`${idExpiry}T23:59:59Z`) < Date.now()) throw new HttpError(400, 'Cette pièce est périmée : présentez une pièce en cours de validité.');
   const address = clean(body.address, 'Adresse', { max: 200, min: 5, required: true });
   if (!u.phone) throw new HttpError(400, 'Ajoutez d\'abord votre numéro de téléphone (Mon compte), puis faites-le vérifier.');
-  const phone = u.phone;
-  if (!body.docDataUrl) throw new HttpError(400, 'Joignez la photo de votre pièce d\'identité.');
-  const img = parseEventImage(body.docDataUrl);
+  if (!body.docDataUrl) throw new HttpError(400, 'Joignez la photo (recto) de votre pièce d\'identité.');
+  if (idType !== 'Passeport' && !body.docBackDataUrl) throw new HttpError(400, 'Joignez aussi le verso de votre pièce d\'identité.');
+  if (!body.selfieDataUrl) throw new HttpError(400, 'Joignez un selfie : votre visage, avec votre pièce à côté si possible.');
+  const idHash = idHashOf(db, idType, idNumber);
+  if (db.users.some(x => x.id !== u.id && x.host?.kyc?.idHash === idHash && ['pending', 'approved'].includes(x.host.kyc.status))) throw new HttpError(409, 'Cette pièce d\'identité est déjà utilisée par un autre compte.');
+  // Toutes les images sont vérifiées AVANT d'écrire quoi que ce soit.
+  parseEventImage(body.docDataUrl); if (body.docBackDataUrl) parseEventImage(body.docBackDataUrl); parseEventImage(body.selfieDataUrl);
   db.media ||= [];
-  const old = u.host?.kyc?.docId;
-  if (old) db.media = db.media.filter(m => m.id !== old);
-  const media = { id: `kyc-${crypto.randomBytes(12).toString('hex')}`, mime: img.mime, data: img.clean.toString('base64'), size: img.clean.length, userId: u.id, private: true, createdAt: nowIso() };
-  db.media.unshift(media);
-  u.host = { ...(u.host || {}), kyc: { status: 'pending', fullName, idType, idNumber, address, phone, docId: media.id, submittedAt: nowIso() } };
-  audit(db, u, 'KYC soumis', `compte ${u.id}`);
+  purgeKycImages(db, u.host?.kyc);
+  const docId = storeKycImage(db, u, body.docDataUrl, 'recto');
+  const backId = body.docBackDataUrl ? storeKycImage(db, u, body.docBackDataUrl, 'verso') : undefined;
+  const selfieId = storeKycImage(db, u, body.selfieDataUrl, 'selfie');
+  u.host = { ...(u.host || {}), kycAttempts: (u.host?.kycAttempts || 0) + 1, kyc: { status: 'pending', fullName, birthDate, idType, idNumber, idExpiry: idExpiry || undefined, address, phone: u.phone, docId, backId, selfieId, idHash, submittedAt: nowIso() } };
+  audit(db, u, 'KYC soumis', `compte ${u.id} — dossier n° ${u.host.kycAttempts}`);
   return u.host.kyc;
 }
 
-/** Liste pour l'administrateur : dossiers à traiter d'abord. */
-export function kycQueue(db, u) {
-  if (u?.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
-  return db.users.filter(x => x.host?.kyc).map(x => ({ userId: x.id, name: x.name, phone: x.phone, email: x.email, ...x.host.kyc }))
-    .sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || String(b.submittedAt).localeCompare(String(a.submittedAt))).slice(0, 300);
+/** L'hôte retire son dossier en attente (erreur de saisie) : les images sont effacées. */
+export function withdrawKyc(db, u) {
+  if (!isHost(u)) throw new HttpError(403, 'Réservé aux comptes clients.');
+  if (kycStatusOf(u) !== 'pending') throw new HttpError(409, 'Aucun dossier en attente.');
+  purgeKycImages(db, u.host.kyc);
+  u.host = { ...u.host, kyc: undefined };
+  audit(db, u, 'KYC retiré', `compte ${u.id}`);
 }
 
+/** Vue du dossier pour l'hôte : jamais les images ni l'empreinte. */
+export function kycOwnView(u) {
+  const k = u?.host?.kyc || {};
+  return {
+    status: kycStatusOf(u), reason: k.reason, submittedAt: k.submittedAt, decidedAt: k.decidedAt, idExpiry: k.idExpiry,
+    attemptsLeft: Math.max(0, KYC_MAX_ATTEMPTS - (u?.host?.kycAttempts || 0)), minAge: KYC_MIN_AGE,
+  };
+}
+
+/** Liste pour l'administrateur, avec les signaux utiles à la revue (doublon, nom différent, âge, pièce périmée, ancienneté). */
+export function kycQueue(db, u, now = Date.now()) {
+  if (u?.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
+  const byHash = new Map();
+  for (const x of db.users) { const k = x.host?.kyc; if (k?.idHash && ['pending', 'approved'].includes(k.status)) byHash.set(k.idHash, [...(byHash.get(k.idHash) || []), x.id]); }
+  const items = db.users.filter(x => x.host?.kyc).map(x => {
+    const k = x.host.kyc;
+    const { idHash, docId, backId, selfieId, ...pub } = k;
+    return {
+      userId: x.id, name: x.name, phone: x.phone, email: x.email, ...pub, status: kycStatusOf(x, now),
+      docs: { front: !!docId, back: !!backId, selfie: !!selfieId },
+      attempts: x.host.kycAttempts || 1, googleAccount: !!x.googleSub, phoneVerified: !!x.phoneVerifiedAt,
+      flags: {
+        duplicate: (byHash.get(idHash) || []).filter(id => id !== x.id).length > 0,
+        nameMismatch: !namesMatch(k.fullName, x.name),
+        age: k.birthDate ? ageOf(k.birthDate, now) : null,
+        expired: !!k.idExpiry && Date.parse(`${k.idExpiry}T23:59:59Z`) < now,
+        waitingDays: k.status === 'pending' ? Math.floor((now - Date.parse(k.submittedAt)) / 86400_000) : 0,
+      },
+    };
+  });
+  return items.sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || String(a.status === 'pending' ? a.submittedAt : b.submittedAt).localeCompare(String(a.status === 'pending' ? b.submittedAt : a.submittedAt))).slice(0, 500);
+}
+
+/** Décision : approuver exige que l'administrateur atteste les trois contrôles (identité, photo de la pièce, selfie). */
 export function decideKyc(db, u, userId, body = {}) {
   if (u?.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
   const x = db.users.find(y => y.id === userId);
@@ -95,23 +180,57 @@ export function decideKyc(db, u, userId, body = {}) {
   const decision = body.decision;
   if (!['approved', 'rejected'].includes(decision)) throw new HttpError(400, 'Décision invalide.');
   const reason = clean(body.reason, 'Motif', { max: 300, required: decision === 'rejected' });
-  Object.assign(x.host.kyc, { status: decision, decidedAt: nowIso(), decidedBy: u.name, reason: reason || undefined });
+  if (decision === 'approved') {
+    const checks = body.checks || {};
+    if (!KYC_CHECKS.every(c => checks[c] === true)) throw new HttpError(400, 'Cochez les trois contrôles (identité conforme à la pièce, pièce lisible et valide, selfie correspondant) avant de valider.');
+  }
+  Object.assign(x.host.kyc, { status: decision, decidedAt: nowIso(), decidedBy: u.name, decidedById: u.id, reason: reason || undefined, checks: decision === 'approved' ? { identity: true, photo: true, selfie: true } : undefined });
   audit(db, u, decision === 'approved' ? 'KYC validé' : 'KYC refusé', `compte ${x.id}${reason ? ` — ${reason}` : ''}`);
   return x.host.kyc;
 }
 
-export function kycDocument(db, u, userId) {
+/** Retrait de la validation (fraude, pièce contestée) : l'hôte ne peut plus créer d'événement ni commander ; les invitations déjà émises restent valables. */
+export function revokeKyc(db, u, userId, body = {}) {
   if (u?.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
   const x = db.users.find(y => y.id === userId);
-  const m = x?.host?.kyc && (db.media || []).find(z => z.id === x.host.kyc.docId);
+  if (!x?.host?.kyc) throw new HttpError(404, 'Dossier introuvable.');
+  if (x.host.kyc.status !== 'approved') throw new HttpError(409, 'Seule une identité validée peut être retirée.');
+  const reason = clean(body.reason, 'Motif', { max: 300, required: true });
+  Object.assign(x.host.kyc, { status: 'rejected', reason, decidedAt: nowIso(), decidedBy: u.name, decidedById: u.id, revokedAt: nowIso(), checks: undefined });
+  audit(db, u, 'KYC retiré par l\'administrateur', `compte ${x.id} — ${reason}`);
+  return x.host.kyc;
+}
+
+/** Texte du SMS envoyé à l'hôte après la décision. */
+export const kycDecisionSms = k => (k.status === 'approved'
+  ? 'Ticket Nde Biso : votre identité est validee. Vous pouvez creer votre evenement et vos invitations.'
+  : `Ticket Nde Biso : votre dossier d'identite est refuse${k.reason ? ` (${String(k.reason).slice(0, 90)})` : ''}. Vous pouvez envoyer un nouveau dossier.`);
+
+/** Image d'un dossier (recto, verso, selfie) pour l'administrateur ; chaque consultation est tracée. */
+export function kycDocument(db, u, userId, which = 'front') {
+  if (u?.role !== 'admin') throw new HttpError(403, 'Réservé à l\'administrateur.');
+  const field = DOC_KINDS[which];
+  if (!field) throw new HttpError(400, 'Pièce inconnue.');
+  const x = db.users.find(y => y.id === userId);
+  const m = x?.host?.kyc && (db.media || []).find(z => z.id === x.host.kyc[field]);
   if (!m) throw new HttpError(404, 'Pièce introuvable.');
-  audit(db, u, 'Pièce KYC consultée', `compte ${x.id}`);
+  audit(db, u, 'Pièce KYC consultée', `compte ${x.id} — ${which}`);
   return m;
+}
+/** Suppression du compte : images et dossier KYC effacés. */
+export function purgeHostKyc(db, userId) {
+  const x = db.users.find(y => y.id === userId);
+  if (!x?.host) return;
+  purgeKycImages(db, x.host.kyc);
+  db.media = (db.media || []).filter(m => m.userId !== userId || !m.private);
+  x.host = undefined;
 }
 
 function requireHost(db, u) {
   if (!isHost(u) || u.active === false) throw new HttpError(403, 'Réservé aux comptes clients.');
-  if (kycStatusOf(u) !== 'approved') throw new HttpError(403, 'Contrôle d\'identité (KYC) obligatoire : faites valider votre identité avant de créer un événement ou des invitations.');
+  const ks = kycStatusOf(u);
+  if (ks === 'expired') throw new HttpError(403, 'Votre pièce d\'identité validée est arrivée à échéance : envoyez un nouveau dossier KYC.');
+  if (ks !== 'approved') throw new HttpError(403, 'Contrôle d\'identité (KYC) obligatoire : faites valider votre identité avant de créer un événement ou des invitations.');
 }
 
 // ---------------------------------------------------------------------------
@@ -335,6 +454,7 @@ function issueInviteOrder(db, order, note) {
   return order;
 }
 registerOrderIssuer('invitations', issueInviteOrder);
+registerClientPurge((db, userId) => purgeHostKyc(db, userId));
 
 // ---------------------------------------------------------------------------
 // Lien de confirmation, SMS

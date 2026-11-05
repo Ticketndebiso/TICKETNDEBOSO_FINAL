@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { api, type ServerUser } from '../lib/api';
 import { InvitationCard, fontOf, patternStyle, type CardTemplate } from './InvitationCard';
 
-type Kyc = { status: 'none' | 'pending' | 'approved' | 'rejected'; reason?: string; submittedAt?: string };
+type Kyc = { status: 'none' | 'pending' | 'approved' | 'rejected' | 'expired'; reason?: string; submittedAt?: string; decidedAt?: string; idExpiry?: string; attemptsLeft?: number; minAge?: number };
 interface Verif { enabled: boolean; mailReady: boolean; google: boolean; phone: { value: string; verified: boolean; pending: boolean }; email: { value: string; verified: boolean; pending: boolean }; kyc: string }
 interface HostEvent { id: string; cancelled?: boolean; code: string; title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string; organizerName: string; invitations: number; rsvpDeadline: string }
 type Template = CardTemplate;
@@ -221,33 +221,50 @@ const PrintCards: React.FC<{ d: Dashboard; me: Me; rows: Row[]; onClose: () => v
   </div>, document.body);
 
 const KycBox: React.FC<{ me: Me; reload: () => void }> = ({ me, reload }) => {
-  const [f, setF] = useState({ fullName: '', idType: me.idTypes[0], idNumber: '', address: '', phone: '' });
-  const [doc, setDoc] = useState<string>('');
+  const [f, setF] = useState({ fullName: '', birthDate: '', idType: me.idTypes[0], idNumber: '', idExpiry: '', address: '' });
+  const [front, setFront] = useState('');
+  const [back, setBack] = useState('');
+  const [selfie, setSelfie] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const k = me.kyc;
-  if (k.status === 'approved') return <p className="rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-900">✔ Identité vérifiée (KYC). Vous pouvez créer vos événements et vos invitations.</p>;
-  if (k.status === 'pending') return <p className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">Votre dossier d'identité est en cours de vérification par notre équipe. Vous pourrez créer votre événement dès sa validation.</p>;
+  const isPassport = f.idType === 'Passeport';
+  const needsExpiry = f.idType !== 'Carte d\'électeur';
+  const pick = (set: (v: string) => void) => async (e: React.ChangeEvent<HTMLInputElement>) => { const file = e.target.files?.[0]; if (file) { try { set(await readImage(file, 1400)); setErr(null); } catch (x: any) { setErr(x.message); } } };
+  if (k.status === 'approved') return <p className="rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-900">✔ Identité vérifiée (KYC){k.idExpiry ? `, pièce valable jusqu'au ${new Date(k.idExpiry).toLocaleDateString('fr-FR')}` : ''}. Vous pouvez créer vos événements et vos invitations.</p>;
+  if (k.status === 'pending') return (
+    <div className="space-y-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3">
+      <p className="text-sm font-semibold text-amber-900">Votre dossier d'identité est en cours de vérification par notre équipe{k.submittedAt ? ` (envoyé le ${date(k.submittedAt)})` : ''}. Vous recevrez un SMS dès la décision.</p>
+      <button type="button" className={btn2} onClick={async () => { if (!confirm('Retirer votre dossier ? Les images seront effacées et vous pourrez en envoyer un autre.')) return; try { await api('DELETE', '/api/host/kyc'); reload(); } catch (x: any) { setErr(x.message); } }}>Retirer mon dossier (erreur de saisie)</button>
+      <Err msg={err} />
+    </div>
+  );
+  const left = k.attemptsLeft ?? 5;
   return (
     <form className="space-y-3 rounded-2xl border-2 border-slate-200 bg-white p-4" onSubmit={async e => {
       e.preventDefault(); setBusy(true); setErr(null);
-      try { await api('POST', '/api/host/kyc', { ...f, docDataUrl: doc }); reload(); } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
+      try { await api('POST', '/api/host/kyc', { ...f, idExpiry: f.idExpiry || undefined, docDataUrl: front, docBackDataUrl: back || undefined, selfieDataUrl: selfie }); reload(); } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
     }}>
       <h3 className="text-sm font-black text-slate-950">Vérification d'identité (obligatoire)</h3>
-      {k.status === 'rejected' && <p className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">Dossier refusé : {k.reason || 'pièce non conforme'}. Vous pouvez le renvoyer.</p>}
+      {k.status === 'rejected' && <p className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">Dossier refusé : {k.reason || 'pièce non conforme'}. Corrigez et renvoyez-le ({left} envoi{left > 1 ? 's' : ''} restant{left > 1 ? 's' : ''}).</p>}
+      {k.status === 'expired' && <p className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">Votre pièce est arrivée à échéance : envoyez un nouveau dossier avec une pièce valide.</p>}
+      <p className="text-[11px] text-slate-500">Vous devez avoir au moins {k.minAge || 18} ans, une pièce en cours de validité qui n'est utilisée par aucun autre compte, et le téléphone de votre compte vérifié.</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-xs font-bold text-slate-700">Nom complet (comme sur la pièce)<input required className={field} value={f.fullName} onChange={e => setF({ ...f, fullName: e.target.value })} /></label>
-        <label className="text-xs font-bold text-slate-700">Téléphone<input required inputMode="tel" className={field} value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} placeholder="0812345678" /></label>
+        <label className="text-xs font-bold text-slate-700">Nom complet (comme sur la pièce)<input required autoComplete="name" className={field} value={f.fullName} onChange={e => setF({ ...f, fullName: e.target.value })} /></label>
+        <label className="text-xs font-bold text-slate-700">Date de naissance<input required type="date" autoComplete="bday" className={field} value={f.birthDate} onChange={e => setF({ ...f, birthDate: e.target.value })} max={new Date().toISOString().slice(0, 10)} /></label>
         <label className="text-xs font-bold text-slate-700">Type de pièce<select className={field} value={f.idType} onChange={e => setF({ ...f, idType: e.target.value })}>{me.idTypes.map(t => <option key={t}>{t}</option>)}</select></label>
         <label className="text-xs font-bold text-slate-700">Numéro de la pièce<input required className={field} value={f.idNumber} onChange={e => setF({ ...f, idNumber: e.target.value })} /></label>
+        <label className="text-xs font-bold text-slate-700">Fin de validité de la pièce{needsExpiry ? '' : ' (facultatif)'}<input required={needsExpiry} type="date" className={field} value={f.idExpiry} onChange={e => setF({ ...f, idExpiry: e.target.value })} min={new Date().toISOString().slice(0, 10)} /></label>
+        <label className="text-xs font-bold text-slate-700">Adresse<input required autoComplete="street-address" className={field} value={f.address} onChange={e => setF({ ...f, address: e.target.value })} /></label>
       </div>
-      <label className="block text-xs font-bold text-slate-700">Adresse<input required className={field} value={f.address} onChange={e => setF({ ...f, address: e.target.value })} /></label>
-      <label className="block text-xs font-bold text-slate-700">Photo de la pièce d'identité (lisible, en entier)
-        <input required type="file" accept="image/*" className="mt-1 block text-xs" onChange={async e => { const file = e.target.files?.[0]; if (file) { try { setDoc(await readImage(file, 1400)); } catch (x: any) { setErr(x.message); } } }} />
-      </label>
-      <p className="text-[11px] text-slate-500">Votre pièce n'est vue que par l'administrateur de la plateforme, jamais affichée publiquement.</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="text-xs font-bold text-slate-700">Pièce : recto (lisible, en entier)<input required type="file" accept="image/*" className="mt-1 block text-xs" onChange={pick(setFront)} />{front && <img src={front} alt="Recto" className="mt-2 h-20 rounded-lg border object-cover" />}</label>
+        <label className="text-xs font-bold text-slate-700">Pièce : verso{isPassport ? ' (inutile pour un passeport)' : ''}<input required={!isPassport} type="file" accept="image/*" className="mt-1 block text-xs" onChange={pick(setBack)} />{back && <img src={back} alt="Verso" className="mt-2 h-20 rounded-lg border object-cover" />}</label>
+        <label className="text-xs font-bold text-slate-700">Selfie (votre visage, pièce à côté si possible)<input required type="file" accept="image/*" capture="user" className="mt-1 block text-xs" onChange={pick(setSelfie)} />{selfie && <img src={selfie} alt="Selfie" className="mt-2 h-20 rounded-lg border object-cover" />}</label>
+      </div>
+      <p className="text-[11px] text-slate-500">Vos images ne sont vues que par l'administrateur de la plateforme, jamais affichées publiquement, et effacées si vous supprimez votre compte.</p>
       <Err msg={err} />
-      <button disabled={busy || !doc} className={btn}>{busy ? 'Envoi…' : 'Envoyer mon dossier'}</button>
+      <button disabled={busy || !front || !selfie || (!isPassport && !back)} className={btn}>{busy ? 'Envoi…' : 'Envoyer mon dossier'}</button>
     </form>
   );
 };

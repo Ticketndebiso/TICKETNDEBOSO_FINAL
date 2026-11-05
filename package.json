@@ -20,6 +20,7 @@
     "test:journal": "node server/tests/journal-audit.test.mjs",
     "test:invitations": "node server/tests/invitations.test.mjs",
     "test:invitations-hotes": "node server/tests/invitations-hotes.test.mjs",
+    "test:kyc-hotes": "node server/tests/kyc-hotes.test.mjs",
     "lint": "tsc --noEmit",
     "clean": "rm -rf dist"
   },

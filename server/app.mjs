@@ -22,7 +22,7 @@ import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed } from './verification.mjs';
 import { createVisitCounter } from './visits.mjs';
 import { HOST_TEMPLATES, templateView } from './hotes.mjs';
-import { saveHostDesign, removeHostDesign, DESIGN_PATTERNS, DESIGN_FONTS, DESIGN_ICONS, updateHostEvent, cancelHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
+import { withdrawKyc, revokeKyc, kycOwnView, kycDecisionSms, KYC_CHECKS, saveHostDesign, removeHostDesign, DESIGN_PATTERNS, DESIGN_FONTS, DESIGN_ICONS, updateHostEvent, cancelHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
 import { auditActions, auditCsv, searchAudit, verifyAudit, withAuditContext } from './audit.mjs';
 import { FilterError } from './filters.mjs';
 import { archiveOverview, buildArchive, commitArchive, readArchiveFile, restoreArchive, writeArchiveFile } from './archives.mjs';
@@ -762,13 +762,14 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         email: { value: user.email ? maskedDestination(user, 'email') : '', verified: !!user.emailVerifiedAt, pending: mustVerify(user).includes('email') },
         kyc: kycStatusOf(user),
       };
-      return send(res, 200, { verification, kyc: { ...(user.host?.kyc || {}), status: kycStatusOf(user), docId: undefined }, categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: HOST_TEMPLATES.map(templateView), designOptions: { patterns: DESIGN_PATTERNS, fonts: DESIGN_FONTS, icons: DESIGN_ICONS }, priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
+      return send(res, 200, { verification, kyc: kycOwnView(user), categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: HOST_TEMPLATES.map(templateView), designOptions: { patterns: DESIGN_PATTERNS, fonts: DESIGN_FONTS, icons: DESIGN_ICONS }, priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
     }
-    if (p === '/api/host/kyc' && m === 'POST') {
+    if (p === '/api/host/kyc' && (m === 'POST' || m === 'DELETE')) {
       const { user } = await requireUser(req);
-      const body = await readBody(req);
-      const kyc = await store.write(d => submitKyc(d, d.users.find(x => x.id === user.id), body));
-      return send(res, 201, { kyc: { ...kyc, docId: undefined } });
+      if (m === 'DELETE') { await store.write(d => withdrawKyc(d, d.users.find(x => x.id === user.id))); return send(res, 200, { kyc: kycOwnView(store.read().users.find(x => x.id === user.id)) }); }
+      const body = await readBody(req, 6 * 1024 * 1024);
+      await store.write(d => submitKyc(d, d.users.find(x => x.id === user.id), body));
+      return send(res, 201, { kyc: kycOwnView(store.read().users.find(x => x.id === user.id)) });
     }
     if (p === '/api/host/events' && m === 'POST') {
       const { user } = await requireUser(req);
@@ -879,16 +880,18 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const { user } = await requireUser(req);
       return send(res, 200, { items: kycQueue(store.read(), user) });
     }
-    const kycRoute = /^\/api\/admin\/kyc\/([\w-]+)\/(decision|document)$/.exec(p);
+    const kycRoute = /^\/api\/admin\/kyc\/([\w-]+)\/(decision|document|revoke)$/.exec(p);
     if (kycRoute) {
       const { user } = await requireUser(req);
-      if (kycRoute[2] === 'decision' && m === 'POST') {
+      if ((kycRoute[2] === 'decision' || kycRoute[2] === 'revoke') && m === 'POST') {
         const body = await readBody(req);
-        const kyc = await store.write(d => decideKyc(d, d.users.find(x => x.id === user.id), kycRoute[1], body));
-        return send(res, 200, { kyc: { ...kyc, docId: undefined } });
+        const kyc = await store.write(d => (kycRoute[2] === 'decision' ? decideKyc : revokeKyc)(d, d.users.find(x => x.id === user.id), kycRoute[1], body));
+        // Le titulaire est prévenu par SMS (au mieux : la décision est déjà enregistrée).
+        if (notifier?.sms && notifier.mode !== 'off' && kyc.phone) notifier.sms(kyc.phone, kycDecisionSms(kyc)).catch(() => {});
+        return send(res, 200, { kyc: { status: kyc.status, reason: kyc.reason, decidedAt: kyc.decidedAt } });
       }
       if (kycRoute[2] === 'document' && m === 'GET') {
-        const media = await store.write(d => kycDocument(d, d.users.find(x => x.id === user.id), kycRoute[1]));
+        const media = await store.write(d => kycDocument(d, d.users.find(x => x.id === user.id), kycRoute[1], String(url.searchParams.get('which') || 'front')));
         const buf = Buffer.from(media.data, 'base64');
         res.writeHead(200, { 'Content-Type': media.mime, 'Content-Length': buf.length, 'Cache-Control': 'no-store', ...SECURITY_HEADERS, 'Content-Security-Policy': "default-src 'none'" });
         return res.end(buf);

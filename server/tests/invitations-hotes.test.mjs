@@ -18,8 +18,9 @@ const db = () => store.read();
 const days = n => new Date(Date.now() + n * 86400_000).toISOString();
 // Petite image PNG valide (1×1).
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-const kycBody = (over = {}) => ({ fullName: 'Jean Mukendi Tshala', idType: 'Passeport', idNumber: 'OB1234567', address: '12 avenue de la Paix, Gombe', phone: '0993000111', docDataUrl: PNG, ...over });
+const kycBody = (over = {}) => ({ fullName: 'Jean Mukendi Tshala', idType: 'Passeport', idNumber: 'OB1234567', address: '12 avenue de la Paix, Gombe', phone: '0993000111', birthDate: '1985-06-15', idExpiry: '2032-01-01', docDataUrl: PNG, selfieDataUrl: PNG, ...over });
 const eventBody = (over = {}) => ({ category: 'Mariage', title: 'Mariage de Jean et Marie', organizerName: 'Famille Mukendi', venue: 'Salle Fleur', city: 'Kinshasa', eventDate: days(10), honorees: ['Jean', 'Marie'], imageDataUrl: PNG, ...over });
+const ALLCHECKS = { identity: true, photo: true, selfie: true };
 const pay = async (c, order, outcome = 'paid') => (await c('POST', `/api/orders/${order.id}/simulate`, { outcome })).json.order;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 // Les comptes « téléphone » exigent un code SMS : on les marque vérifiés (ce n'est pas l'objet de ce test).
@@ -66,7 +67,7 @@ r = await hostC('POST', '/api/host/events', eventBody());
 check(r.status === 403, 'KYC en attente : événement toujours refusé');
 // Droits d'administration du KYC
 const hostId = db().users.find(u => u.host?.kyc && u.phone && u.name.startsWith('Client QA')).id;
-check((await hostC('GET', '/api/admin/kyc')).status === 403 && (await team.finance('GET', '/api/admin/kyc')).status === 403 && (await team.commercial('POST', `/api/admin/kyc/${hostId}/decision`, { decision: 'approved' })).status === 403, 'KYC : seul l\'administrateur voit et décide');
+check((await hostC('GET', '/api/admin/kyc')).status === 403 && (await team.finance('GET', '/api/admin/kyc')).status === 403 && (await team.commercial('POST', `/api/admin/kyc/${hostId}/decision`, { decision: 'approved', checks: ALLCHECKS })).status === 403, 'KYC : seul l\'administrateur voit et décide');
 r = await admin('GET', '/api/admin/kyc');
 check(r.status === 200 && r.json.items[0].status === 'pending' && r.json.items[0].fullName === 'Jean Mukendi Tshala', 'administrateur : voit le dossier en attente');
 r = await admin('GET', `/api/admin/kyc/${hostId}/document`);
@@ -81,8 +82,8 @@ r = await admin('POST', `/api/admin/kyc/${hostId}/decision`, { decision: 'reject
 check(r.status === 200, 'KYC refusé avec motif');
 check((await hostC('GET', '/api/host/me')).json.kyc.reason === 'Photo illisible', 'l\'hôte voit le motif du refus');
 check((await hostC('POST', '/api/host/kyc', kycBody())).status === 201, 'après refus : nouveau dossier possible');
-r = await admin('POST', `/api/admin/kyc/${hostId}/decision`, { decision: 'approved' });
-check(r.status === 200 && (await admin('POST', `/api/admin/kyc/${hostId}/decision`, { decision: 'approved' })).status === 409, 'KYC validé ; second traitement refusé');
+r = await admin('POST', `/api/admin/kyc/${hostId}/decision`, { decision: 'approved', checks: ALLCHECKS });
+check(r.status === 200 && (await admin('POST', `/api/admin/kyc/${hostId}/decision`, { decision: 'approved', checks: ALLCHECKS })).status === 409, 'KYC validé ; second traitement refusé');
 
 // ----- Événement -----
 const bad = async (over, label) => { const y = await hostC('POST', '/api/host/events', eventBody(over)); check(y.status === 400, `événement : ${label} refusé (${y.status})`, y.json); };
@@ -284,7 +285,7 @@ gv = (await g('GET', '/api/host/me')).json.verification;
 check(gv.phone.verified === true && gv.phone.pending === false, 'état : téléphone vérifié');
 r = await g('POST', '/api/host/phone', { phone: '0994000222' });
 check(r.status === 409, 'numéro déjà vérifié : rien à refaire');
-r = await g('POST', '/api/host/kyc', kycBody({ fullName: 'Marie Kabila Ngoy' }));
+r = await g('POST', '/api/host/kyc', kycBody({ fullName: 'Marie Kabila Ngoy', idNumber: 'OB7654321' }));
 check(r.status === 201, 'après vérification : KYC possible (téléphone du compte utilisé)');
 check(db().users.find(u => u.googleSub === 'sub1').host.kyc.phone === '+243994000222', 'le KYC reprend le téléphone vérifié du compte');
 r = await g('POST', '/api/host/email', { email: 'marie2@gmail.com' });
