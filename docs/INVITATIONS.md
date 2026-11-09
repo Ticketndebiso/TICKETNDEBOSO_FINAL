@@ -29,6 +29,8 @@ Toute action est réservée au propriétaire de l'événement : un autre compte,
 
 ## La carte d'invitation
 
+**Format rectangulaire (3.0.2)** : la carte est un **rectangle paysage** (environ 7 par 4) quand l'écran ou la feuille le permet : intitulé, organisateur, photo et nom de l'invité à gauche, **souche détachable** avec le QR code, la date et le lieu à droite, séparée par une perforation. Sur un téléphone, le même rectangle s'empile (texte en haut, souche en bas) pour garder un QR code grand et lisible. L'impression se fait en **A4 paysage**, une carte par ligne.
+
 Les cinq éléments : 1) intitulé, 2) organisateur, 3) texte « Vous êtes invité(e) » suivi du nom de l'invité (et de sa table), 4) photo de la ou des personnes à l'honneur, 5) QR code et date de l'événement. Six habillages pré-établis (`server/invitation-templates.mjs`), choisis par défaut selon la catégorie.
 
 ### Votre propre modèle (« Créer le mien »)

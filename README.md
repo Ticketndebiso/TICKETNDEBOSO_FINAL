@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 3.0.2 — cartes d'invitation rectangulaires
+
+- **Carte rectangulaire** : format paysage (environ 7:4) avec souche détachable (QR code, date, lieu) et perforation verticale ; empilée sur téléphone ; angles plus nets ; impression A4 paysage. Test `rendu.test.mjs` : 49 vérifications. Détail : [docs/INVITATIONS.md](docs/INVITATIONS.md). L'interface n'est compilée que par la CI : vérifiez le rendu à l'écran (téléphone et ordinateur) après la mise en ligne.
+
 ## Nouveautés 3.0.1 — test global final, sécurité des données, capacité et performance
 
 - **Test global** : 43 suites autonomes, **1 933 vérifications, 0 échec** (l'API, Android et MySQL se rejouent en CI).
