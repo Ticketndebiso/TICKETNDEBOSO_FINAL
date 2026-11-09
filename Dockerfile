@@ -1,5 +1,5 @@
 # Ticket Nde Biso — image de production (application compilée + serveur Node).
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 COPY package.json .npmrc ./
 RUN npm install --no-audit --no-fund
@@ -7,7 +7,7 @@ COPY index.html vite.config.ts tsconfig.json ./
 COPY src ./src
 RUN npm run build
 
-FROM node:22-alpine
+FROM node:26-alpine
 WORKDIR /app
 # Seule dépendance du serveur : le pilote MySQL (le reste n'utilise que Node).
 RUN apk add --no-cache su-exec \
