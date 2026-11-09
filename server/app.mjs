@@ -21,7 +21,7 @@ import { BackupError, validBackupData } from './backups.mjs';
 import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed } from './verification.mjs';
 import { createVisitCounter } from './visits.mjs';
-import { HOST_TEMPLATES, templateView, hostByToken, startGuestHost, regenerateQr, rsvpIcs, pendingManageSms, markManageSms, requestManageLink, purgeAbandonedGuests } from './hotes.mjs';
+import { HOST_TEMPLATES, templateView, hostByToken, startGuestHost, regenerateQr, rsvpIcs, pendingManageSms, markManageSms, requestManageLink, purgeAbandonedGuests, invitationRevenue, invitationRevenueCsv } from './hotes.mjs';
 import { withdrawKyc, revokeKyc, kycOwnView, kycDecisionSms, KYC_CHECKS, saveHostDesign, removeHostDesign, DESIGN_PATTERNS, DESIGN_FONTS, DESIGN_ICONS, updateHostEvent, cancelHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
 import { auditActions, auditCsv, searchAudit, verifyAudit, withAuditContext } from './audit.mjs';
 import { FilterError } from './filters.mjs';
@@ -1550,6 +1550,19 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const csv = await store.write(d => reconciliationCsv(d, d.users.find(x => x.id === s.user.id), { from: url.searchParams.get('from'), to: url.searchParams.get('to') }));
       res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="rapprochement-paiements.csv"', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
       return res.end(csv);
+    }
+    // 3.0.0 : revenu des invitations (par événement d'hôte et par créateur) — administrateur et Chef d'entreprise.
+    if ((p === '/api/invitations/revenue' || p === '/api/invitations/revenue.csv') && m === 'GET') {
+      const s = await requireUser(req);
+      requireConfirmed(s);
+      const range = { from: url.searchParams.get('from') || undefined, to: url.searchParams.get('to') || undefined };
+      if (p.endsWith('.csv')) {
+        const csv = await store.write(d => invitationRevenueCsv(d, d.users.find(x => x.id === s.user.id), range));
+        res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="revenus-invitations.csv"', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+        return res.end(csv);
+      }
+      const out = await store.write(d => invitationRevenue(d, d.users.find(x => x.id === s.user.id), range));
+      return send(res, 200, out);
     }
     // 2.13.0 : journal d'audit — consultation filtrée, vérification de la chaîne, export CSV.
     // Administrateur et Chef d'entreprise (celui qui contrôle l'administrateur). Chaque consultation sensible est elle-même tracée.

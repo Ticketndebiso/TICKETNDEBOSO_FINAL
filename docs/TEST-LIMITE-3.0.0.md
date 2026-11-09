@@ -2,7 +2,7 @@
 
 Ce guide décrit comment ouvrir Ticket Nde Biso au public **à petite échelle** avant un lancement général : un seul événement réel, quelques dizaines de personnes, de petits montants. Le but est de vérifier, avec de vrais téléphones, de vrais SMS et de vrais paiements Mobile Money, ce que les tests automatiques ne peuvent pas prouver.
 
-Les contrôles automatiques de la version 3.0.0 sont passés (40 suites, voir README). Restent à valider en réel : FlexPay, SMS, MySQL, Docker, l'interface sur écran et le scan avec la caméra de l'application Android.
+Les contrôles automatiques de la version 3.0.0 sont passés (41 suites, voir README). Restent à valider en réel : FlexPay, SMS, MySQL, Docker, l'interface sur écran et le scan avec la caméra de l'application Android.
 
 ## 1. Cadre du test (à fixer avant de commencer)
 
@@ -68,6 +68,7 @@ Faites chaque scénario avec de vrais téléphones et notez le résultat.
 | 10 | Régénérer le QR d'une invitation, scanner l'ancien | L'ancien QR est refusé |
 | 11 | Couper le Wi-Fi du téléphone de l'agent | « Connexion requise » (sauf si le hors ligne est autorisé pour l'événement) |
 | 12 | Se connecter avec 6 mauvais mots de passe | Limitation de débit, pas de blocage définitif du compte légitime |
+| 13 | Ouvrir « Revenus invitations » (Chef d'entreprise ou administrateur) après le paiement du scénario 3 | Revenu = 0,62 $ × invitations payées ; l'événement et son créateur (nom, téléphone) apparaissent ; l'export CSV s'ouvre |
 
 Si un paiement réel n'est pas confirmé ou n'émet pas le billet, **arrêtez** et analysez le journal d'audit avant de continuer.
 
@@ -130,6 +131,7 @@ Si un paiement réel n'est pas confirmé ou n'émet pas le billet, **arrêtez** 
 | Paiements réels ayant émis le bon billet | 100 % |
 | Doubles entrées constatées au portique | 0 |
 | Écart entre relevé FlexPay et rapprochement | 0 |
+| Revenu affiché dans « Revenus invitations » = paiements FlexPay d'invitations | écart 0 |
 | SMS d'invitation reçus dans les 2 minutes | 95 % ou plus |
 | Incidents bloquants non résolus | 0 |
 | Agents capables de scanner sans aide après la répétition | tous |

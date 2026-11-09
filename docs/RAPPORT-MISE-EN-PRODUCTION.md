@@ -18,7 +18,7 @@ Verdict par domaine :
 
 ## 2. Ce qui a été évalué pour la 2.13.0
 
-- **Série complète** : 40 suites autonomes, **1 824 vérifications réussies, 0 échec** (l'API, Android et MySQL exigent un serveur ou une base : rejoués par la CI) (API, Android, argent, billets, coupures brutales, disque plein, restauration, sécurité, vie privée, FlexPay simulé, comptes Mobile Money, notifications falsifiées, taux de change).
+- **Série complète** : 41 suites autonomes, **1 852 vérifications réussies, 0 échec** (l'API, Android et MySQL exigent un serveur ou une base : rejoués par la CI) (API, Android, argent, billets, coupures brutales, disque plein, restauration, sécurité, vie privée, FlexPay simulé, comptes Mobile Money, notifications falsifiées, taux de change).
 - **Évolution (charge)** : nouveau test `charge.test.mjs`. 3 000 billets émis en moins d'une seconde ; 3 000 scans par 12 portiques, 60 en parallèle : **environ 600 scans par seconde**, tous valides ; rejeu des 3 000 billets : aucune seconde entrée. Mesuré sur un serveur de test avec stockage en mémoire : **avec MySQL les chiffres seront plus bas**, à mesurer sur la vraie machine (section 5).
 - **Limite constatée** : 3 000 connexions ouvertes exactement au même instant ont fait réinitialiser des connexions (file d'attente par défaut de 511). Corrigé en partie : file portée à **1 024**. Derrière le proxy HTTPS, ce cas ne se présente pas, mais le proxy doit lui aussi être réglé pour le pic d'entrée.
 - **Sécurité** : relecture défensive de la 2.12.0 (secrets dans le dépôt, en-têtes, cookies, comptes Mobile Money, export CSV, jeton des rappels FlexPay, garde-fous de démarrage). **Aucune nouvelle faille trouvée.** Aucun script d'attaque offensif n'est fourni ni utilisé : les essais sont défensifs.
