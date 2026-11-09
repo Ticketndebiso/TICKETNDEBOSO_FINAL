@@ -26,7 +26,7 @@ Le port 3000 de l'application n'est accessible que depuis le NAS lui-même ; la 
 | L'application des agents | `TicketNdeBiso-Scan-v2.4.1.apk` (même release), pour les téléphones Android des portiques |
 | Un ordinateur | sur le même réseau que le NAS, pour ouvrir DSM dans le navigateur |
 | Un contrat FlexPay | facultatif au début : sans lui, la vente en ligne est désactivée et le guichet fonctionne |
-| Un compte SMS | **Africa's Talking** (ou votre agrégateur SMS) : il envoie les invitations et rappels par SMS (la vérification des comptes se fait par lien e-mail) |
+| Un compte SMS | **Africa's Talking** (ou votre agrégateur SMS) : il envoie les codes OTP de vérification des téléphones, les invitations et les rappels |
 | Une messagerie | le serveur SMTP de votre messagerie (Google Workspace, Zoho, OVH…) pour les codes envoyés aux organisateurs |
 
 Comptez environ une heure. Tout se fait dans DSM ; aucune ligne de commande n'est nécessaire. Les menus sont donnés en français (entre parenthèses : l'anglais).
@@ -166,10 +166,10 @@ Le code source va dans le dossier `docker` du NAS ; toute la configuration tient
 | `MYSQL_PASSWORD` | mot de passe de l'application dans MySQL | 24 lettres et chiffres au hasard |
 | `MYSQL_ROOT_PASSWORD` | mot de passe administrateur de MySQL, différent du précédent | 24 lettres et chiffres au hasard |
 | `PAYMENT_PROVIDER` | `off` pour l'instant ; `flexpay` quand le contrat est signé (section 8) | `off` |
-| `AT_USERNAME`, `AT_API_KEY` | identifiants Africa's Talking (invitations et rappels par SMS) ; `AT_SENDER_ID` = nom d'expéditeur validé, facultatif | `ticketndebiso`, clé de l'API |
+| `AT_USERNAME`, `AT_API_KEY` | identifiants Africa's Talking (codes OTP, invitations et rappels par SMS) ; `AT_SENDER_ID` = nom d'expéditeur validé, facultatif | `ticketndebiso`, clé de l'API |
 | `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | messagerie qui envoie les codes aux organisateurs (`SMTP_PORT=587`, `SMTP_SECURE=starttls` ; port 465 → `ssl`) | `smtp.zoho.com`, `no-reply@mondomaine.cd` |
 
-> **Vérification des comptes** : tous les comptes confirment leur **adresse e-mail** en cliquant sur un lien reçu par e-mail, ou avec « Vérifier avec Google ». Sans messagerie (SMTP) configurée, le serveur refuse de démarrer en exploitation. Votre agrégateur SMS n'est pas Africa's Talking : `SMS_PROVIDER=webhook`, `SMS_WEBHOOK_URL` (adresse https qui reçoit `{to, message}`) et `SMS_WEBHOOK_TOKEN`. Pour démarrer sans vérification (déconseillé) : `VERIFICATION=off`.
+> **Vérification des comptes** : les clients confirment leur **téléphone** (code OTP par SMS) et leur **e-mail** (lien reçu par e-mail, ou « Vérifier avec Google »). Sans SMS ni messagerie (SMTP) configurés, le serveur refuse de démarrer en exploitation. Votre agrégateur SMS n'est pas Africa's Talking : `SMS_PROVIDER=webhook`, `SMS_WEBHOOK_URL` (adresse https qui reçoit `{to, message}`) et `SMS_WEBHOOK_TOKEN`. Pour démarrer sans vérification (déconseillé) : `VERIFICATION=off`.
 
 Règles d'écriture : pas d'espace autour de `=`, pas de guillemets, et uniquement des lettres et des chiffres dans les mots de passe (les caractères `@ : / # %` posent problème). Le générateur de mots de passe de votre navigateur ou de votre gestionnaire de mots de passe, réglé sur « lettres et chiffres », fait l'affaire.
 
@@ -284,7 +284,7 @@ Les téléphones des agents utilisent la même adresse dans l'application Androi
 - [ ] **Administration → Sauvegardes** : état « À jour » après un clic sur **Sauvegarder maintenant**.
 - [ ] Hyper Backup est configuré et une première copie a réussi (section 9).
 - [ ] L'achat réel de 1 $ est confirmé et le billet a été scanné.
-- [ ] Un client test reçoit son lien de confirmation par e-mail et son compte est débloqué en cliquant dessus.
+- [ ] Un client test reçoit son code SMS **et** son lien e-mail ; le compte est débloqué après les deux.
 
 ![Vérification d'un compte organisateur : lien de confirmation par e-mail](images/guide/verification-organisateur.jpg)
 

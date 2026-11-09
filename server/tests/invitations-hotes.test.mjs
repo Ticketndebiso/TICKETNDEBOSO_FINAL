@@ -281,11 +281,20 @@ check(r.status === 400, 'téléphone invalide refusé');
 r = await g('POST', '/api/host/phone', { phone: '0993000001' });
 check(r.status === 409, 'téléphone déjà utilisé par un autre compte refusé', r.json);
 r = await g('POST', '/api/host/phone', { phone: '0994000222' });
-check(r.status === 200 && !r.json.user.mustVerify?.includes('phone'), '3.0.0 : l\'ajout du téléphone ne demande plus de SMS', r.json.user?.mustVerify);
+check(r.status === 200 && r.json.user.mustVerify?.includes('phone'), 'ajout du téléphone : vérification demandée', r.json.user?.mustVerify);
+await wait(200);
+r = await g('POST', '/api/host/kyc', kycBody());
+check(r.status === 403, 'tant que le téléphone n\'est pas vérifié, le compte est bloqué');
+r = await g('POST', '/api/verify/confirm', { channel: 'phone', code: '000000' });
+check(r.status === 400, 'mauvais code refusé');
+const gcode = codeFor('+243994000222');
+check(!!gcode, 'le code arrive par SMS');
+r = await g('POST', '/api/verify/confirm', { channel: 'phone', code: gcode });
+check(r.status === 200, 'téléphone vérifié par code', r.json);
 gv = (await g('GET', '/api/host/me')).json.verification;
-check(gv.phone.pending === false && gv.email.verified === true, 'état : e-mail vérifié par Google, téléphone sans code');
+check(gv.phone.verified === true && gv.phone.pending === false, 'état : téléphone vérifié');
 r = await g('POST', '/api/host/phone', { phone: '0994000222' });
-check(r.status === 409, 'même numéro : rien à refaire');
+check(r.status === 409, 'numéro déjà vérifié : rien à refaire');
 r = await g('POST', '/api/host/kyc', kycBody({ fullName: 'Marie Kabila Ngoy', idNumber: 'OB7654321' }));
 check(r.status === 201, 'après vérification : KYC possible (téléphone du compte utilisé)');
 check(db().users.find(u => u.googleSub === 'sub1').host.kyc.phone === '+243994000222', 'le KYC reprend le téléphone vérifié du compte');
@@ -293,11 +302,15 @@ r = await g('POST', '/api/host/email', { email: 'marie2@gmail.com' });
 check(r.status === 409 && /e-mail/i.test(r.json.error), 'e-mail : refusé si la messagerie n\'est pas configurée');
 r = await g('POST', '/api/host/email', { email: 'pas-un-mail' });
 check(r.status === 400, 'e-mail invalide refusé');
-// Compte téléphone : le changement de numéro n'exige plus de code SMS (3.0.0)
+// Compte téléphone : changement de numéro = nouvelle vérification
+await store.write(d => { for (const u of d.users) u.verifyCodes = undefined; }); // délai de renvoi (60 s) de l'inscription levé
 r = await hostC('POST', '/api/host/phone', { phone: '0995000333' });
-check(r.status === 200 && !r.json.user.mustVerify?.includes('phone'), 'changement de numéro : aucun SMS exigé');
+check(r.status === 200 && r.json.user.mustVerify?.includes('phone'), 'changement de numéro : nouvelle vérification exigée');
 r = await hostC('POST', `/api/host/events/${ev.id}/orders`, { mode: 'individual', guests: [{ name: 'X Y', phone: '0810000009' }] });
-check(r.status === 201, 'le nouveau numéro permet de commander', r.json);
+check(r.status === 403, 'numéro non vérifié : commande bloquée');
+await wait(200);
+r = await hostC('POST', '/api/verify/confirm', { channel: 'phone', code: codeFor('+243995000333') });
+check(r.status === 200, 'nouveau numéro vérifié', [r.status, r.json, codeFor('+243995000333'), sent.slice(-3)]);
 
 // ============ Actions complètes de l'hôte ============
 // Commande en attente : abandon
@@ -462,7 +475,7 @@ check(await rv('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' }) === 40
   check(pc.invitationPriceUSD === 0.62, 'le tarif de l\'invitation est publié (0,62 $)');
 }
 const acts2 = new Set(db().audit.map(z => z.action));
-check(['Téléphone modifié', 'Événement d\'hôte modifié', 'Événement d\'hôte annulé', 'Événement d\'hôte supprimé', 'SMS renvoyé', 'Relance des invités', 'Invitation corrigée', 'Commande d\'invitations abandonnée'].every(k => acts2.has(k)), 'journal d\'audit : toutes les nouvelles actions tracées');
+check(['Téléphone modifié', 'Téléphone vérifié', 'Événement d\'hôte modifié', 'Événement d\'hôte annulé', 'Événement d\'hôte supprimé', 'SMS renvoyé', 'Relance des invités', 'Invitation corrigée', 'Commande d\'invitations abandonnée'].every(k => acts2.has(k)), 'journal d\'audit : toutes les nouvelles actions tracées');
 check(verifyAudit(db()).ok, 'chaîne du journal toujours intacte');
 
 // --- Droit aux invitations et accès gratuit / payant ---

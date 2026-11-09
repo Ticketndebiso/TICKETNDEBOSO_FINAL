@@ -461,7 +461,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   }
   const confirmFails = new Map();
 
-  const VERIFY_PATHS = new Set(['/api/auth/me', '/api/auth/logout', '/api/auth/password', '/api/verify/send', '/api/verify/email', '/api/verify/google', '/api/me/donnees', '/api/me/supprimer']);
+  const VERIFY_PATHS = new Set(['/api/auth/me', '/api/auth/logout', '/api/auth/password', '/api/verify/send', '/api/verify/confirm', '/api/verify/email', '/api/verify/google', '/api/me/donnees', '/api/me/supprimer']);
   const TWO_FA_SETUP_PATHS = new Set(['/api/auth/me', '/api/auth/logout', '/api/auth/password', '/api/auth/confirm', '/api/auth/2fa/setup', '/api/auth/2fa/enable']);
   async function requireUser(req, { allowPasswordChange = false } = {}) {
     const s = await sessionUser(req);
@@ -471,7 +471,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     // données restent possibles (chemin normalisé).
     if (mustVerify(s.user).length) {
       if (!VERIFY_PATHS.has(new URL(req.url || '/', 'http://x').pathname)) {
-        throw Object.assign(new HttpError(403, 'Vérifiez d\'abord votre compte avec le lien reçu par e-mail.'), { extra: { needVerification: true, channels: mustVerify(s.user) } });
+        throw Object.assign(new HttpError(403, 'Vérifiez d\'abord votre compte (code reçu par SMS, lien reçu par e-mail).'), { extra: { needVerification: true, channels: mustVerify(s.user) } });
       }
       // Vérification en cours : elle passe avant la double authentification et l'écran d'accueil.
       if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'kolapass') throw new HttpError(403, 'Requête refusée.');
@@ -516,22 +516,29 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     return `${String(proto).split(',')[0]}://${String(host).split(',')[0]}`;
   };
 
-  /** Envoie le lien de vérification par e-mail (3.0.0 : plus de SMS). Lève une HttpError (limites, envoi impossible). */
+  /** Envoie la preuve demandée : code OTP par SMS (phone) ou lien par e-mail (email). Lève une HttpError (limites, envoi impossible). */
   async function sendCode(userId, channel, req) {
-    const r = await store.write(d => issueCode(d, userId, 'email'));
+    const r = await store.write(d => issueCode(d, userId, channel));
     if (r.error) throw Object.assign(new HttpError(r.status, r.error), { extra: r.retryInS ? { retryInS: r.retryInS } : {} });
     const u = store.read().users.find(x => x.id === userId);
     const brand = store.read().settings.brandName || 'Ticket Nde Biso';
-    const link = `${siteBase(req)}/verifier?t=${encodeURIComponent(`${u.id}.${r.code}`)}`;
     try {
-      const m = messageFor('email', link, brand);
-      await notifier.mail(u.email || u.login, m.subject, m.text);
+      if (channel === 'phone') await notifier.sms(u.phone, messageFor('phone', r.code, brand));
+      else {
+        const link = `${siteBase(req)}/verifier?t=${encodeURIComponent(`${u.id}.${r.code}`)}`;
+        const m = messageFor('email', link, brand);
+        await notifier.mail(u.email || u.login, m.subject, m.text);
+      }
     } catch (e) {
-      console.error(`Vérification : envoi de l'e-mail impossible pour ${u.login} :`, e.message);
-      await store.write(d => sendFailed(d, userId, 'email'));
-      throw new HttpError(502, 'L\'e-mail n\'a pas pu être envoyé : vérifiez l\'adresse ou réessayez dans un instant.');
+      console.error(`Vérification : envoi (${channel}) impossible pour ${u.login} :`, e.message);
+      await store.write(d => sendFailed(d, userId, channel));
+      throw new HttpError(502, channel === 'phone' ? 'Le SMS n\'a pas pu être envoyé : vérifiez le numéro ou réessayez dans un instant.' : 'L\'e-mail n\'a pas pu être envoyé : vérifiez l\'adresse ou réessayez dans un instant.');
     }
-    return { channel: 'email', sentTo: maskedDestination(u, 'email'), retryInS: 60 };
+    return { channel, sentTo: maskedDestination(u, channel), retryInS: 60 };
+  }
+  /** Envoie toutes les preuves en attente (SMS + e-mail), sans jamais faire échouer l'appelant. */
+  async function sendAllQuietly(userId, req) {
+    for (const c of mustVerify(store.read().users.find(x => x.id === userId))) await sendCodeQuietly(userId, c, req);
   }
   /** À l'inscription : premier envoi ; un échec n'empêche pas l'inscription (bouton « Renvoyer le lien »). */
   async function sendCodeQuietly(userId, channel, req) {
@@ -628,18 +635,18 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const created = await store.write(d => {
         const same = d.users.find(x => x.login === phone || normalizePhone(x.login) === phone);
         if (same) {
-          if (!(verificationOn && canTakeOver(d, same))) throw new HttpError(409, pendingChannels(same).length ? 'Un compte en attente de vérification existe avec ce numéro : connectez-vous pour valider le lien reçu par e-mail, ou réessayez dans 30 minutes.' : 'Un compte existe déjà avec ce numéro : connectez-vous.');
+          if (!(verificationOn && canTakeOver(d, same))) throw new HttpError(409, pendingChannels(same).length ? 'Un compte en attente de vérification existe avec ce numéro : connectez-vous pour saisir le code reçu par SMS et valider le lien reçu par e-mail, ou réessayez dans 30 minutes.' : 'Un compte existe déjà avec ce numéro : connectez-vous.');
           // Compte jamais vérifié (numéro saisi par quelqu'un d'autre ?) : remplacé par la nouvelle inscription.
           d.users = d.users.filter(x => x.id !== same.id);
           d.sessions = d.sessions.filter(x => x.userId !== same.id);
         }
         if (email && d.users.some(x => (String(x.email || '').toLowerCase() === email.toLowerCase() || String(x.login).toLowerCase() === email.toLowerCase()) && !(verificationOn && canTakeOver(d, x)))) throw new HttpError(409, 'Cette adresse e-mail est déjà utilisée par un autre compte : connectez-vous, ou utilisez une autre adresse.');
-        const u = { id: newId('cli'), name, login: phone, phone: `+${phone}`, email: email || undefined, role: CLIENT, passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: new Date().toISOString(), consentAt: new Date().toISOString(), privacyVersion: PRIVACY_VERSION, ...(verificationOn ? { verifyRequired: ['email'] } : {}) };
+        const u = { id: newId('cli'), name, login: phone, phone: `+${phone}`, email: email || undefined, role: CLIENT, passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: new Date().toISOString(), consentAt: new Date().toISOString(), privacyVersion: PRIVACY_VERSION, ...(verificationOn ? { verifyRequired: ['phone', 'email'] } : {}) };
         d.users.push(u);
         return u;
       });
       const cookie = await createSession(res, created.id);
-      if (verificationOn) await sendCodeQuietly(created.id, 'email', req);
+      if (verificationOn) await sendAllQuietly(created.id, req);
       return send(res, 201, { user: selfView(store.read().users.find(x => x.id === created.id)) }, { 'Set-Cookie': cookie });
     }
 
@@ -810,7 +817,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const verification = {
         enabled: verificationOn, mailReady: !!(notifier && (notifier.mailReady ?? notifier.mode !== 'off')),
         google: !!user.googleSub,
-        phone: { value: user.phone ? maskedDestination(user, 'phone') : '', verified: !!user.phoneVerifiedAt, pending: false },
+        phone: { value: user.phone ? maskedDestination(user, 'phone') : '', verified: !!user.phoneVerifiedAt, pending: mustVerify(user).includes('phone') },
         email: { value: user.email ? maskedDestination(user, 'email') : '', verified: !!user.emailVerifiedAt, pending: mustVerify(user).includes('email') },
         kyc: kycStatusOf(user),
       };
@@ -867,13 +874,12 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       await store.write(d => {
         const me = d.users.find(x => x.id === user.id);
         if (d.users.some(x => x.id !== me.id && same(x))) throw new HttpError(409, isPhone ? 'Ce numéro est déjà utilisé par un autre compte.' : 'Cette adresse est déjà utilisée par un autre compte.');
-        if (isPhone ? me.phone === value : (me.email === value && me.emailVerifiedAt)) throw new HttpError(409, 'Déjà vérifié.');
+        if (isPhone ? (me.phone === value && me.phoneVerifiedAt) : (me.email === value && me.emailVerifiedAt)) throw new HttpError(409, 'Déjà vérifié.');
         if (isPhone) { me.phone = value; me.phoneVerifiedAt = undefined; } else { me.email = value; me.emailVerifiedAt = undefined; }
-        // 3.0.0 : seul l'e-mail est vérifié (par lien) ; changer de téléphone n'exige plus de SMS.
-        if (verificationOn && !isPhone) me.verifyRequired = [...new Set([...(me.verifyRequired || []), 'email'])];
+        if (verificationOn) me.verifyRequired = [...new Set([...(me.verifyRequired || []), isPhone ? 'phone' : 'email'])];
         audit(d, me, isPhone ? 'Téléphone modifié' : 'E-mail modifié', me.id);
       });
-      if (verificationOn && !isPhone) await sendCodeQuietly(user.id, 'email', req);
+      if (verificationOn) await sendCodeQuietly(user.id, isPhone ? 'phone' : 'email', req);
       return send(res, 200, { user: selfView(store.read().users.find(x => x.id === user.id)) });
     }
     if (p === '/api/host/orders' && m === 'GET') {
@@ -1228,9 +1234,25 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     }
     if (p === '/api/verify/send' && m === 'POST') {
       const { user } = await requireUser(req);
-      if (!mustVerify(user).includes('email')) throw new HttpError(400, 'Rien à vérifier : ce compte est déjà vérifié.');
-      if (!user.email && !String(user.login).includes('@')) throw new HttpError(400, 'Indiquez d\'abord votre adresse e-mail.');
-      return send(res, 200, await sendCode(user.id, 'email', req));
+      const body = await readBody(req);
+      const pending = mustVerify(user);
+      const channel = ['phone', 'email'].includes(body.channel) ? body.channel : pending[0];
+      if (!channel || !pending.includes(channel)) throw new HttpError(400, 'Rien à vérifier : ce compte est déjà vérifié.');
+      if (channel === 'email' && !user.email && !String(user.login).includes('@')) throw new HttpError(400, 'Indiquez d\'abord votre adresse e-mail.');
+      return send(res, 200, await sendCode(user.id, channel, req));
+    }
+    // Code SMS (OTP) saisi par l'utilisateur : prouve que le numéro lui appartient.
+    if (p === '/api/verify/confirm' && m === 'POST') {
+      const { user } = await requireUser(req);
+      const body = await readBody(req);
+      if (body.channel !== 'phone') throw new HttpError(400, 'Le e-mail se confirme avec le lien reçu.');
+      const r = await store.write(d => {
+        const out = checkCode(d, user.id, 'phone', String(body.code ?? '').trim());
+        if (out.ok) audit(d, d.users.find(x => x.id === user.id), 'Téléphone vérifié', user.login);
+        return out;
+      });
+      if (r.error) throw new HttpError(r.status, r.error);
+      return send(res, 200, { user: selfView(store.read().users.find(x => x.id === user.id)) });
     }
     const vm = /^\/api\/users\/([\w-]+)\/verify$/.exec(p);
     if (vm && m === 'POST') {

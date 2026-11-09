@@ -54,7 +54,7 @@ export function preflight(env) {
   need(key.length >= 32 && !/CHANGEZ|REMPLAC/i.test(key), 'TNB_DATA_KEY de 32 caractères ou plus', 'TNB_DATA_KEY : 32 caractères minimum (openssl rand -hex 32). Ne la changez jamais ensuite et gardez une copie hors du serveur.');
   if (key) warn(new Set(key).size >= 10, 'TNB_DATA_KEY a très peu de caractères différents : générez-la avec openssl rand -hex 32.');
   // SMS, e-mail et mode de vérification : exactement les mêmes règles que le démarrage du serveur.
-  try { const n = createNotifier(env, { strict: true }); for (const t of n.problems) blocking.push(t); if (!n.problems.length) ok.push('vérification des comptes par lien e-mail configurée'); } catch (e) { blocking.push(`Messagerie : ${e.message}`); }
+  try { const n = createNotifier(env, { strict: true }); for (const t of n.problems) blocking.push(t); if (!n.problems.length) ok.push('vérification des comptes (code SMS, lien e-mail) configurée'); } catch (e) { blocking.push(`Messagerie : ${e.message}`); }
   // Invitations numériques (2.13.0) : l'invité reçoit son lien PAR SMS, et ce lien est construit avec PUBLIC_URL.
   const smsOk = env.SMS_PROVIDER === 'africastalking' ? !!(env.AT_USERNAME && env.AT_API_KEY) : env.SMS_PROVIDER === 'webhook' ? /^https:\/\//.test(env.SMS_WEBHOOK_URL || '') : false;
   warn(smsOk, 'Aucun service SMS configuré (SMS_PROVIDER) : les invités ne recevront ni leur invitation ni le lien de confirmation, et l\'organisateur sans compte ne recevra pas son lien personnel.');
@@ -63,7 +63,7 @@ export function preflight(env) {
   warn(!env.GOOGLE_CLIENT_ID || /^[\w-]+\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID), 'GOOGLE_CLIENT_ID n\'a pas la forme attendue (xxxx.apps.googleusercontent.com) : « Continuer avec Google » ne fonctionnera pas.');
   warn(!!env.BACKUP_DIR, 'BACKUP_DIR non défini : les sauvegardes utiliseront le dossier par défaut.');
   warn(!!env.BACKUP_MIRROR_DIR, 'BACKUP_MIRROR_DIR non défini : aucune copie des sauvegardes sur un second disque (gardez au moins une copie hors du serveur).');
-  warn(env.VERIFICATION !== 'off', 'VERIFICATION=off : les comptes inscrits ne sont pas vérifiés (ni lien e-mail, ni Google).');
+  warn(env.VERIFICATION !== 'off', 'VERIFICATION=off : les comptes inscrits ne sont pas vérifiés (ni SMS, ni lien e-mail, ni Google).');
   warn(env.NODE_ENV === 'production', 'NODE_ENV=production conseillé.');
   return { blocking, warnings, ok };
 }

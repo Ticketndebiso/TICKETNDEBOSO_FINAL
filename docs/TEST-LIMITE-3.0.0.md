@@ -25,8 +25,8 @@ Informez les participants qu'il s'agit d'une phase pilote (message SMS ou affich
 3. **MySQL 8** ou MariaDB (fourni dans Docker, route A).
 4. **Clé `TNB_DATA_KEY`** générée avec `openssl rand -hex 32`, **recopiée hors du serveur** (coffre-fort de mots de passe). Sans elle, les sauvegardes sont irrécupérables.
 5. **Compte marchand FlexPay** en mode `live`, avec l'adresse de retour `https://<votre domaine>/api/payments/flexpay/callback` déclarée chez FlexPay.
-6. **Fournisseur de SMS** (Africa's Talking ou votre agrégateur) avec un nom d'expéditeur validé, et du crédit : il sert aux invitations et rappels, plus à la vérification des comptes.
-7. **Messagerie e-mail (SMTP)** : obligatoire, elle envoie le lien de vérification de chaque nouveau compte (3.0.0 : plus de code SMS). Facultatif : `GOOGLE_CLIENT_ID` pour « Vérifier avec Google ».
+6. **Fournisseur de SMS** (Africa's Talking ou votre agrégateur) avec un nom d'expéditeur validé, et du crédit : il envoie le code OTP de vérification des téléphones, les invitations et les rappels.
+7. **Messagerie e-mail (SMTP)** : obligatoire, elle envoie le lien de vérification de chaque nouveau compte. Facultatif : `GOOGLE_CLIENT_ID` pour « Vérifier avec Google ».
 8. **Téléphones Android** des agents (Android 7 ou plus) avec appareil photo qui fonctionne.
 9. **Carte bancaire ou Mobile Money** pour vos propres paiements de test.
 10. **Sauvegarde** : un endroit hors du serveur où copier les sauvegardes (`BACKUP_MIRROR_DIR` ou copie manuelle).
@@ -69,8 +69,8 @@ Faites chaque scénario avec de vrais téléphones et notez le résultat.
 | 11 | Couper le Wi-Fi du téléphone de l'agent | « Connexion requise » (sauf si le hors ligne est autorisé pour l'événement) |
 | 12 | Se connecter avec 6 mauvais mots de passe | Limitation de débit, pas de blocage définitif du compte légitime |
 | 13 | Ouvrir « Revenus invitations » (Chef d'entreprise ou administrateur) après le paiement du scénario 3 | Revenu = 0,62 $ × invitations payées ; l'événement et son créateur (nom, téléphone) apparaissent ; l'export CSV s'ouvre |
-| 14 | Créer un compte client avec une adresse Gmail | Compte bloqué, e-mail reçu avec un lien ; « Confirmer » sur la page débloque le compte ; l'achat devient possible |
-| 15 | Idem, puis « Vérifier avec Google » avec le compte Google de la même adresse | Compte débloqué tout de suite ; une autre adresse Google est refusée |
+| 14 | Créer un compte client avec une adresse Gmail | Compte bloqué ; SMS reçu avec un code à 6 chiffres et e-mail reçu avec un lien ; code saisi puis « Confirmer » sur la page : l'achat devient possible |
+| 15 | Idem, puis « Vérifier avec Google » avec le compte Google de la même adresse | E-mail validé tout de suite (une autre adresse Google est refusée) ; le code SMS reste à saisir |
 
 Si un paiement réel n'est pas confirmé ou n'émet pas le billet, **arrêtez** et analysez le journal d'audit avant de continuer.
 
@@ -109,7 +109,7 @@ Si un paiement réel n'est pas confirmé ou n'émet pas le billet, **arrêtez** 
 - **Un seul événement et un seul organisateur** : un problème reste isolé.
 - **Petits montants** : tant que le rapprochement n'a pas été fait, ne dépassez pas quelques centaines de dollars encaissés.
 - **Gardez la double authentification** (`REQUIRE_2FA=true`) pour l'administration et les organisateurs.
-- **Surveillez le crédit SMS** : sans SMS, pas d'envoi des invitations (la vérification des comptes passe par l'e-mail). Prévoyez 3 à 4 SMS par invitation (lien, rappel, éventuelle régénération).
+- **Surveillez le crédit SMS** : sans SMS, ni vérification de compte ni envoi des invitations. Prévoyez 3 à 4 SMS par invitation (lien, rappel, éventuelle régénération).
 - **Invitations sans compte** : le risque d'abus (créations en masse) est limité par des plafonds, le paiement préalable et la purge à 24 h. Pendant le pilote, surveillez le nombre d'hôtes non payés dans le tableau de bord ; si un abus apparaît, ajoutez un code SMS avant paiement.
 - **Remboursements** : décidez avant le pilote de la règle (les invitations émises ne sont pas remboursées ; l'annulation d'un événement rembourse les billets). Affichez-la sur la page Tarifs.
 - **Mises à jour** : n'installez aucune mise à jour dans les 48 h avant l'événement. Pour le reste, utilisez `deploy/mettre-a-jour.sh` (sauvegarde et retour arrière automatiques).
