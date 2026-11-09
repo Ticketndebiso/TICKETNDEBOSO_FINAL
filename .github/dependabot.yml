@@ -1,0 +1,14 @@
+# Surveillance automatique des dépendances (3.0.1) : une demande de fusion est ouverte quand une bibliothèque, une action
+# GitHub ou l'image Docker de base a une mise à jour ou un correctif de sécurité.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: monthly }

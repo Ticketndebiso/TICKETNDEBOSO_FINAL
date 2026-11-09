@@ -54,6 +54,8 @@ jobs:
         run: node server/tests/archives.test.mjs
       - name: Vérification des comptes 2.4.0 (SMS, e-mail, SMTP STARTTLS, Africa's Talking, limites)
         run: node server/tests/verification.test.mjs
+      - name: Capacité et performance 3.0.1 (lectures, connexions, achats simultanés sans survente, 50 000 billets)
+        run: node server/tests/capacite.test.mjs
       - name: Compteur de visiteurs 2.4.2 (jour, semaine, mois, robots, plafond, sans donnée personnelle)
         run: node server/tests/visites.test.mjs
       - name: Filtrage des entrées 2.5.0 (achats, guichet, reversements, coordonnées de transfert)

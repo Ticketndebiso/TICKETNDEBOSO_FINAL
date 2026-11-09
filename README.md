@@ -31,6 +31,14 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 3.0.1 — test global final, sécurité des données, capacité et performance
+
+- **Test global** : 43 suites autonomes, **1 933 vérifications, 0 échec** (l'API, Android et MySQL se rejouent en CI).
+- **Capacité et performance** (`npm run test:capacite`) : environ 1 500 lectures/s, 23 connexions/s sur 2 cœurs (hachage volontairement lent), 600 à 870 commandes/s, 150 acheteurs pour 100 places sans survente, 50 000 billets en base (15 à 28 Mo, rechargement 0,3 s). Dimensionnement conseillé dans [docs/PRODUCTION.md](docs/PRODUCTION.md) (7 bis).
+- **Correction** : les rappels FlexPay arrivés en pic (au-delà de 3 simultanés) étaient abandonnés puis rattrapés 30 s plus tard ; ils sont maintenant mis en file et traités 3 par 3, et le balayage de fond vérifie 60 commandes par passage (avant : 20). Test : 100 billets émis sur 100 (avant : 26 en 10 s).
+- **Sécurité des données** : audit final dans [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md) (3 septies) ; surveillance automatique des dépendances (`.github/dependabot.yml`) ; risque à traiter : générer le fichier `package-lock.json`.
+- **Rapport de mise en production** mis à jour : [docs/RAPPORT-MISE-EN-PRODUCTION.md](docs/RAPPORT-MISE-EN-PRODUCTION.md) (2 ter).
+
 ## Nouveautés 3.0.0 — version finale : application Android et mise en ligne pour un test limité
 
 - **Application Android des agents** : l'écran de scan comprend les invitations des hôtes. « **INVITATION OK** » à l'entrée, « **TROP TÔT** » (entrée ouverte 12 h avant l'événement) et « **INVITATION EXPIRÉE** » (48 h après), avec l'heure d'ouverture ; alerte quand l'invité avait **décliné** sa présence ; la fenêtre d'entrée est aussi contrôlée **hors ligne**.
@@ -56,7 +64,7 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 - **Test de sécurité de bout en bout** `securite-invitations.test.mjs` (96 vérifications) : 11 étapes, de la création de l'événement à l'entrée de l'invité.
 - **Déploiement amélioré** : `deploy/verifier-deploiement.sh` (19 contrôles d'un site en ligne), `deploy/mettre-a-jour.sh` (sauvegarde, construction, santé, contrôle, **retour arrière automatique**), `preflight` étendu (SMS, `PUBLIC_URL`, `GOOGLE_CLIENT_ID`), `GOOGLE_CLIENT_ID` dans tous les modèles de configuration.
 - **Cartographie de l'application** (Word) : [docs/word/](docs/word/) avec le rapport de sécurité et d'analyse.
-- **Rapport de mise en production** : [docs/RAPPORT-MISE-EN-PRODUCTION.md](docs/RAPPORT-MISE-EN-PRODUCTION.md) (conclusion, risques restants, liste de passage). 42 suites autonomes, 1 895 vérifications, 0 échec (l'API, Android et MySQL se rejouent avec un serveur ou une base : voir CI).
+- **Rapport de mise en production** : [docs/RAPPORT-MISE-EN-PRODUCTION.md](docs/RAPPORT-MISE-EN-PRODUCTION.md) (conclusion, risques restants, liste de passage). 43 suites autonomes, 1 933 vérifications, 0 échec (l'API, Android et MySQL se rejouent avec un serveur ou une base : voir CI).
 
 ## Nouveautés 2.12.0 — encaissements durcis, prêt pour la production
 
