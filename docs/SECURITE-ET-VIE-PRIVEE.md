@@ -517,3 +517,21 @@ Parcours évalué étape par étape par `securite-invitations.test.mjs` (96 vér
 ## 3 quinquies. Application Android des agents : invitations (3.0.0)
 
 La réponse au scan indique maintenant s'il s'agit d'une invitation, si l'invité avait décliné et l'heure d'ouverture de l'entrée. L'application les affiche sans rien décider elle-même : **le serveur reste l'autorité** (signature du QR, fenêtre d'entrée, double passage). Hors ligne, l'application applique la même fenêtre d'entrée à partir de la date de l'événement mise en cache, et le serveur revérifie à la synchronisation. Le code Android est compilé par GitHub Actions ; le scan doit être essayé sur un vrai téléphone avant le pilote ([TEST-LIMITE-3.0.0.md](TEST-LIMITE-3.0.0.md)).
+
+## 3 sexies. Vérification des comptes par lien e-mail ou Google (3.0.0)
+
+**Changement** : le code à 6 chiffres envoyé par SMS est remplacé par un **lien envoyé par e-mail**, ou par « Vérifier avec Google ».
+
+| Point | Choix |
+|---|---|
+| Lien | jeton aléatoire de 256 bits, stocké **haché** (jamais en clair), à usage unique, valable 24 h |
+| Ouverture du lien | la page `/verifier` demande de **cliquer sur « Confirmer »** : les antivirus et messageries qui « visitent » les liens ne valident donc rien |
+| Limites | 60 s entre deux envois, 5 envois par heure, 5 essais faux puis nouveau lien obligatoire |
+| Google | le jeton est contrôlé par le serveur auprès de Google ; l'adresse Google doit être **la même** que celle du compte ; un compte Google ne valide qu'un seul compte |
+| Inscription | l'e-mail est obligatoire ; une adresse déjà utilisée est refusée ; la règle des 30 minutes pour reprendre un compte jamais vérifié est conservée |
+| Anciens comptes | un compte qui devait vérifier son téléphone doit maintenant renseigner et vérifier une adresse e-mail |
+| Journal d'audit | « E-mail vérifié (lien) », « E-mail vérifié (Google) », « Vérification manuelle » |
+
+**Risques résiduels (acceptés)** : (1) le **numéro de téléphone n'est plus prouvé** : quelqu'un peut inscrire le numéro d'un autre ; les achats restent protégés par l'e-mail vérifié et le paiement Mobile Money (qui, lui, prouve la détention du téléphone) ; (2) la messagerie (SMTP) devient **indispensable** en exploitation : sans elle, le serveur refuse de démarrer ; (3) un mauvais lien ou un courrier classé indésirable bloque l'inscription : « Renvoyer le lien », « Mauvaise adresse ? » et la vérification manuelle par l'administrateur sont prévus.
+
+Test : `node server/tests/verification.test.mjs` (60 vérifications).

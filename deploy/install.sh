@@ -23,11 +23,11 @@ demander() { local q="$1" def="${2:-}" r; if [ -n "$def" ]; then read -r -p "$q 
 # ---------------------------------------------------------------------------------------------
 # Messagerie (SMS et e-mail) : obligatoire en exploitation, sinon VERIFICATION=off écrit clairement.
 # Sans elle, le serveur refuserait de démarrer (APP_ENV=production) ; avec VERIFICATION=off il démarre,
-# mais aucun code de vérification ni e-mail (reversements, clôtures) n'est envoyé : à compléter vite.
+# mais aucun e-mail de vérification (lien) ni invitation par SMS (reversements, clôtures) n'est envoyé : à compléter vite.
 # ---------------------------------------------------------------------------------------------
 demander_messagerie() {
   echo
-  echo "SMS (codes de vérification) — compte Africa's Talking. Laissez vide pour compléter plus tard :"
+  echo "SMS (invitations, rappels) — compte Africa's Talking. Laissez vide pour compléter plus tard :"
   demander "AT_USERNAME" ""; AT_USER="$REPONSE"; AT_KEY=""
   if [ -n "$AT_USER" ]; then read -r -s -p "AT_API_KEY (ne s'affiche pas) : " AT_KEY; echo; fi
   echo "E-mail (service financier, organisateurs) — serveur SMTP de votre messagerie. Laissez vide pour plus tard :"

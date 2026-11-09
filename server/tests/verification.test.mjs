@@ -1,6 +1,6 @@
-// Vérification des comptes inscrits en ligne : téléphone (SMS) des clients, téléphone + e-mail des organisateurs.
-// Codes, limites, blocage tant que le compte n'est pas vérifié, reprise d'un compte jamais vérifié, vérification
-// manuelle par l'administrateur ; envoi réel : client SMTP (STARTTLS, authentification), Africa's Talking, webhook.
+// Vérification des comptes (3.0.0) : lien reçu par e-mail ou « Vérifier avec Google » (plus de code SMS).
+// Lien à usage unique, expiration, limites d'envoi, blocage tant que le compte n'est pas vérifié, reprise d'un compte
+// jamais vérifié, vérification manuelle par l'administrateur ; envoi réel : client SMTP (STARTTLS), Africa's Talking, webhook.
 // Autonome : node server/tests/verification.test.mjs
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -36,87 +36,131 @@ let failSms = false;
 const notifier = {
   mode: 'on', problems: [], describe: 'test',
   sms: async (to, text) => { if (failSms) throw new Error('passerelle SMS en panne'); sent.push({ kind: 'sms', to, text }); },
-  mail: async (to, subject, text) => { sent.push({ kind: 'mail', to, subject, text }); },
+  mail: async (to, subject, text) => { if (failSms) throw new Error('messagerie en panne'); sent.push({ kind: 'mail', to, subject, text }); },
 };
-const lastCode = (kind, to) => { const m = [...sent].reverse().find(x => x.kind === kind && x.to === to); return m && /(\d{6})/.exec(m.text)[1]; };
+const lastLink = to => { const m = [...sent].reverse().find(x => x.kind === 'mail' && x.to === to); const x = m && /\/verifier\?t=([^\s]+)/.exec(m.text); return x && decodeURIComponent(x[1]); };
+const googleVerify = async cred => { if (!String(cred).startsWith('google-ok:')) throw Object.assign(new Error('Jeton Google invalide.'), { status: 401 }); const [, sub, email, name] = cred.split(':'); return { sub, email, name }; };
 
 const store = createMemoryStore();
-const srv = await listen(createApp({ store, setupCode: 'code', trustProxy: true, payment: createPaymentProvider({}), notifier }));
+const srv = await listen(createApp({ store, setupCode: 'code', trustProxy: true, payment: createPaymentProvider({}), notifier, googleVerify, baseUrl: 'https://tnb.test' }));
 const B = `http://127.0.0.1:${srv.address().port}`;
 const admin = client(B);
 await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026' , team: TEAM });
 const ev = (await admin('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert', venue: 'Stade', eventDate: new Date(Date.now() + 9e8).toISOString(), standardPriceUSD: 10, standardCap: 100 })).json.result;
 ok((await admin('GET', '/api/auth/me')).json.user.mustVerify.length === 0, 'administrateur (créé à l\'installation) : aucune vérification demandée');
 
-// ----- Client : SMS -----
+// ----- Client : lien e-mail -----
 const c1 = client(B);
 let r = await c1('POST', '/api/public/register', { name: 'Marie Kabila', phone: '0812345678', password: 'Fleuve-2026-ok', acceptPrivacy: true });
-ok(r.status === 201 && r.json.user.mustVerify.join() === 'phone' && /^\+24381•••••78$/.test(r.json.user.verifyTo.phone), 'inscription client : téléphone à vérifier, numéro masqué', r.json);
-ok(sent.length === 1 && sent[0].kind === 'sms' && sent[0].to === '+243812345678' && /code de vérification est \d{6}/.test(sent[0].text), 'SMS envoyé automatiquement à l\'inscription');
-ok(!JSON.stringify(r.json).includes(lastCode('sms', '+243812345678')) && !JSON.stringify(store.read().users).includes(lastCode('sms', '+243812345678')), 'le code n\'apparaît ni dans la réponse ni en clair dans la base');
+ok(r.status === 400 && /e-mail/.test(r.json.error), 'inscription sans e-mail : refusée (le lien doit pouvoir être envoyé)');
+r = await c1('POST', '/api/public/register', { name: 'Marie Kabila', phone: '0812345678', email: 'marie@gmail.com', password: 'Fleuve-2026-ok', acceptPrivacy: true });
+ok(r.status === 201 && r.json.user.mustVerify.join() === 'email' && r.json.user.verifyTo.email === 'm•••@gmail.com', 'inscription client : e-mail à vérifier, adresse masquée', r.json);
+ok(sent.length === 1 && sent[0].kind === 'mail' && sent[0].to === 'marie@gmail.com' && /^https:\/\/tnb\.test\/verifier\?t=/.test(/https?:\/\/\S+/.exec(sent[0].text)[0]) && !sent.some(x => x.kind === 'sms'), 'lien envoyé par e-mail à l\'inscription, aucun SMS');
+const link1 = lastLink('marie@gmail.com');
+ok(!JSON.stringify(r.json).includes(link1.split('.')[1]) && !JSON.stringify(store.read().users).includes(link1.split('.')[1]), 'le jeton n\'apparaît ni dans la réponse ni en clair dans la base');
 r = await c1('POST', '/api/orders', { eventId: ev.id, tierName: 'Standard', quantity: 1, method: 'mobile' });
 ok(r.status === 403 && r.json.needVerification === true, 'compte non vérifié : achat refusé (needVerification)');
 r = await c1('GET', '/api/state');
 ok(r.status === 403 && r.json.needVerification, 'compte non vérifié : données refusées');
-r = await c1('GET', '/api/auth/../state');
-ok(r.status === 403 || r.status === 404 || r.status === 401, 'chemin piégé : pas d\'accès sans vérification');
-r = await c1('POST', '/api/verify/send', { channel: 'phone' });
-ok(r.status === 429 && r.json.retryInS > 0, 'renvoi immédiat refusé (60 s entre deux codes)');
-for (let i = 4; i >= 1; i--) {
-  r = await c1('POST', '/api/verify/confirm', { channel: 'phone', code: '000000' });
-}
-ok(r.status === 400 && /1 essai restant/.test(r.json.error), 'codes faux comptés (essais restants annoncés)', r.json);
-const good = lastCode('sms', '+243812345678');
-r = await c1('POST', '/api/verify/confirm', { channel: 'phone', code: good === '000001' ? '000002' : '000001' });
-r = await c1('POST', '/api/verify/confirm', { channel: 'phone', code: good });
-ok(r.status === 429 && /Trop d'essais/.test(r.json.error), '5 essais faux : même le bon code est refusé, il faut un nouveau code');
-await store.write(d => { d.users.find(u => u.login === '243812345678').verifyCodes.phone.lastSent = Date.now() - 61_000; });
-r = await c1('POST', '/api/verify/send', { channel: 'phone' });
-ok(r.status === 200 && r.json.sentTo === '+24381•••••78', 'nouveau code envoyé après 60 s');
-const code2 = lastCode('sms', '+243812345678');
-await store.write(d => { d.users.find(u => u.login === '243812345678').verifyCodes.phone.exp = Date.now() - 1; });
-r = await c1('POST', '/api/verify/confirm', { channel: 'phone', code: code2 });
-ok(r.status === 400 && /expiré/.test(r.json.error), `code expiré refusé (validité ${CODE_TTL_MS / 60000} min)`);
-await store.write(d => { const v = d.users.find(u => u.login === '243812345678').verifyCodes.phone; v.exp = Date.now() + 60_000; });
-r = await c1('POST', '/api/verify/confirm', { channel: 'phone', code: code2 });
-ok(r.status === 200 && r.json.user.mustVerify.length === 0 && r.json.user.phoneVerifiedAt, 'bon code : téléphone vérifié');
+r = await c1('POST', '/api/verify/send', {});
+ok(r.status === 429 && r.json.retryInS > 0, 'renvoi immédiat refusé (60 s entre deux liens)');
+const anon = client(B);
+r = await anon('POST', '/api/public/verify-link', { t: 'n.importe' });
+ok(r.status === 400, 'lien mal formé refusé');
+const uid1 = link1.split('.')[0];
+for (let i = 4; i >= 1; i--) r = await anon('POST', '/api/public/verify-link', { t: `${uid1}.${'A'.repeat(43)}` });
+ok(r.status === 400 && /1 essai restant/.test(r.json.error), 'liens faux comptés (essais restants annoncés)', r.json);
+r = await anon('POST', '/api/public/verify-link', { t: `${uid1}.${'B'.repeat(43)}` });
+r = await anon('POST', '/api/public/verify-link', { t: link1 });
+ok(r.status === 429 && /Trop d'essais/.test(r.json.error), '5 essais faux : même le bon lien est refusé, il faut un nouveau lien');
+await store.write(d => { d.users.find(u => u.login === '243812345678').verifyCodes.email.lastSent = Date.now() - 61_000; });
+r = await c1('POST', '/api/verify/send', {});
+ok(r.status === 200 && r.json.sentTo === 'm•••@gmail.com', 'nouveau lien envoyé après 60 s');
+const link2 = lastLink('marie@gmail.com');
+ok(link2 !== link1, 'chaque envoi produit un lien différent');
+await store.write(d => { d.users.find(u => u.login === '243812345678').verifyCodes.email.exp = Date.now() - 1; });
+r = await anon('POST', '/api/public/verify-link', { t: link2 });
+ok(r.status === 400 && /expiré/.test(r.json.error), `lien expiré refusé (validité ${CODE_TTL_MS / 3600000} h)`);
+await store.write(d => { d.users.find(u => u.login === '243812345678').verifyCodes.email.exp = Date.now() + 60_000; });
+r = await anon('POST', '/api/public/verify-link', { t: link2 });
+ok(r.status === 200 && r.json.ok === true, 'bon lien : e-mail vérifié (sans session : ouvert depuis le téléphone ou un autre navigateur)');
+const me1 = (await c1('GET', '/api/auth/me')).json.user;
+ok(me1.mustVerify.length === 0 && me1.emailVerifiedAt, 'le compte n\'est plus bloqué');
+r = await anon('POST', '/api/public/verify-link', { t: link2 });
+ok(r.status >= 400, 'lien à usage unique : réutilisation refusée');
 r = await c1('POST', '/api/orders', { eventId: ev.id, tierName: 'Standard', quantity: 1, method: 'mobile' });
 ok(r.status === 201, 'compte vérifié : achat possible');
-r = await c1('POST', '/api/verify/send', { channel: 'phone' });
-ok(r.status === 400, 'compte déjà vérifié : plus de code envoyé');
-ok(store.read().audit.some(a => a.action === 'Téléphone vérifié'), 'vérification tracée dans le journal d\'audit');
+r = await c1('POST', '/api/verify/send', {});
+ok(r.status === 400, 'compte déjà vérifié : plus de lien envoyé');
+ok(store.read().audit.some(a => a.action === 'E-mail vérifié (lien)'), 'vérification tracée dans le journal d\'audit');
 
 // Limite horaire des envois
 const c2 = client(B);
-await c2('POST', '/api/public/register', { name: 'Paul Mbala', phone: '0991112233', password: 'Matadi-2026-ok', acceptPrivacy: true });
+await c2('POST', '/api/public/register', { name: 'Paul Mbala', phone: '0991112233', email: 'paul@example.cd', password: 'Matadi-2026-ok', acceptPrivacy: true });
 let lastStatus = 0;
 for (let i = 0; i < 6; i++) {
-  await store.write(d => { const v = d.users.find(u => u.login === '243991112233').verifyCodes.phone; v.lastSent = Date.now() - 61_000; });
-  lastStatus = (await c2('POST', '/api/verify/send', { channel: 'phone' })).status;
+  await store.write(d => { const v = d.users.find(u => u.login === '243991112233').verifyCodes.email; v.lastSent = Date.now() - 61_000; });
+  lastStatus = (await c2('POST', '/api/verify/send', {})).status;
 }
-ok(lastStatus === 429, 'au plus 5 codes par heure (coût des SMS, harcèlement d\'un numéro)');
+ok(lastStatus === 429, 'au plus 5 liens par heure (harcèlement d\'une boîte e-mail)');
 
-// SMS en panne : l'inscription réussit, l'envoi peut être retenté tout de suite
+// Adresse déjà prise par un autre compte
+r = await client(B)('POST', '/api/public/register', { name: 'Clone', phone: '0997000000', email: 'MARIE@gmail.com', password: 'Clone-Mot-2026x', acceptPrivacy: true });
+ok(r.status === 409, 'e-mail déjà utilisé par un compte vérifié : refusé');
+
+// ----- Vérifier avec Google -----
+const cg = client(B);
+await cg('POST', '/api/public/register', { name: 'Gaby Lumu', phone: '0824445566', email: 'gaby@gmail.com', password: 'Gaby-Lumu-2026x', acceptPrivacy: true });
+r = await cg('POST', '/api/verify/google', { credential: 'faux' });
+ok(r.status === 401, 'Google : jeton invalide refusé');
+r = await cg('POST', '/api/verify/google', { credential: 'google-ok:subX:autre@gmail.com:Autre' });
+ok(r.status === 409 && /même adresse/.test(r.json.error), 'Google : une autre adresse e-mail ne valide pas le compte');
+ok((await cg('GET', '/api/auth/me')).json.user.mustVerify.length === 1, 'compte toujours à vérifier après un échec Google');
+r = await cg('POST', '/api/verify/google', { credential: 'google-ok:subG:Gaby@gmail.com:Gaby' });
+ok(r.status === 200 && r.json.user.mustVerify.length === 0, 'Google : même adresse (casse ignorée) : compte vérifié tout de suite');
+ok(store.read().users.find(u => u.login === '243824445566').emailVerifiedBy === 'google' && store.read().audit.some(a => a.action === 'E-mail vérifié (Google)'), 'Google : méthode enregistrée et tracée');
+const ch = client(B);
+await ch('POST', '/api/public/register', { name: 'Hugo', phone: '0825556677', email: 'hugo@gmail.com', password: 'Hugo-Mot-2026xy', acceptPrivacy: true });
+r = await ch('POST', '/api/verify/google', { credential: 'google-ok:subG:hugo@gmail.com:Hugo' });
+ok(r.status === 409 && /déjà lié/.test(r.json.error), 'Google : un même compte Google ne valide pas deux comptes');
+
+// Ancien compte (inscrit avec le téléphone seul) : doit donner son e-mail
+await store.write(d => { d.users.push({ id: 'cli-tel', name: 'Tel Seul', login: '243826667788', phone: '+243826667788', role: 'client', passwordHash: d.users.find(u => u.login === '243812345678').passwordHash, active: true, createdAt: new Date().toISOString(), verifyRequired: ['phone'] }); });
+const ct = client(B);
+r = await ct('POST', '/api/auth/login', { login: '0826667788', password: 'Fleuve-2026-ok' });
+ok(r.status === 200 && r.json.user.mustVerify.join() === 'email' && !r.json.user.verifyTo.email, 'ancien compte à vérification téléphone : bascule vers l\'e-mail (adresse à renseigner)', r.json);
+r = await ct('POST', '/api/verify/send', {});
+ok(r.status === 400, 'sans adresse : pas d\'envoi');
+r = await ct('POST', '/api/verify/email', { email: 'pas-un-mail' });
+ok(r.status === 400, 'adresse invalide refusée');
+r = await ct('POST', '/api/verify/email', { email: 'marie@gmail.com' });
+ok(r.status === 409, 'adresse d\'un autre compte refusée');
+r = await ct('POST', '/api/verify/email', { email: 'tel@gmail.com' });
+ok(r.status === 200 && lastLink('tel@gmail.com'), 'adresse enregistrée et lien envoyé');
+r = await anon('POST', '/api/public/verify-link', { t: lastLink('tel@gmail.com') });
+ok(r.status === 200 && (await ct('GET', '/api/auth/me')).json.user.mustVerify.length === 0, 'ancien compte : vérifié par le lien');
+
+// Panne de messagerie : l'inscription réussit, l'envoi peut être retenté tout de suite
 failSms = true;
 const c3 = client(B);
-r = await c3('POST', '/api/public/register', { name: 'Jean Ilunga', phone: '0823334455', password: 'Kisangani-2026', acceptPrivacy: true });
-ok(r.status === 201 && r.json.user.mustVerify.join() === 'phone', 'passerelle SMS en panne : le compte est créé quand même');
-r = await c3('POST', '/api/verify/send', { channel: 'phone' });
-ok(r.status === 502 && /SMS/.test(r.json.error), 'renvoi pendant la panne : erreur claire (502)');
+r = await c3('POST', '/api/public/register', { name: 'Jean Ilunga', phone: '0823334455', email: 'jean@example.cd', password: 'Kisangani-2026', acceptPrivacy: true });
+ok(r.status === 201 && r.json.user.mustVerify.join() === 'email', 'messagerie en panne : le compte est créé quand même');
+r = await c3('POST', '/api/verify/send', {});
+ok(r.status === 502 && /e-mail/i.test(r.json.error), 'renvoi pendant la panne : erreur claire (502)');
 failSms = false;
-r = await c3('POST', '/api/verify/send', { channel: 'phone' });
-ok(r.status === 200, 'passerelle revenue : renvoi possible tout de suite (pas de délai après un échec)');
+r = await c3('POST', '/api/verify/send', {});
+ok(r.status === 200, 'messagerie revenue : renvoi possible tout de suite (pas de délai après un échec)');
 
 // Numéro d'un autre : un compte jamais vérifié ne bloque pas le vrai titulaire (après 30 min)
-r = await client(B)('POST', '/api/public/register', { name: 'Usurpateur', phone: '0823334455', password: 'Autre-Mot-2026', acceptPrivacy: true });
+r = await client(B)('POST', '/api/public/register', { name: 'Usurpateur', phone: '0823334455', email: 'usurp@example.cd', password: 'Autre-Mot-2026', acceptPrivacy: true });
 ok(r.status === 409 && /attente de vérification/.test(r.json.error), 'même numéro, compte en attente récent : refusé (30 min de protection)');
 await store.write(d => { d.users.find(u => u.login === '243823334455').createdAt = new Date(Date.now() - UNVERIFIED_TAKEOVER_MS - 1000).toISOString(); });
 const c4 = client(B);
-r = await c4('POST', '/api/public/register', { name: 'Vrai Titulaire', phone: '0823334455', password: 'Titulaire-2026', acceptPrivacy: true });
+r = await c4('POST', '/api/public/register', { name: 'Vrai Titulaire', phone: '0823334455', email: 'titulaire@example.cd', password: 'Titulaire-2026', acceptPrivacy: true });
 ok(r.status === 201 && store.read().users.filter(u => u.login === '243823334455').length === 1 && store.read().users.find(u => u.login === '243823334455').name === 'Vrai Titulaire', 'compte jamais vérifié de plus de 30 min : remplacé par le vrai titulaire');
 r = await c3('GET', '/api/auth/me');
 ok(r.status === 401, 'la session de l\'ancien compte non vérifié est fermée');
-r = await client(B)('POST', '/api/public/register', { name: 'Autre', phone: '0812345678', password: 'Encore-2026-ok', acceptPrivacy: true });
+r = await client(B)('POST', '/api/public/register', { name: 'Autre', phone: '0812345678', email: 'autre@example.cd', password: 'Encore-2026-ok', acceptPrivacy: true });
 ok(r.status === 409 && /connectez-vous/.test(r.json.error), 'numéro déjà vérifié : jamais remplacé');
 
 // ----- Organisateur : ouvert par l'administrateur, e-mail confirmé par code -----
@@ -130,11 +174,11 @@ r = await orga('POST', '/api/auth/password', { currentPassword: tmp1, newPasswor
 ok(r.status === 200 && r.json.user.mustVerify.join() === 'email' && r.json.user.verifyTo.email === 'p•••@kinevents.cd', 'organisateur ouvert par l\'administrateur : e-mail à confirmer (téléphone et pièces vérifiés en personne)', r.json);
 r = await orga('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: true });
 ok(r.status === 403 && r.json.needVerification && r.json.channels.join() === 'email', 'organisateur non vérifié : contrat et espace bloqués');
-r = await orga('POST', '/api/verify/send', { channel: 'email' });
+r = await orga('POST', '/api/verify/send', {});
 const mail = [...sent].reverse().find(x => x.kind === 'mail');
-ok(r.status === 200 && mail && mail.to === 'patrick@kinevents.cd' && /code de vérification/.test(mail.subject) && /\d{6}/.test(mail.text), 'e-mail de vérification envoyé à l\'adresse de l\'organisateur');
-r = await orga('POST', '/api/verify/confirm', { channel: 'email', code: lastCode('mail', 'patrick@kinevents.cd') });
-ok(r.status === 200 && r.json.user.mustVerify.length === 0 && r.json.user.emailVerifiedAt, 'e-mail vérifié : compte vérifié');
+ok(r.status === 200 && mail && mail.to === 'patrick@kinevents.cd' && /confirmez votre adresse/.test(mail.subject) && /\/verifier\?t=/.test(mail.text), 'e-mail de vérification envoyé à l\'adresse de l\'organisateur');
+r = await anon('POST', '/api/public/verify-link', { t: lastLink('patrick@kinevents.cd') });
+ok(r.status === 200 && (await orga('GET', '/api/auth/me')).json.user.emailVerifiedAt, 'e-mail vérifié par le lien : compte vérifié');
 r = await orga('POST', '/api/organizer/documents', { version: DEFAULT_DOCUMENTS_VERSION, contract: true, partnership: true });
 ok(r.status === 200, 'organisateur vérifié : il passe à l\'écran d\'accueil (contrat, coordonnées)');
 r = await admin('GET', '/api/state');
@@ -220,11 +264,11 @@ fake.close();
 
 // ----- Exploitation : configuration obligatoire -----
 const n = createNotifier({}, { strict: true });
-ok(n.mode === 'on' && n.problems.length === 2, 'exploitation sans SMS ni e-mail : 2 problèmes signalés (démarrage refusé)');
+ok(n.mode === 'on' && n.problems.length === 1 && /SMTP_HOST/.test(n.problems[0]), 'exploitation sans e-mail : problème signalé (démarrage refusé) ; le SMS n\'est plus exigé');
 ok(createNotifier({ VERIFICATION: 'console' }, { strict: true }).problems.some(p => /interdit en exploitation/.test(p)), 'exploitation : mode console (codes dans le journal) interdit');
 ok(createNotifier({ VERIFICATION: 'off' }, { strict: true }).problems.length === 0, 'VERIFICATION=off : choix explicite accepté (avertissement au démarrage)');
 const p = spawnSync(process.execPath, ['server/index.mjs', '--production'], { env: { PATH: process.env.PATH, PORT: '3396', APP_ENV: 'production', SETUP_CODE: 'un-code-tres-long-2026', COOKIE_SECURE: 'true', PUBLIC_URL: 'https://b.exemple.cd', PAYMENT_PROVIDER: 'off', MYSQL_URL: 'mysql://x:y@127.0.0.1:1/z', REQUIRE_2FA: 'true', TRUST_PROXY: 'true', TNB_DATA_KEY: 'a'.repeat(64) }, encoding: 'utf8', timeout: 20000 });
-ok(p.status === 1 && /SMS/.test(p.stderr) && /SMTP_HOST/.test(p.stderr), 'APP_ENV=production sans SMS ni e-mail : démarrage refusé avec la liste à compléter', p.stderr);
+ok(p.status === 1 && /SMTP_HOST/.test(p.stderr), 'APP_ENV=production sans e-mail : démarrage refusé avec la liste à compléter', p.stderr);
 
 console.log(`\n${passed} vérifications réussies (vérification des comptes).`);
 process.exit(0);

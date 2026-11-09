@@ -167,7 +167,7 @@ Un test global de toute l'application (8 rôles, site public, espace client, ord
   demandes ouvertes qu'elle ramène (pas de double paiement) ;
 - MySQL : les virements des commissions et les dépôts d'espèces sont enfin enregistrés (ils étaient perdus au
   redémarrage) ;
-- assistants d'installation : la messagerie (SMS, e-mail) est demandée, la configuration produite démarre ;
+- assistants d'installation : la messagerie (e-mail, et SMS pour les invitations) est demandée, la configuration produite démarre ;
 - sauvegardes SQL : un échec de `mysqldump` est signalé au lieu d'être masqué ; vérification des paiements en
   attente par roulement ; contrôle hors ligne : billets de test refusés.
 
@@ -286,15 +286,15 @@ Un test global de toute l'application (8 rôles, site public, espace client, ord
 - Correction : un client pas encore vérifié ne déclenche plus de requêtes en boucle vers « Mes billets » ; l'écran organisateur affiche « En attente de validation de votre compte » au bon destinataire.
 - Business plan mis à jour (grille de prix alignée sur l'application, scénarios de trésorerie, état du produit).
 
-## Nouveautés 2.4.0 — vérification des comptes
+## Vérification des comptes (2.4.0, refondue en 3.0.0 : lien e-mail ou Google, plus de SMS)
 
-- **Clients** : numéro de téléphone vérifié par **SMS** (code à 6 chiffres) avant tout achat.
-- **Organisateurs** : téléphone (SMS) **et** adresse e-mail vérifiés avant le contrat, les événements et les reversements.
-- Codes valables 10 min, 5 essais, 1 renvoi par minute, 5 par heure ; codes jamais stockés en clair. Un compte jamais vérifié ne bloque pas le vrai titulaire du numéro (remplacé après 30 min).
-- **Envoi** : SMS par Africa's Talking ou par votre agrégateur (adresse web) ; e-mails par votre messagerie SMTP (client intégré, STARTTLS). En local : codes affichés dans la fenêtre du serveur.
-- **Administration** : état de vérification de chaque organisateur, « Marquer vérifié » après contrôle.
-- **Exploitation** : SMS et e-mail à configurer (`.env`) ; démarrage refusé sinon (`VERIFICATION=off` pour désactiver explicitement).
-- Tests : `verification.test.mjs` (43 vérifications).
+- **Tous les comptes** (clients et organisateurs) confirment leur **adresse e-mail** avant tout achat, contrat ou reversement : en cliquant sur un **lien reçu par e-mail** (page `/verifier`, bouton « Confirmer »), ou en un clic avec **« Vérifier avec Google »** (le compte Google doit porter la même adresse ; nécessite `GOOGLE_CLIENT_ID`).
+- Lien : jeton de 256 bits stocké haché, **à usage unique**, valable 24 h, 5 essais faux, 1 renvoi par minute, 5 par heure. Un compte jamais vérifié ne bloque pas le vrai titulaire du numéro (remplacé après 30 min).
+- **Anciens comptes** (vérification du téléphone en attente) : ils renseignent une adresse e-mail et la confirment.
+- **Envoi** : e-mails par votre messagerie SMTP (client intégré, STARTTLS), obligatoire en exploitation. Le SMS (Africa's Talking ou agrégateur) ne sert plus qu'aux invitations et rappels. En local : liens affichés dans la fenêtre du serveur.
+- **Administration** : état de vérification de chaque compte, « Marquer vérifié » après contrôle.
+- **Risque assumé** : le numéro de téléphone n'est plus prouvé à l'inscription (le paiement Mobile Money le prouve à l'achat).
+- Tests : `verification.test.mjs` (60 vérifications).
 
 ## Nouveautés 2.3.7 — Synology : commandes de secours, guide à jour
 

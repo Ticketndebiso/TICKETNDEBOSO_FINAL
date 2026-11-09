@@ -19,7 +19,7 @@ import {
 import { PaymentError, callbackTokenValid, createPaymentProvider, normalizePhone } from './payments.mjs';
 import { BackupError, validBackupData } from './backups.mjs';
 import { StoreUnavailableError } from './store-core.mjs';
-import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed } from './verification.mjs';
+import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed, verifyWithGoogle } from './verification.mjs';
 import { createVisitCounter } from './visits.mjs';
 import { HOST_TEMPLATES, templateView, hostByToken, startGuestHost, regenerateQr, rsvpIcs, pendingManageSms, markManageSms, requestManageLink, purgeAbandonedGuests, invitationRevenue, invitationRevenueCsv } from './hotes.mjs';
 import { withdrawKyc, revokeKyc, kycOwnView, kycDecisionSms, KYC_CHECKS, saveHostDesign, removeHostDesign, DESIGN_PATTERNS, DESIGN_FONTS, DESIGN_ICONS, updateHostEvent, cancelHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
@@ -461,7 +461,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   }
   const confirmFails = new Map();
 
-  const VERIFY_PATHS = new Set(['/api/auth/me', '/api/auth/logout', '/api/auth/password', '/api/verify/send', '/api/verify/confirm', '/api/me/donnees', '/api/me/supprimer']);
+  const VERIFY_PATHS = new Set(['/api/auth/me', '/api/auth/logout', '/api/auth/password', '/api/verify/send', '/api/verify/email', '/api/verify/google', '/api/me/donnees', '/api/me/supprimer']);
   const TWO_FA_SETUP_PATHS = new Set(['/api/auth/me', '/api/auth/logout', '/api/auth/password', '/api/auth/confirm', '/api/auth/2fa/setup', '/api/auth/2fa/enable']);
   async function requireUser(req, { allowPasswordChange = false } = {}) {
     const s = await sessionUser(req);
@@ -471,7 +471,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     // données restent possibles (chemin normalisé).
     if (mustVerify(s.user).length) {
       if (!VERIFY_PATHS.has(new URL(req.url || '/', 'http://x').pathname)) {
-        throw Object.assign(new HttpError(403, 'Vérifiez d\'abord votre compte avec le code reçu.'), { extra: { needVerification: true, channels: mustVerify(s.user) } });
+        throw Object.assign(new HttpError(403, 'Vérifiez d\'abord votre compte avec le lien reçu par e-mail.'), { extra: { needVerification: true, channels: mustVerify(s.user) } });
       }
       // Vérification en cours : elle passe avant la double authentification et l'écran d'accueil.
       if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'kolapass') throw new HttpError(403, 'Requête refusée.');
@@ -507,25 +507,35 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     return l;
   }
 
-  /** Envoie un code de vérification (SMS ou e-mail). Lève une HttpError (limites, envoi impossible). */
-  async function sendCode(userId, channel) {
-    const r = await store.write(d => issueCode(d, userId, channel));
+  /** Adresse publique du site (PUBLIC_URL, sinon celle de la requête) : sert à construire les liens envoyés par e-mail. */
+  const siteBase = req => {
+    if (baseUrl) return String(baseUrl).replace(/\/$/, '');
+    const h = req?.headers || {};
+    const host = (trustProxy && h['x-forwarded-host']) || h.host || 'localhost';
+    const proto = (trustProxy && h['x-forwarded-proto']) || (secureCookies ? 'https' : 'http');
+    return `${String(proto).split(',')[0]}://${String(host).split(',')[0]}`;
+  };
+
+  /** Envoie le lien de vérification par e-mail (3.0.0 : plus de SMS). Lève une HttpError (limites, envoi impossible). */
+  async function sendCode(userId, channel, req) {
+    const r = await store.write(d => issueCode(d, userId, 'email'));
     if (r.error) throw Object.assign(new HttpError(r.status, r.error), { extra: r.retryInS ? { retryInS: r.retryInS } : {} });
     const u = store.read().users.find(x => x.id === userId);
     const brand = store.read().settings.brandName || 'Ticket Nde Biso';
+    const link = `${siteBase(req)}/verifier?t=${encodeURIComponent(`${u.id}.${r.code}`)}`;
     try {
-      if (channel === 'phone') await notifier.sms(u.phone, messageFor('phone', r.code, brand));
-      else { const m = messageFor('email', r.code, brand); await notifier.mail(u.email || u.login, m.subject, m.text); }
+      const m = messageFor('email', link, brand);
+      await notifier.mail(u.email || u.login, m.subject, m.text);
     } catch (e) {
-      console.error(`Vérification : envoi ${channel === 'phone' ? 'SMS' : 'e-mail'} impossible pour ${u.login} :`, e.message);
-      await store.write(d => sendFailed(d, userId, channel));
-      throw new HttpError(502, channel === 'phone' ? 'Le SMS n\'a pas pu être envoyé : réessayez dans un instant.' : 'L\'e-mail n\'a pas pu être envoyé : vérifiez l\'adresse ou réessayez dans un instant.');
+      console.error(`Vérification : envoi de l'e-mail impossible pour ${u.login} :`, e.message);
+      await store.write(d => sendFailed(d, userId, 'email'));
+      throw new HttpError(502, 'L\'e-mail n\'a pas pu être envoyé : vérifiez l\'adresse ou réessayez dans un instant.');
     }
-    return { channel, sentTo: maskedDestination(u, channel), retryInS: 60 };
+    return { channel: 'email', sentTo: maskedDestination(u, 'email'), retryInS: 60 };
   }
-  /** À l'inscription : premier envoi ; un échec n'empêche pas l'inscription (bouton « Renvoyer le code »). */
-  async function sendCodeQuietly(userId, channel) {
-    try { await sendCode(userId, channel); } catch { /* déjà journalisé ; l'utilisateur peut redemander */ }
+  /** À l'inscription : premier envoi ; un échec n'empêche pas l'inscription (bouton « Renvoyer le lien »). */
+  async function sendCodeQuietly(userId, channel, req) {
+    try { await sendCode(userId, channel, req); } catch { /* déjà journalisé ; l'utilisateur peut redemander */ }
   }
 
   async function createSession(res, userId) {
@@ -605,6 +615,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (!phone) throw new HttpError(400, 'Numéro de téléphone invalide (ex. 0812345678).');
       const email = String(body.email ?? '').trim().slice(0, 120);
       if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Adresse e-mail invalide.');
+      // 3.0.0 : le compte est validé par un lien envoyé à cette adresse (ou par Google) : elle est donc obligatoire.
+      if (verificationOn && !email) throw new HttpError(400, 'Indiquez votre adresse e-mail (Gmail de préférence) : un lien de vérification vous y sera envoyé pour valider votre compte.');
       // Organisateurs et partenaires : plus d'inscription en ligne. L'administrateur ouvre le compte après
       // vérification des documents, en rendez-vous (contact public).
       if (body.accountType === 'organizer' || body.accountType === 'partner') throw new HttpError(403, 'Les comptes organisateur et partenaire sont ouverts par notre équipe, après vérification de vos documents dans nos bureaux. Contactez-nous (onglet « Nous contacter ») pour prendre rendez-vous.');
@@ -616,17 +628,18 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const created = await store.write(d => {
         const same = d.users.find(x => x.login === phone || normalizePhone(x.login) === phone);
         if (same) {
-          if (!(verificationOn && canTakeOver(d, same))) throw new HttpError(409, pendingChannels(same).length ? 'Un compte en attente de vérification existe avec ce numéro : connectez-vous pour saisir le code reçu par SMS, ou réessayez dans 30 minutes.' : 'Un compte existe déjà avec ce numéro : connectez-vous.');
+          if (!(verificationOn && canTakeOver(d, same))) throw new HttpError(409, pendingChannels(same).length ? 'Un compte en attente de vérification existe avec ce numéro : connectez-vous pour valider le lien reçu par e-mail, ou réessayez dans 30 minutes.' : 'Un compte existe déjà avec ce numéro : connectez-vous.');
           // Compte jamais vérifié (numéro saisi par quelqu'un d'autre ?) : remplacé par la nouvelle inscription.
           d.users = d.users.filter(x => x.id !== same.id);
           d.sessions = d.sessions.filter(x => x.userId !== same.id);
         }
-        const u = { id: newId('cli'), name, login: phone, phone: `+${phone}`, email: email || undefined, role: CLIENT, passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: new Date().toISOString(), consentAt: new Date().toISOString(), privacyVersion: PRIVACY_VERSION, ...(verificationOn ? { verifyRequired: ['phone'] } : {}) };
+        if (email && d.users.some(x => (String(x.email || '').toLowerCase() === email.toLowerCase() || String(x.login).toLowerCase() === email.toLowerCase()) && !(verificationOn && canTakeOver(d, x)))) throw new HttpError(409, 'Cette adresse e-mail est déjà utilisée par un autre compte : connectez-vous, ou utilisez une autre adresse.');
+        const u = { id: newId('cli'), name, login: phone, phone: `+${phone}`, email: email || undefined, role: CLIENT, passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: new Date().toISOString(), consentAt: new Date().toISOString(), privacyVersion: PRIVACY_VERSION, ...(verificationOn ? { verifyRequired: ['email'] } : {}) };
         d.users.push(u);
         return u;
       });
       const cookie = await createSession(res, created.id);
-      if (verificationOn) await sendCodeQuietly(created.id, 'phone');
+      if (verificationOn) await sendCodeQuietly(created.id, 'email', req);
       return send(res, 201, { user: selfView(store.read().users.find(x => x.id === created.id)) }, { 'Set-Cookie': cookie });
     }
 
@@ -797,7 +810,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const verification = {
         enabled: verificationOn, mailReady: !!(notifier && (notifier.mailReady ?? notifier.mode !== 'off')),
         google: !!user.googleSub,
-        phone: { value: user.phone ? maskedDestination(user, 'phone') : '', verified: !!user.phoneVerifiedAt, pending: mustVerify(user).includes('phone') },
+        phone: { value: user.phone ? maskedDestination(user, 'phone') : '', verified: !!user.phoneVerifiedAt, pending: false },
         email: { value: user.email ? maskedDestination(user, 'email') : '', verified: !!user.emailVerifiedAt, pending: mustVerify(user).includes('email') },
         kyc: kycStatusOf(user),
       };
@@ -854,12 +867,13 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       await store.write(d => {
         const me = d.users.find(x => x.id === user.id);
         if (d.users.some(x => x.id !== me.id && same(x))) throw new HttpError(409, isPhone ? 'Ce numéro est déjà utilisé par un autre compte.' : 'Cette adresse est déjà utilisée par un autre compte.');
-        if (isPhone ? (me.phone === value && me.phoneVerifiedAt) : (me.email === value && me.emailVerifiedAt)) throw new HttpError(409, 'Déjà vérifié.');
+        if (isPhone ? me.phone === value : (me.email === value && me.emailVerifiedAt)) throw new HttpError(409, 'Déjà vérifié.');
         if (isPhone) { me.phone = value; me.phoneVerifiedAt = undefined; } else { me.email = value; me.emailVerifiedAt = undefined; }
-        if (verificationOn) me.verifyRequired = [...new Set([...(me.verifyRequired || []), isPhone ? 'phone' : 'email'])];
+        // 3.0.0 : seul l'e-mail est vérifié (par lien) ; changer de téléphone n'exige plus de SMS.
+        if (verificationOn && !isPhone) me.verifyRequired = [...new Set([...(me.verifyRequired || []), 'email'])];
         audit(d, me, isPhone ? 'Téléphone modifié' : 'E-mail modifié', me.id);
       });
-      if (verificationOn) await sendCodeQuietly(user.id, isPhone ? 'phone' : 'email');
+      if (verificationOn && !isPhone) await sendCodeQuietly(user.id, 'email', req);
       return send(res, 200, { user: selfView(store.read().users.find(x => x.id === user.id)) });
     }
     if (p === '/api/host/orders' && m === 'GET') {
@@ -1165,20 +1179,58 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
     }
 
-    // ----- Vérification du compte (téléphone, e-mail) -----
-    if ((p === '/api/verify/send' || p === '/api/verify/confirm') && m === 'POST') {
-      const { user } = await requireUser(req);
+    // ----- Vérification du compte (3.0.0) : lien reçu par e-mail, ou Google ; plus de SMS -----
+    // Ouverture du lien (sans session : l'utilisateur peut cliquer depuis son téléphone ou un autre navigateur).
+    // L'ouverture seule ne valide rien (les antivirus et Gmail « visitent » les liens) : le bouton « Confirmer » envoie ce POST.
+    if (p === '/api/public/verify-link' && m === 'POST') {
       const body = await readBody(req);
-      const channel = body.channel === 'email' ? 'email' : 'phone';
-      if (!mustVerify(user).includes(channel)) throw new HttpError(400, 'Rien à vérifier : ce compte est déjà vérifié.');
-      if (p === '/api/verify/send') return send(res, 200, await sendCode(user.id, channel));
+      const t = String(body.t ?? '');
+      const dot = t.indexOf('.');
+      if (dot < 1 || t.length > 200) throw new HttpError(400, 'Lien invalide.');
+      const uid = t.slice(0, dot), token = t.slice(dot + 1);
       const r = await store.write(d => {
-        const out = checkCode(d, user.id, channel, body.code);
-        if (out.ok) audit(d, d.users.find(x => x.id === user.id), channel === 'phone' ? 'Téléphone vérifié' : 'E-mail vérifié', user.login);
+        const out = checkCode(d, uid, 'email', token);
+        if (out.ok) audit(d, d.users.find(x => x.id === uid), 'E-mail vérifié (lien)', uid);
+        return out;
+      });
+      if (r.error) throw new HttpError(r.status, r.error);
+      return send(res, 200, { ok: true });
+    }
+    // Aucune adresse (ancien compte) ou adresse mal saisie : on la (re)définit tant qu'elle n'est pas vérifiée, puis on envoie le lien.
+    if (p === '/api/verify/email' && m === 'POST') {
+      const { user } = await requireUser(req);
+      if (!mustVerify(user).includes('email')) throw new HttpError(400, 'Rien à vérifier : ce compte est déjà vérifié.');
+      const body = await readBody(req);
+      const email = String(body.email ?? '').trim().toLowerCase().slice(0, 120);
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Adresse e-mail invalide.');
+      await store.write(d => {
+        const me = d.users.find(x => x.id === user.id);
+        if (d.users.some(x => x.id !== me.id && (String(x.email || '').toLowerCase() === email || String(x.login).toLowerCase() === email))) throw new HttpError(409, 'Cette adresse est déjà utilisée par un autre compte.');
+        me.email = email; me.verifyCodes = undefined;
+        audit(d, me, 'E-mail modifié', me.id);
+      });
+      return send(res, 200, await sendCode(user.id, 'email', req));
+    }
+    // « Vérifier avec Google » : le jeton est contrôlé par le serveur auprès de Google ; l'adresse doit être la même.
+    if (p === '/api/verify/google' && m === 'POST') {
+      const { user } = await requireUser(req);
+      if (!mustVerify(user).includes('email')) throw new HttpError(400, 'Rien à vérifier : ce compte est déjà vérifié.');
+      const body = await readBody(req);
+      let g;
+      try { g = await verifyGoogle(String(body.credential || '')); } catch (e) { throw e instanceof HttpError ? e : new HttpError(401, 'Jeton Google refusé.'); }
+      const r = await store.write(d => {
+        const out = verifyWithGoogle(d, user.id, g);
+        if (out.ok) audit(d, d.users.find(x => x.id === user.id), 'E-mail vérifié (Google)', user.login);
         return out;
       });
       if (r.error) throw new HttpError(r.status, r.error);
       return send(res, 200, { user: selfView(store.read().users.find(x => x.id === user.id)) });
+    }
+    if (p === '/api/verify/send' && m === 'POST') {
+      const { user } = await requireUser(req);
+      if (!mustVerify(user).includes('email')) throw new HttpError(400, 'Rien à vérifier : ce compte est déjà vérifié.');
+      if (!user.email && !String(user.login).includes('@')) throw new HttpError(400, 'Indiquez d\'abord votre adresse e-mail.');
+      return send(res, 200, await sendCode(user.id, 'email', req));
     }
     const vm = /^\/api\/users\/([\w-]+)\/verify$/.exec(p);
     if (vm && m === 'POST') {
@@ -1806,7 +1858,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       try {
         if (rateLimited(req, url.pathname === '/api/payments/flexpay/callback' ? 'callback' : 'api')) throw new HttpError(429, 'Trop de requêtes depuis cette connexion : patientez une minute.');
         // Actions sensibles (connexion, inscription, commandes, paiement) : limite plus stricte.
-        if (req.method === 'POST' && /^\/api\/(auth\/login|setup|public\/register|public\/google|public\/rsvp|public\/invitations\/(start|lien)$|host\/(phone|email)$|host\/events\/[\w-]+\/orders$|orders$|auth\/2fa|auth\/password|auth\/confirm$|me\/supprimer|verify\/)/.test(url.pathname) && rateLimited(req, 'sensitive')) {
+        if (req.method === 'POST' && /^\/api\/(auth\/login|setup|public\/register|public\/google|public\/rsvp|public\/invitations\/(start|lien)$|public\/verify-link$|verify\/(send|email|google)$|host\/(phone|email)$|host\/events\/[\w-]+\/orders$|orders$|auth\/2fa|auth\/password|auth\/confirm$|me\/supprimer|verify\/)/.test(url.pathname) && rateLimited(req, 'sensitive')) {
           throw new HttpError(429, 'Trop de tentatives depuis cette connexion : patientez une minute.');
         }
         // Anti-CSRF : toute écriture (y compris connexion et inscription) vient de l'application.
