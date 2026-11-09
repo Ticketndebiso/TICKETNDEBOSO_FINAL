@@ -197,9 +197,23 @@ export function randomPassCode(prefix) {
 export function signPass(secret, pass) {
   return crypto
     .createHmac('sha256', openSecret(secret))
-    .update(`${pass.passCode}|${pass.eventId}|${pass.tierName}`)
+    // qrRev : numéro de révision du QR (2.13.0). Régénérer le QR d'une invitation incrémente la révision : l'ancien QR
+    // (copié, transféré, capturé) ne vérifie plus. Absent = révision 0 = formule d'origine (billets existants inchangés).
+    .update(`${pass.passCode}|${pass.eventId}|${pass.tierName}${pass.qrRev > 0 ? `|r${pass.qrRev}` : ''}`)
     .digest('hex')
     .slice(0, 32);
+}
+
+/** Signature du LIEN de confirmation envoyé par SMS : domaine distinct de celle du QR (le lien ne permet pas de fabriquer un QR). */
+export function signRsvp(secret, pass) {
+  return crypto
+    .createHmac('sha256', openSecret(secret))
+    .update(`rsvp-link|${pass.passCode}|${pass.eventId}|${pass.qrRev || 0}`)
+    .digest('hex')
+    .slice(0, 32);
+}
+export function verifyRsvpSignature(secret, pass, signature) {
+  return typeof signature === 'string' && safeEqual(signRsvp(secret, pass), signature.toLowerCase());
 }
 
 export function verifyPassSignature(secret, pass, signature) {

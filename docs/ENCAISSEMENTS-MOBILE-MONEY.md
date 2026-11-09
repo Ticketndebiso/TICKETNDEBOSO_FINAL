@@ -1,6 +1,6 @@
 # Encaisser par Mobile Money : choix, normes et contrôles
 
-Version 2.12.0 · 22 octobre 2026
+Version 2.13.0 · 29 octobre 2026
 
 Ticket Nde Biso encaisse **uniquement par Mobile Money**, par l'intermédiaire d'un agrégateur agréé (FlexPay). Ce document dit pourquoi c'est le bon choix pour la RDC, ce que l'application contrôle déjà, ce qui reste à obtenir de l'agrégateur, et ce que vous devez faire chaque jour.
 
@@ -69,3 +69,14 @@ Le circuit de l'argent : le client paie, l'agrégateur crédite le compte d'enca
 - Les remboursements sont manuels.
 - Les quatre numéros de l'entreprise sont chiffrés par l'application avec la clé `TNB_DATA_KEY` ; cette clé ne doit jamais changer et doit exister en copie hors du serveur.
 - Le pourcentage de frais de paiement et les plafonds par opérateur sont des hypothèses tant que le contrat FlexPay n'est pas signé.
+
+## Du clic « Payer » au billet : comment la plateforme sait que l'argent est arrivé
+
+1. Le client choisit ses billets et son numéro Mobile Money. La plateforme crée une **commande en attente** (aucun billet, places réservées 15 minutes) et envoie la demande à FlexPay avec la référence de la commande ; FlexPay répond par un **numéro de transaction**, enregistré sur la commande.
+2. Le client valide sur son téléphone avec son code secret. L'opérateur (M-Pesa, Orange Money, Airtel Money, Afrimoney) débite le client et prévient FlexPay.
+3. FlexPay renvoie un **signal** à la plateforme (adresse de retour portant le jeton propre à la commande). **Ce signal ne prouve rien à lui seul** : il sert seulement à dire « va vérifier ».
+4. La plateforme **interroge FlexPay elle-même** (serveur à serveur) et exige que : la transaction porte la **référence de cette commande**, le **montant** soit au moins celui de la commande et la **devise** la même. Elle fait de même toutes les quelques secondes tant que le client attend, et par un balayage de fond si le signal s'est perdu.
+5. Seulement alors la commande passe à « payée » et les **billets sont émis**, chacun lié à la commande (`orderId`) et à sa référence. La commande garde la date, le numéro de transaction et la mention « Confirmé par FlexPay ».
+6. Le client voit sa **preuve de paiement** (date, numéro de transaction, référence) avec ses billets ; le rapprochement (onglet Finance) permet à l'Admin financier de comparer chaque ligne au relevé FlexPay.
+
+Cas qui ne donnent **jamais** de billet : paiement refusé ou expiré ; signal falsifié ou sans le bon jeton ; client qui se déclare payé ; montant ou devise différents (la commande passe « à rembourser »). Vérifié par `server/tests/achat-mobile-money.test.mjs`.

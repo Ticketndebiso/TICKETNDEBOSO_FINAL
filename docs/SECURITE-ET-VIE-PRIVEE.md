@@ -251,6 +251,10 @@ par l'administrateur, événement par événement) ; l'état complet est renvoy�
 de grands stades) ; la surveillance externe et la copie hors site sont à mettre en place par l'exploitant
 (docs/PRODUCTION.md, section 10).
 
+### Version 2.13.0 (29 octobre 2026) : revue finale
+
+Relecture défensive de la 2.12.0 avant la mise en production : secrets absents du dépôt (`.env*` ignorés), en-têtes (X-Frame-Options, Referrer-Policy, Permissions-Policy, CSP, HSTS), cookies, jeton des rappels FlexPay comparé en temps constant, comptes Mobile Money, export CSV protégé contre les formules, garde-fous de démarrage. **Aucune nouvelle faille.** Ajouts : `npm run preflight` (refuse une configuration dangereuse avant le démarrage, sans afficher de secret) et file d'attente réseau agrandie. **Toujours à faire** : audit externe, copie des sauvegardes hors du serveur, exercice de restauration, test de charge sur la vraie machine. Voir [RAPPORT-MISE-EN-PRODUCTION.md](RAPPORT-MISE-EN-PRODUCTION.md).
+
 ### Version 2.12.0 (26 octobre 2026) : audit des encaissements et corrections
 
 Revue du circuit d'argent (paiement, rappels, reversements, comptes de l'entreprise, sauvegardes) avec essais défensifs. Corrigé ou ajouté :
@@ -289,7 +293,7 @@ remboursement, suite de tests du serveur). Points corrigés touchant l'argent ou
 | Faible | Nom des acheteurs à rembourser visible par le Chef d'entreprise et le Responsable commercial | Initiales seulement ; nom et téléphone pour l'Admin financier |
 
 Logo de la marque (nouveau) : ajouté par l'administrateur seul ; type et signature du fichier vérifiés (une page
-renommée en image est refusée), SVG refusé, métadonnées JPEG retirées, 300 Ko au plus ; servi avec une politique
+renommée en image est refusée), SVG refusé, métadonnées JPEG retirées, 300 Ko au plus côté serveur (le navigateur adapte d'abord l'image choisie, quelle que soit sa taille) ; servi avec une politique
 de sécurité qui interdit tout contenu actif ; ajout et retrait tracés au journal d'audit.
 
 ### Version 2.10.1 (16 octobre 2026) : annulation et remboursements, données des agents
@@ -445,6 +449,24 @@ noms piégés, liens symboliques, fausses images, SVG avec script, fichiers trop
 **Ce qui reste à faire de votre côté.** Garder une copie de `TNB_DATA_KEY` hors du serveur (gestionnaire de
 mots de passe, coffre) : sans elle, ni la base ni les sauvegardes ne se relisent. Ne jamais la changer une fois
 le site en service. Limiter l'accès à phpMyAdmin / DSM / SSH aux seuls administrateurs.
+
+## 3 quater. Invitations numériques sans compte (2.13.0)
+
+Parcours évalué étape par étape par `securite-invitations.test.mjs` (94 vérifications, 0 échec) :
+
+1. **Création publique** : consentement obligatoire, validation stricte, image contrôlée (contenu réel), pollution de prototype impossible, corps limité, en-tête anti-CSRF exigé, limitation par adresse.
+2. **Lien personnel** : jeton signé (HMAC), jamais stocké en clair, comparaison à temps constant ; un autre organisateur ne voit, ne modifie ni ne supprime rien (IDOR) ; il n'ouvre aucune route d'administration ; le compte invité ne se connecte pas.
+3. **Commande** : prix, montant, quantité et statut envoyés par le client ignorés (0,62 $ × quantité calculée par le serveur) ; plafonds 100 par groupe et 300 par commande ; modèle personnalisé validé (contraste, couleurs, polices en liste fermée).
+4. **Paiement** : faux rappel sans jeton sans effet ; rejouer un paiement ne crée aucun doublon ; seul le propriétaire confirme.
+5. **Émission et QR** : un QR distinct par invité, 128 bits, sans donnée personnelle.
+6. **SMS** : le lien d'invitation ne contient pas la signature du QR ; le lien de gestion n'est envoyé qu'au numéro de l'organisateur.
+7. **Confirmation** : pas d'énumération, pas de téléphone ni d'autre invité exposé, page jamais mise en cache.
+8. **Portique** : code ou signature modifiés, signature d'un autre billet ou du lien, signature tronquée : refusés ; fenêtre d'entrée ; rejeu détecté ; organisateur étranger refusé ; QR régénéré (ancien refusé) ; annulation ; saisie manuelle tracée.
+9. **Tableau de bord** : isolation, export CSV sans injection de formule.
+10. **Transport** : en-têtes de sécurité, CSP sans eval ni script en ligne.
+11. **Données** : journal d'audit sans nom ni numéro d'invité, aucun mot de passe en clair, pièces d'identité jamais servies publiquement.
+
+**Risque résiduel assumé** : sans compte ni KYC, le garde-fou est le paiement avant émission (0,62 $ par QR), le plafond par commande, la limitation par adresse et par numéro (3 événements non payés au plus) et la suppression des événements non payés après 24 h. Si des abus apparaissent : code SMS de vérification du téléphone avant le paiement.
 
 ## 4. Vie privée : nouveaux droits des utilisateurs
 

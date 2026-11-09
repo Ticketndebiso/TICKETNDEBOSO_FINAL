@@ -1,8 +1,8 @@
 # Mise en production avec PostgreSQL : protéger les données
 
-Version 2.12.0 · 22 octobre 2026
+Version 2.13.0 · 29 octobre 2026
 
-**État réel du produit.** La version 2.12.0 stocke ses données dans **MySQL 8 ou MariaDB** (et dans un fichier pour les essais). **Elle ne sait pas encore parler à PostgreSQL.** Ce document décrit comment l'exploiter en sécurité quand ce support sera ajouté (chantier à planifier après la 2.12, avant ou après le module Formation), ce qu'il faut développer, et ce qui protège déjà les données quelle que soit la base.
+**État réel du produit.** La version 2.13.0 stocke ses données dans **MySQL 8 ou MariaDB** (et dans un fichier pour les essais). **Elle ne sait pas encore parler à PostgreSQL.** Ce document décrit comment l'exploiter en sécurité quand ce support sera ajouté (chantier à planifier après la 2.12, avant ou après le module Formation), ce qu'il faut développer, et ce qui protège déjà les données quelle que soit la base.
 
 ## 1. Pourquoi PostgreSQL, et pourquoi pas obligatoirement
 

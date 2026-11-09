@@ -52,6 +52,8 @@ export const EMPTY_DB = () => ({
   payouts: [],
   orders: [],   // commandes en ligne des clients
   audit: [],
+  auditHead: null, // 2.13.0 : dernière ligne du journal chaîné { seq, hash }
+  auditBase: null, // empreinte de la dernière ligne retirée du journal (plafond de mémoire)
   media: [],    // photos des événements (servies par /api/public/media/:id)
   messages: [], // messages du formulaire « Nous contacter »
   transfers: [], // virements des commissions (compte d'encaissement → compte des commissions)

@@ -142,6 +142,8 @@ export interface ServerSettings extends Partial<Brand> {
   phone?: string;
   defaultCommissionPercent?: number;
   maxDiscountPercent?: number;
+  /** 2.13.0 : invitations gratuites autorisées aux organisateurs (% de la capacité). */
+  maxInvitationPercent?: number;
   promoCodes?: PromoCode[];
   gates?: string[];
   rates: { USD: number; CDF: number; XOF: number; EUR: number };
@@ -161,7 +163,16 @@ export interface ServerSettings extends Partial<Brand> {
   financeEmail?: string;
 }
 
-export interface AuditEntry { id: string; at: string; userName: string; action: string; details: string }
+export interface AuditEntry {
+  id: string; at: string; userName: string; action: string; details: string;
+  /** 2.13.0 : journal chaîné (numéro d'ordre, adresse, requête, empreintes). */
+  seq?: number; role?: string; ip?: string; req?: string; hash?: string; prev?: string;
+}
+export interface AuditVerification {
+  ok: boolean; total: number; chained: number; legacy: number; masked: number; sealed: boolean;
+  firstSeq: number | null; lastSeq: number | null;
+  issues: Array<{ seq?: number; id?: string; at?: string; problem: string }>;
+}
 
 // ----- Vente en ligne -----
 export interface PublicTier { name: string; priceUSD: number; available: number }
@@ -172,7 +183,7 @@ export interface PublicEvent {
   imageUrl?: string | null;
 }
 export interface PaymentInfo { provider: 'simulation' | 'flexpay' | 'off'; label: string; testMode: boolean; methods: Array<'mobile'>; available: boolean }
-export interface PublicCatalog { organizationName: string; phone: string; brand?: Brand; rates: { CDF: number }; payment: PaymentInfo; events: PublicEvent[] }
+export interface PublicCatalog { organizationName: string; phone: string; brand?: Brand; googleClientId?: string; invitationPriceUSD?: number; rates: { CDF: number }; payment: PaymentInfo; events: PublicEvent[] }
 
 export type OrderStatus = 'pending' | 'paid' | 'failed' | 'expired' | 'refund_required' | 'refunded';
 export interface OnlineOrder {
@@ -281,6 +292,13 @@ export async function ensureConfirmed(): Promise<void> {
   await api('GET', '/api/auth/confirmed');
 }
 
+// 2.13.0 : organisateur d'invitations SANS compte : lien personnel (jeton) conservé dans ce navigateur.
+const HOST_TOKEN_KEY = 'tnb-host-token';
+let guestMode = false;
+export const setGuestMode = (on: boolean) => { guestMode = on; };
+export const getHostToken = (): string => { try { return localStorage.getItem(HOST_TOKEN_KEY) || ''; } catch { return ''; } };
+export const setHostToken = (t: string) => { try { if (t) localStorage.setItem(HOST_TOKEN_KEY, t); else localStorage.removeItem(HOST_TOKEN_KEY); } catch { /* stockage indisponible */ } };
+
 export async function api<T = any>(method: string, url: string, body?: unknown, retried = false): Promise<T> {
   let res: Response;
   try {
@@ -290,6 +308,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
       headers: {
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         'X-Requested-With': 'kolapass',
+        ...(guestMode && getHostToken() && /^\/api\/(host\/(?!kyc|phone|email)|orders\/)/.test(url) ? { 'X-Host-Token': getHostToken() } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });

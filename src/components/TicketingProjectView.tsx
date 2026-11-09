@@ -429,6 +429,8 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   const [evtCity, setEvtCity] = useState('Kinshasa');
   const [evtDescription, setEvtDescription] = useState('');
   const [evtOnlineSale, setEvtOnlineSale] = useState(true);
+  const [evtAdmission, setEvtAdmission] = useState<'paid' | 'free'>('paid');
+  const [evtInvitations, setEvtInvitations] = useState(true);
   // 2.10.0 : portiques Standard prévus pour l'événement (VIP et VVIP ajoutés d'office).
   const [evtGates, setEvtGates] = useState<string[]>(['Porte 1']);
   // Photo facultative de l'événement : compressée dans le navigateur, envoyée avec la création.
@@ -581,15 +583,17 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       city: evtCity.trim(),
       eventDate: new Date(evtDate).toISOString(),
       // Aucune valeur inventée : une catégorie sans prix ni jauge est simplement fermée (capacité 0).
-      standardPriceUSD: parseFloat(stdPrice.replace(',', '.')) || 0,
+      standardPriceUSD: evtAdmission === 'free' ? 0 : parseFloat(stdPrice.replace(',', '.')) || 0,
       standardCap: Math.max(0, parseInt(stdCap, 10) || 0),
-      vipPriceUSD: parseFloat(vipPrice.replace(',', '.')) || 0,
+      vipPriceUSD: evtAdmission === 'free' ? 0 : parseFloat(vipPrice.replace(',', '.')) || 0,
       vipCap: Math.max(0, parseInt(vipCap, 10) || 0),
-      vvipPriceUSD: parseFloat(vvipPrice.replace(',', '.')) || 0,
+      vvipPriceUSD: evtAdmission === 'free' ? 0 : parseFloat(vvipPrice.replace(',', '.')) || 0,
       vvipCap: Math.max(0, parseInt(vvipCap, 10) || 0),
       commissionRatePercent: isAdminUser ? chosenCommission : undefined,
       description: evtDescription.trim(),
       onlineSale: evtOnlineSale,
+      admission: evtAdmission,
+      invitationsAllowed: evtInvitations,
       plan: plans.length && isAdminUser ? evtPlan : undefined,
       imageDataUrl: evtImage || undefined,
       standardGates: (parseInt(stdCap, 10) || 0) > 0 ? evtGates.map((g) => g.trim()).filter(Boolean) : [],
@@ -2701,6 +2705,18 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                   <input type="checkbox" checked={evtOnlineSale} onChange={(e) => setEvtOnlineSale(e.target.checked)} className="h-4 w-4 accent-rose-700" />
                   Mettre en vente en ligne (les clients peuvent acheter et payer sur le site)
                 </label>
+                <fieldset className="mt-3 rounded-lg border border-slate-300 bg-white p-2.5">
+                  <legend className="px-1 text-[11px] font-bold uppercase text-slate-700">Entrée et invitations</legend>
+                  <div className="flex flex-wrap gap-4" role="radiogroup" aria-label="Type d'entrée">
+                    <label className="flex items-center gap-2 font-semibold text-slate-700"><input type="radio" name="evt-admission" checked={evtAdmission === 'paid'} onChange={() => setEvtAdmission('paid')} className="h-4 w-4 accent-rose-700" /> Payant (billets avec prix)</label>
+                    <label className="flex items-center gap-2 font-semibold text-slate-700"><input type="radio" name="evt-admission" checked={evtAdmission === 'free'} onChange={() => setEvtAdmission('free')} className="h-4 w-4 accent-rose-700" /> Free (entrée gratuite, billets à 0 $)</label>
+                  </div>
+                  <label className="mt-2 flex items-center gap-2 font-semibold text-slate-700">
+                    <input type="checkbox" checked={evtInvitations} onChange={(e) => setEvtInvitations(e.target.checked)} className="h-4 w-4 accent-rose-700" />
+                    Cet événement a droit aux invitations
+                  </label>
+                  <p className="mt-1 text-[11px] text-slate-500">Un événement gratuit peut avoir des invitations : l'entrée ne coûte rien, mais les invitations numériques personnalisées sont payantes (tarif dans « Tarifs »). Si vous décochez, aucune invitation ne pourra être émise pour cet événement.</p>
+                </fieldset>
               </div>
               </fieldset>
               </div>
@@ -2710,6 +2726,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 <span className="font-bold text-slate-900 uppercase text-[11px] block">
                   3. Tarifs et jauges (places par catégorie)
                 </span>
+                {evtAdmission === 'free' && <p role="status" className="rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-900">Entrée gratuite : les prix sont fixés à 0 $, renseignez seulement les places.</p>}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Standard (prix $ / places)</label>
@@ -2722,6 +2739,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                         placeholder="Prix $"
                         aria-label="Standard : prix en dollars"
                         value={stdPrice}
+                        disabled={evtAdmission === 'free'}
                         onChange={(e) => setStdPrice(e.target.value)}
                         className="w-1/2 rounded-lg border border-sky-300 bg-white p-1 text-center font-mono font-bold"
                       />
@@ -2750,6 +2768,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                         placeholder="Prix $"
                         aria-label="VIP : prix en dollars"
                         value={vipPrice}
+                        disabled={evtAdmission === 'free'}
                         onChange={(e) => setVipPrice(e.target.value)}
                         className="w-1/2 rounded-lg border border-sky-300 bg-white p-1 text-center font-mono font-bold text-rose-800"
                       />
@@ -2778,6 +2797,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                         placeholder="Prix $"
                         aria-label="VVIP : prix en dollars"
                         value={vvipPrice}
+                        disabled={evtAdmission === 'free'}
                         onChange={(e) => setVvipPrice(e.target.value)}
                         className="w-1/2 rounded-lg border border-sky-300 bg-white p-1 text-center font-mono font-bold text-amber-800"
                       />

@@ -11,7 +11,7 @@ import {
 import {
   CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
-  cancelEvent, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
+  cancelEvent, cancelInvitation, createInvitations, INVITATION_TEMPLATES, invitationCardOf, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
   setBrandLogo, setMomoAccounts, decideMomoChange, reconciliationCsv, setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
   TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, setObjectives, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
@@ -21,6 +21,9 @@ import { BackupError, validBackupData } from './backups.mjs';
 import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed } from './verification.mjs';
 import { createVisitCounter } from './visits.mjs';
+import { HOST_TEMPLATES, templateView, hostByToken, startGuestHost, regenerateQr, rsvpIcs, pendingManageSms, markManageSms, requestManageLink, purgeAbandonedGuests } from './hotes.mjs';
+import { withdrawKyc, revokeKyc, kycOwnView, kycDecisionSms, KYC_CHECKS, saveHostDesign, removeHostDesign, DESIGN_PATTERNS, DESIGN_FONTS, DESIGN_ICONS, updateHostEvent, cancelHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
+import { auditActions, auditCsv, searchAudit, verifyAudit, withAuditContext } from './audit.mjs';
 import { FilterError } from './filters.mjs';
 import { archiveOverview, buildArchive, commitArchive, readArchiveFile, restoreArchive, writeArchiveFile } from './archives.mjs';
 
@@ -46,7 +49,9 @@ const SECURITY_HEADERS = {
   'X-Permitted-Cross-Domain-Policies': 'none',
   'Origin-Agent-Cluster': '?1',
 };
-const CSP = "default-src 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+const GOOGLE_ON = !!process.env.GOOGLE_CLIENT_ID;
+// Connexion Google (facultative) : n'ouvre la CSP qu'aux adresses de Google Identity Services, et seulement si GOOGLE_CLIENT_ID est défini.
+const CSP = `default-src 'self'; object-src 'none'; script-src 'self'${GOOGLE_ON ? ' https://accounts.google.com/gsi/client' : ''}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com${GOOGLE_ON ? ' https://accounts.google.com/gsi/style' : ''}; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'${GOOGLE_ON ? ' https://accounts.google.com/gsi/' : ''}; ${GOOGLE_ON ? "frame-src https://accounts.google.com/gsi/; " : ''}frame-ancestors 'none'; base-uri 'self'; form-action 'self'`;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -54,7 +59,7 @@ const MIME = {
   '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
 
-export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider(), backups = null, require2fa = false, notifier = null, partners = null }) {
+export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider(), backups = null, require2fa = false, notifier = null, partners = null, googleVerify = null, baseUrl = process.env.PUBLIC_URL || '' }) {
   // Vérification des comptes inscrits en ligne (téléphone des clients ; téléphone et e-mail des organisateurs).
   const verificationOn = !!notifier && notifier.mode !== 'off';
   const mustVerify = u => (verificationOn ? pendingChannels(u) : []);
@@ -139,6 +144,56 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     });
   }
 
+  // ----- Invitations des hôtes : SMS (invitation payée, rappel) et connexion Google -----
+  const smsBase = String(baseUrl || '').replace(/\/$/, '');
+  let smsBusy = false;
+  async function dispatchInviteSms() {
+    if (smsBusy || !notifier?.sms || notifier.mode === 'off') return;
+    smsBusy = true;
+    try {
+      for (const j of pendingInviteSms(store.read(), smsBase)) {
+        let ok = true;
+        try { await notifier.sms(j.phone, j.text); } catch (e) { ok = false; console.error('SMS invitation non envoyé :', String(e.message || e).slice(0, 100)); }
+        await store.write(d => markInviteSms(d, j.passId, j.kind, ok));
+      }
+      for (const j of pendingManageSms(store.read(), smsBase)) {
+        let ok = true;
+        try { await notifier.sms(j.phone, j.text); } catch (e) { ok = false; console.error('SMS lien de gestion non envoyé :', String(e.message || e).slice(0, 100)); }
+        await store.write(d => markManageSms(d, j.userId, ok));
+      }
+    } finally { smsBusy = false; }
+  }
+  const verifyGoogle = googleVerify || (async credential => {
+    const cid = process.env.GOOGLE_CLIENT_ID;
+    if (!cid) throw new HttpError(503, 'Connexion Google non configurée (GOOGLE_CLIENT_ID absent).');
+    const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+    if (!r?.ok) throw new HttpError(401, 'Jeton Google refusé.');
+    const j = await r.json();
+    if (j.aud !== cid || !['accounts.google.com', 'https://accounts.google.com'].includes(j.iss) || String(j.email_verified) !== 'true' || Number(j.exp) * 1000 < Date.now() || !j.sub || !j.email) throw new HttpError(401, 'Jeton Google invalide.');
+    return { sub: String(j.sub), email: String(j.email).toLowerCase(), name: String(j.name || j.email) };
+  });
+
+  // Démarre le paiement Mobile Money d'une commande en attente (billets ou invitations).
+  async function startPayment(order) {
+    let started;
+    try {
+      started = await payment.initiate(order);
+    } catch (e) {
+      if (e instanceof PaymentError) {
+        await store.write(d => { failOrder(d, d.orders.find(x => x.id === order.id), e.message); });
+        throw new HttpError(502, e.message);
+      }
+      console.error(`Paiement ${order.reference} : réponse de la passerelle non reçue :`, e.message);
+      started = { providerOrderNumber: null, action: { type: 'wait', message: 'La passerelle de paiement ne répond pas clairement. Si vous recevez une demande de paiement sur votre téléphone, validez-la : vos billets apparaîtront dès sa confirmation. Sinon, la commande expirera sans aucun débit.' } };
+      await store.write(d => { const x = d.orders.find(y => y.id === order.id); if (x) x.gatewayUncertain = true; });
+    }
+    return store.write(d => {
+      const x = d.orders.find(y => y.id === order.id);
+      Object.assign(x, { providerOrderNumber: started.providerOrderNumber, paymentAction: started.action });
+      return x;
+    });
+  }
+
   // Tâche de fond : expiration des réservations + vérification des paiements dont le retour s'est perdu.
   let sweeping = false;
   const lastChecked = new Map(); // commande → dernière vérification auprès du prestataire de paiement
@@ -163,6 +218,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       // Une fois par heure : durée de conservation des données personnelles (Administration → Paramètres).
       if (now - lastRetention > 3600_000) {
         lastRetention = now;
+        await store.write(d => { purgeAbandonedGuests(d, now); }).catch(() => {});
         if (db.users.length && retentionDue(db, now)) await store.write(d => applyRetention(d, now));
       }
       const toCheck = (store.read().orders || [])
@@ -173,6 +229,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         .sort((a, b) => (lastChecked.get(a.id) || 0) - (lastChecked.get(b.id) || 0))
         .slice(0, 20);
       for (const o of toCheck) { lastChecked.set(o.id, now); await refreshOrder(o.id); }
+      await dispatchInviteSms();
       if (lastChecked.size > 50_000) lastChecked.clear();
     } catch (e) { console.error('Tâche des paiements :', e); } finally { sweeping = false; }
   }, 30_000);
@@ -431,6 +488,15 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'kolapass') throw new HttpError(403, 'Requête refusée.');
     return s;
   }
+  /** Organisateur : session d'un compte inscrit, OU lien personnel (en-tête X-Host-Token) d'un organisateur sans compte. */
+  async function hostAuth(req) {
+    const tok = req.headers['x-host-token'];
+    if (!tok) return requireUser(req);
+    if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'kolapass') throw new HttpError(403, 'Requête refusée.');
+    const user = hostByToken(store.read(), Array.isArray(tok) ? tok[0] : tok);
+    if (!user) throw new HttpError(401, 'Lien personnel invalide ou expiré.');
+    return { user };
+  }
   const ONBOARDING_PATHS = new Set([...TWO_FA_SETUP_PATHS, '/api/auth/2fa/disable', '/api/auth/confirm', '/api/auth/confirmed', '/api/organizer/documents', '/api/organizer/payout', '/api/me/donnees']);
 
   function validateLogin(login) {
@@ -485,6 +551,13 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       return send(res, healthy ? 200 : 503, { ok: healthy });
     }
 
+    // 2.13.0 : modèles d'invitation (organisateurs et administrateur).
+    if (p === '/api/invitation-templates' && m === 'GET') {
+      const { user } = await requireUser(req);
+      if (!['admin', 'organizer'].includes(user.role)) throw new HttpError(403, 'Action non autorisée pour votre rôle.');
+      return send(res, 200, { templates: INVITATION_TEMPLATES.filter(t => !t.host), maxPercent: store.read().settings.maxInvitationPercent ?? 10 });
+    }
+
     // Page publique d'un billet (lien envoyé à l'acheteur) : accessible seulement avec la signature.
     if (p === '/api/public/ticket' && m === 'GET') {
       const code = String(url.searchParams.get('c') || '').trim().toUpperCase();
@@ -500,6 +573,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         checkedInAt: pass.checkedInAt || null,
         // 2.9.5 : portique du lot quand le contrôle hors ligne est autorisé (l'acheteur doit s'y présenter).
         entryGate: entryGateOf(db, pass),
+        // 2.13.0 : invitation (habillage du modèle, message de l'organisateur) ; aucun prix.
+        invitation: pass.isInvitation ? invitationCardOf(pass) : undefined,
       });
     }
 
@@ -510,6 +585,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         organizationName: db.settings.organizationName || '',
         phone: db.settings.phone || '',
         brand: brandOf(db.settings),
+        googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+        invitationPriceUSD: INVITATION_PRICE_USD,
         rates: { CDF: db.settings.rates?.CDF || 0 },
         payment: { provider: payment.name, label: payment.label, testMode: payment.testMode, methods: payment.methods, available: !payment.configProblem },
         events: publicCatalog(db),
@@ -614,7 +691,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
 
     const orderMatch = /^\/api\/orders\/([\w-]+)(\/simulate|\/check)?$/.exec(p);
     if (orderMatch) {
-      const { user } = await requireUser(req);
+      const { user } = await hostAuth(req);
       const id = orderMatch[1];
       const found = store.read().orders?.find(x => x.id === id);
       const ev = found && store.read().events.find(e => e.id === found.eventId);
@@ -627,6 +704,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       }
       if (!orderMatch[2] && m === 'GET') {
         const o = await refreshOrder(id);
+        if (o?.kind === 'invitations' && o.status === 'paid') dispatchInviteSms().catch(() => {});
         const view = orderView(store.read(), o);
         // Personnel qui n'est pas l'acheteur : ni le numéro Mobile Money du payeur, ni les détails de la passerelle.
         if (o.userId !== user.id && user.role !== 'admin') { delete view.payPhone; delete view.paymentAction; delete view.providerOrderNumber; delete view.providerCandidates; }
@@ -643,7 +721,219 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
           if (x.status !== 'pending') throw new HttpError(409, x.status === 'expired' ? 'Délai de paiement dépassé : refaites la commande.' : 'Commande déjà traitée.');
           return body.outcome === 'paid' ? issueOrder(d, x, 'Paiement simulé (MODE TEST)') : failOrder(d, x, 'Paiement refusé (simulation).');
         });
+        if (o.kind === 'invitations' && o.status === 'paid') dispatchInviteSms().catch(() => {});
         return send(res, 200, { order: orderView(store.read(), o) });
+      }
+    }
+
+    // ----- Hôtes : invitations numériques payantes (mariage, fêtes, gala, conférence, réunion d'affaires) -----
+    // Organisateur sans compte : premier pas (coordonnées + événement), puis gestion par lien personnel.
+    if (p === '/api/public/invitations/config' && m === 'GET') {
+      return send(res, 200, { categories: HOST_CATEGORIES, priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, paymentAvailable: !payment.configProblem });
+    }
+    if (p === '/api/public/invitations/start' && m === 'POST') {
+      const body = await readBody(req, 6 * 1024 * 1024);
+      const passwordHash = await hashPassword(crypto.randomBytes(24).toString('base64url') + 'aA1!');
+      const r = await store.write(d => startGuestHost(d, body, passwordHash, PRIVACY_VERSION));
+      return send(res, 201, { token: r.token, eventId: r.event.id });
+    }
+    if (p === '/api/public/invitations/lien' && m === 'POST') {
+      const body = await readBody(req);
+      const n = await store.write(d => requestManageLink(d, body.phone));
+      if (n) dispatchInviteSms().catch(() => {});
+      // Réponse identique que le numéro existe ou non (aucune énumération).
+      return send(res, 200, { ok: true, message: 'Si ce numéro a déjà payé des invitations, un SMS avec votre lien personnel vient d\'être envoyé.' });
+    }
+    if (p === '/api/public/google' && m === 'POST') {
+      const ip = clientIp(req);
+      const a = ipSignups.get(ip) || { n: 0, t: Date.now() };
+      if (Date.now() - a.t > 3600_000) { a.n = 0; a.t = Date.now(); }
+      if (a.n >= 40) throw new HttpError(429, 'Trop de tentatives depuis cette connexion. Réessayez dans une heure.');
+      a.n++; ipSignups.set(ip, a);
+      const body = await readBody(req);
+      let g;
+      try { g = await verifyGoogle(String(body.credential || '')); } catch (e) { throw e instanceof HttpError ? e : new HttpError(401, 'Jeton Google refusé.'); }
+      const existing = store.read().users.find(x => x.googleSub === g.sub);
+      let user = existing;
+      if (!user) {
+        if (body.acceptPrivacy !== true) throw new HttpError(400, 'Lisez et acceptez la politique de confidentialité pour créer votre compte.');
+        if (store.read().users.some(x => String(x.email || '').toLowerCase() === g.email || String(x.login).toLowerCase() === g.email)) throw new HttpError(409, 'Un compte existe déjà avec cette adresse : connectez-vous avec votre mot de passe.');
+        const passwordHash = await hashPassword(crypto.randomBytes(24).toString('base64url') + 'aA1!');
+        user = await store.write(d => {
+          const u = { id: newId('cli'), name: g.name.slice(0, 120), login: g.email, email: g.email, role: CLIENT, googleSub: g.sub, emailVerifiedAt: new Date().toISOString(), passwordHash, mustChangePassword: false, active: true, failedAttempts: 0, createdAt: new Date().toISOString(), consentAt: new Date().toISOString(), privacyVersion: PRIVACY_VERSION };
+          d.users.push(u);
+          audit(d, u, 'Compte créé avec Google', u.id);
+          return u;
+        });
+      }
+      if (user.role !== CLIENT || user.active === false) throw new HttpError(403, 'Ce compte ne peut pas se connecter avec Google.');
+      const cookie = await createSession(res, user.id);
+      return send(res, existing ? 200 : 201, { user: selfView(store.read().users.find(x => x.id === user.id)) }, { 'Set-Cookie': cookie });
+    }
+
+    if (p === '/api/public/rsvp/ics' && m === 'GET') {
+      if (rateLimited(req, 'sensitive')) throw new HttpError(429, 'Trop de requêtes.');
+      const ics = rsvpIcs(store.read(), String(url.searchParams.get('c') || '').trim().toUpperCase(), String(url.searchParams.get('s') || '').trim().toLowerCase());
+      res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': 'attachment; filename="invitation.ics"', 'Cache-Control': 'no-store' });
+      return res.end(ics);
+    }
+    if (p === '/api/public/rsvp' && (m === 'GET' || m === 'POST')) {
+      if (m === 'GET' && rateLimited(req, 'sensitive')) throw new HttpError(429, 'Trop de requêtes.');
+      const code = String(url.searchParams.get('c') || '').trim().toUpperCase();
+      const sig = String(url.searchParams.get('s') || '').trim().toLowerCase();
+      if (m === 'GET') {
+        const db = store.read();
+        return send(res, 200, { brand: brandOf(db.settings), organizationName: db.settings.organizationName || '', rsvpDays: RSVP_DEADLINE_DAYS, invitation: rsvpView(db, code, sig) });
+      }
+      const body = await readBody(req);
+      const rsvp = await store.write(d => rsvpAnswer(d, code, sig, body.answer));
+      return send(res, 200, { rsvp, invitation: rsvpView(store.read(), code, sig) });
+    }
+
+    if (p === '/api/host/me' && m === 'GET') {
+      const { user } = await hostAuth(req);
+      if (user.role !== CLIENT) throw new HttpError(403, 'Réservé aux comptes clients.');
+      const db = store.read();
+      const verification = {
+        enabled: verificationOn, mailReady: !!(notifier && (notifier.mailReady ?? notifier.mode !== 'off')),
+        google: !!user.googleSub,
+        phone: { value: user.phone ? maskedDestination(user, 'phone') : '', verified: !!user.phoneVerifiedAt, pending: mustVerify(user).includes('phone') },
+        email: { value: user.email ? maskedDestination(user, 'email') : '', verified: !!user.emailVerifiedAt, pending: mustVerify(user).includes('email') },
+        kyc: kycStatusOf(user),
+      };
+      return send(res, 200, { guest: !!user.guestHost, verification, kyc: kycOwnView(user), categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: HOST_TEMPLATES.map(templateView), designOptions: { patterns: DESIGN_PATTERNS, fonts: DESIGN_FONTS, icons: DESIGN_ICONS }, priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
+    }
+    if (p === '/api/host/kyc' && (m === 'POST' || m === 'DELETE')) {
+      const { user } = await requireUser(req);
+      if (m === 'DELETE') { await store.write(d => withdrawKyc(d, d.users.find(x => x.id === user.id))); return send(res, 200, { kyc: kycOwnView(store.read().users.find(x => x.id === user.id)) }); }
+      const body = await readBody(req, 6 * 1024 * 1024);
+      await store.write(d => submitKyc(d, d.users.find(x => x.id === user.id), body));
+      return send(res, 201, { kyc: kycOwnView(store.read().users.find(x => x.id === user.id)) });
+    }
+    if (p === '/api/host/events' && m === 'POST') {
+      const { user } = await hostAuth(req);
+      const body = await readBody(req);
+      const ev = await store.write(d => createHostEvent(d, d.users.find(x => x.id === user.id), body));
+      return send(res, 201, { event: hostEventsView(store.read(), user).find(e => e.id === ev.id) });
+    }
+    const hostEv = /^\/api\/host\/events\/([\w-]+)\/(dashboard|dashboard\.csv|orders)$/.exec(p);
+    if (hostEv) {
+      const { user } = await hostAuth(req);
+      if (hostEv[2] === 'dashboard' && m === 'GET') return send(res, 200, hostDashboard(store.read(), user, hostEv[1]));
+      if (hostEv[2] === 'dashboard.csv' && m === 'GET') {
+        const csv = hostDashboardCsv(store.read(), user, hostEv[1]);
+        res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="invitations.csv"', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+        return res.end(csv);
+      }
+      if (hostEv[2] === 'orders' && m === 'POST') {
+        if (payment.configProblem) throw new HttpError(503, 'Paiement en ligne momentanément indisponible.');
+        const body = await readBody(req);
+        const order = await store.write(d => createInviteOrder(d, d.users.find(x => x.id === user.id), hostEv[1], body, { provider: payment }));
+        const saved = await startPayment(order);
+        return send(res, 201, { order: orderView(store.read(), saved) });
+      }
+    }
+
+    // Coordonnées de l'hôte : ajouter ou changer son téléphone / son e-mail, puis les faire vérifier par code (routes /api/verify/*).
+    if ((p === '/api/host/phone' || p === '/api/host/email') && m === 'POST') {
+      const { user } = await requireUser(req);
+      if (user.role !== CLIENT) throw new HttpError(403, 'Réservé aux comptes clients.');
+      const body = await readBody(req);
+      const isPhone = p === '/api/host/phone';
+      let value;
+      if (isPhone) {
+        const digits = normalizePhone(body.phone);
+        if (!digits) throw new HttpError(400, 'Numéro de téléphone invalide (ex. 0812345678).');
+        value = `+${digits}`;
+      } else {
+        value = String(body.email ?? '').trim().toLowerCase().slice(0, 120);
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) throw new HttpError(400, 'Adresse e-mail invalide.');
+        if (verificationOn && !(notifier.mailReady ?? notifier.mode !== 'off')) throw new HttpError(409, 'La vérification par e-mail n\'est pas disponible pour l\'instant.');
+      }
+      const same = u => (isPhone ? [u.phone, u.login].some(x => x && normalizePhone(x) === normalizePhone(value)) : [u.email, u.login].some(x => x && String(x).toLowerCase() === value));
+      await store.write(d => {
+        const me = d.users.find(x => x.id === user.id);
+        if (d.users.some(x => x.id !== me.id && same(x))) throw new HttpError(409, isPhone ? 'Ce numéro est déjà utilisé par un autre compte.' : 'Cette adresse est déjà utilisée par un autre compte.');
+        if (isPhone ? (me.phone === value && me.phoneVerifiedAt) : (me.email === value && me.emailVerifiedAt)) throw new HttpError(409, 'Déjà vérifié.');
+        if (isPhone) { me.phone = value; me.phoneVerifiedAt = undefined; } else { me.email = value; me.emailVerifiedAt = undefined; }
+        if (verificationOn) me.verifyRequired = [...new Set([...(me.verifyRequired || []), isPhone ? 'phone' : 'email'])];
+        audit(d, me, isPhone ? 'Téléphone modifié' : 'E-mail modifié', me.id);
+      });
+      if (verificationOn) await sendCodeQuietly(user.id, isPhone ? 'phone' : 'email');
+      return send(res, 200, { user: selfView(store.read().users.find(x => x.id === user.id)) });
+    }
+    if (p === '/api/host/orders' && m === 'GET') {
+      const { user } = await hostAuth(req);
+      return send(res, 200, { orders: hostOrdersView(store.read(), user) });
+    }
+    const hostOrderCancel = /^\/api\/host\/orders\/([\w-]+)\/cancel$/.exec(p);
+    if (hostOrderCancel && m === 'POST') {
+      const { user } = await hostAuth(req);
+      await store.write(d => cancelInviteOrder(d, d.users.find(x => x.id === user.id), hostOrderCancel[1]));
+      return send(res, 200, { ok: true });
+    }
+    const hostDesign = /^\/api\/host\/events\/([\w-]+)\/design$/.exec(p);
+    if (hostDesign && (m === 'PUT' || m === 'DELETE')) {
+      const { user } = await hostAuth(req);
+      if (m === 'DELETE') { await store.write(d => removeHostDesign(d, d.users.find(x => x.id === user.id), hostDesign[1])); return send(res, 200, { ok: true }); }
+      const body = await readBody(req);
+      const design = await store.write(d => saveHostDesign(d, d.users.find(x => x.id === user.id), hostDesign[1], body));
+      return send(res, 200, { design });
+    }
+    const hostEvOne = /^\/api\/host\/events\/([\w-]+)$/.exec(p);
+    if (hostEvOne && (m === 'PATCH' || m === 'DELETE')) {
+      const { user } = await hostAuth(req);
+      if (m === 'DELETE') { await store.write(d => deleteHostEvent(d, d.users.find(x => x.id === user.id), hostEvOne[1])); return send(res, 200, { ok: true }); }
+      const body = await readBody(req);
+      const r = await store.write(d => { const x = updateHostEvent(d, d.users.find(y => y.id === user.id), hostEvOne[1], body); return { changes: x.changes, notified: x.notified }; });
+      if (r.notified) dispatchInviteSms().catch(() => {});
+      return send(res, 200, { ...r, event: hostEventsView(store.read(), user).find(e => e.id === hostEvOne[1]) });
+    }
+    const hostEvAct = /^\/api\/host\/events\/([\w-]+)\/(cancel|remind)$/.exec(p);
+    if (hostEvAct && m === 'POST') {
+      const { user } = await hostAuth(req);
+      const body = await readBody(req);
+      const r = await store.write(d => {
+        const u = d.users.find(x => x.id === user.id);
+        if (hostEvAct[2] === 'cancel') { const x = cancelHostEvent(d, u, hostEvAct[1], body); return { cancelledInvitations: x.cancelledInvitations, abandonedOrders: x.abandonedOrders }; }
+        return remindPending(d, u, hostEvAct[1]);
+      });
+      dispatchInviteSms().catch(() => {});
+      return send(res, 200, r);
+    }
+    const hostInvAct = /^\/api\/host\/invitations\/([\w-]+)(?:\/(resend|regenerate))?$/.exec(p);
+    if (hostInvAct && ((hostInvAct[2] && m === 'POST') || (!hostInvAct[2] && m === 'PATCH'))) {
+      const { user } = await hostAuth(req);
+      const body = hostInvAct[2] ? {} : await readBody(req);
+      await store.write(d => (hostInvAct[2] === 'regenerate' ? regenerateQr : hostInvAct[2] ? resendInvitation : editInvitation)(d, d.users.find(x => x.id === user.id), hostInvAct[1], body));
+      dispatchInviteSms().catch(() => {});
+      return send(res, 200, { ok: true });
+    }
+    const hostCancel = /^\/api\/host\/invitations\/([\w-]+)\/cancel$/.exec(p);
+    if (hostCancel && m === 'POST') {
+      const { user } = await hostAuth(req);
+      await store.write(d => cancelHostInvitation(d, d.users.find(x => x.id === user.id), hostCancel[1]));
+      return send(res, 200, { ok: true });
+    }
+    if (p === '/api/admin/kyc' && m === 'GET') {
+      const { user } = await requireUser(req);
+      return send(res, 200, { items: kycQueue(store.read(), user) });
+    }
+    const kycRoute = /^\/api\/admin\/kyc\/([\w-]+)\/(decision|document|revoke)$/.exec(p);
+    if (kycRoute) {
+      const { user } = await requireUser(req);
+      if ((kycRoute[2] === 'decision' || kycRoute[2] === 'revoke') && m === 'POST') {
+        const body = await readBody(req);
+        const kyc = await store.write(d => (kycRoute[2] === 'decision' ? decideKyc : revokeKyc)(d, d.users.find(x => x.id === user.id), kycRoute[1], body));
+        // Le titulaire est prévenu par SMS (au mieux : la décision est déjà enregistrée).
+        if (notifier?.sms && notifier.mode !== 'off' && kyc.phone) notifier.sms(kyc.phone, kycDecisionSms(kyc)).catch(() => {});
+        return send(res, 200, { kyc: { status: kyc.status, reason: kyc.reason, decidedAt: kyc.decidedAt } });
+      }
+      if (kycRoute[2] === 'document' && m === 'GET') {
+        const media = await store.write(d => kycDocument(d, d.users.find(x => x.id === user.id), kycRoute[1], String(url.searchParams.get('which') || 'front')));
+        const buf = Buffer.from(media.data, 'base64');
+        res.writeHead(200, { 'Content-Type': media.mime, 'Content-Length': buf.length, 'Cache-Control': 'no-store', ...SECURITY_HEADERS, 'Content-Security-Policy': "default-src 'none'" });
+        return res.end(buf);
       }
     }
 
@@ -855,6 +1145,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const x = d.users.find(y => y.id === u.id);
         Object.assign(x, { failedAttempts: 0, lockedUntil: undefined, lastLoginAt: new Date().toISOString() });
         if (rehash) x.passwordHash = rehash;
+        if (x.role !== CLIENT) audit(d, x, 'Connexion', `${x.login}${x.totpEnabled ? ' (double authentification)' : ''}`);
       });
       const cookie = await createSession(res, u.id);
       return send(res, 200, { user: selfView(store.read().users.find(x => x.id === u.id)) }, { 'Set-Cookie': cookie });
@@ -862,7 +1153,15 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
 
     if (p === '/api/auth/logout' && m === 'POST') {
       const token = cookieOf(req);
-      if (token) { const h = hashToken(token); await store.write(d => { d.sessions = d.sessions.filter(s => s.tokenHash !== h); }); }
+      if (token) {
+        const h = hashToken(token);
+        await store.write(d => {
+          const ses = d.sessions.find(x => x.tokenHash === h);
+          const who = ses && d.users.find(x => x.id === ses.userId);
+          if (who && who.role !== CLIENT) audit(d, who, 'Déconnexion', who.login);
+          d.sessions = d.sessions.filter(x => x.tokenHash !== h);
+        });
+      }
       return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
     }
 
@@ -1252,6 +1551,29 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="rapprochement-paiements.csv"', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
       return res.end(csv);
     }
+    // 2.13.0 : journal d'audit — consultation filtrée, vérification de la chaîne, export CSV.
+    // Administrateur et Chef d'entreprise (celui qui contrôle l'administrateur). Chaque consultation sensible est elle-même tracée.
+    if ((p === '/api/audit' || p === '/api/audit/verify' || p === '/api/audit/export.csv') && m === 'GET') {
+      const s = await requireUser(req);
+      requireConfirmed(s);
+      if (!['admin', 'ceo'].includes(s.user.role)) throw new HttpError(403, 'Le journal d\'audit est réservé à l\'administrateur et au chef d\'entreprise.');
+      const filters = Object.fromEntries(url.searchParams);
+      const find = f => { try { return searchAudit(store.read(), f); } catch (e) { throw new HttpError(e.status || 400, e.message); } };
+      if (p === '/api/audit') {
+        const r = find(filters);
+        return send(res, 200, { total: r.total, offset: r.offset, limit: r.limit, items: r.items, actions: auditActions(store.read()), head: store.read().auditHead || null });
+      }
+      if (p === '/api/audit/verify') {
+        const r = verifyAudit(store.read());
+        await store.write(d => audit(d, d.users.find(x => x.id === s.user.id), 'Vérification du journal d\'audit', r.ok ? `chaîne intacte (${r.chained} lignes)` : `${r.issues.length} anomalie(s) : ${r.issues[0].problem}`));
+        return send(res, 200, r);
+      }
+      const r = find({ ...filters, limit: 1000 });
+      const rows = r.all.slice(0, 100_000);
+      await store.write(d => audit(d, d.users.find(x => x.id === s.user.id), 'Export du journal d\'audit', `${rows.length} ligne(s)${r.all.length > rows.length ? ` sur ${r.all.length}` : ''}`));
+      res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="journal-audit.csv"', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+      return res.end(auditCsv(rows));
+    }
     // 2.12.0 : seconde validation d'une modification des comptes (l'autre de Chef d'entreprise / Admin financier).
     if ((p === '/api/settings/momo/confirm' || p === '/api/settings/momo/reject') && m === 'POST') {
       const s = await requireUser(req);
@@ -1285,6 +1607,9 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       ['PATCH', /^\/api\/events\/([\w-]+)$/, (d, u, b, id) => updateEvent(d, u, id, b)],
       ['POST', /^\/api\/passes\/sell$/, (d, u, b) => ({ passes: sellPasses(d, u, b) })],
       ['POST', /^\/api\/batches$/, (d, u, b) => generateBatch(d, u, b)],
+      // 2.13.0 : invitations (billets gratuits et nominatifs, modèles pré-établis).
+      ['POST', /^\/api\/events\/([\w-]+)\/invitations$/, (d, u, b, id) => ({ passes: createInvitations(d, u, id, b) })],
+      ['POST', /^\/api\/invitations\/([\w-]+)\/cancel$/, (d, u, b, id) => cancelInvitation(d, u, id, b)],
       // En exploitation (paiement réel), les billets « achetés » en mode test sont refusés au portique.
       ['POST', /^\/api\/scan$/, (d, u, b) => scan(d, u, b, { rejectTestPasses: !payment.testMode })],
       ['POST', /^\/api\/scan\/sync$/, (d, u, b) => ({ by: u.name, results: syncOfflineScans(d, u, b.scans, { rejectTestPasses: !payment.testMode }) }), notifyOfflineAnomalies],
@@ -1468,14 +1793,17 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       try {
         if (rateLimited(req, url.pathname === '/api/payments/flexpay/callback' ? 'callback' : 'api')) throw new HttpError(429, 'Trop de requêtes depuis cette connexion : patientez une minute.');
         // Actions sensibles (connexion, inscription, commandes, paiement) : limite plus stricte.
-        if (req.method === 'POST' && /^\/api\/(auth\/login|setup|public\/register|orders$|auth\/2fa|auth\/password|auth\/confirm$|me\/supprimer|verify\/)/.test(url.pathname) && rateLimited(req, 'sensitive')) {
+        if (req.method === 'POST' && /^\/api\/(auth\/login|setup|public\/register|public\/google|public\/rsvp|public\/invitations\/(start|lien)$|host\/(phone|email)$|host\/events\/[\w-]+\/orders$|orders$|auth\/2fa|auth\/password|auth\/confirm$|me\/supprimer|verify\/)/.test(url.pathname) && rateLimited(req, 'sensitive')) {
           throw new HttpError(429, 'Trop de tentatives depuis cette connexion : patientez une minute.');
         }
         // Anti-CSRF : toute écriture (y compris connexion et inscription) vient de l'application.
         if (req.method !== 'GET' && !url.pathname.startsWith('/api/payments/') && req.headers['x-requested-with'] !== 'kolapass') {
           throw new HttpError(403, 'Requête refusée.');
         }
-        await handleApi(req, res, url);
+        // 2.13.0 : chaque action tracée dans le journal d'audit porte l'adresse et un numéro de requête (X-Request-Id).
+        const reqId = crypto.randomBytes(5).toString('hex');
+        res.setHeader('X-Request-Id', reqId);
+        await withAuditContext({ ip: clientIp(req), req: reqId }, () => handleApi(req, res, url));
       } catch (err) {
         if (res.headersSent) return;
         if (err instanceof HttpError) return send(res, err.status, { error: err.message, ...(err.extra || {}) });

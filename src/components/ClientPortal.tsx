@@ -11,10 +11,12 @@ import { formatDateTime } from '../utils/format';
 import { CheckoutModal, Modal, cdf, localPhone, ticketLink, usd } from './CheckoutModal';
 import { orderStatusOf, formatAmount } from './OnlineOrdersView';
 import { VerifyAccount } from './VerifyAccount';
+import { HostSpace } from './HostSpace';
+import { GoogleSignIn } from './GoogleSignIn';
 
-type View = PublicView | 'tickets' | 'orders';
+type View = PublicView | 'tickets' | 'orders' | 'invitations';
 // Adresses partageables (ex. …/#tarifs).
-const SLUG: Record<View, string> = { home: 'accueil', events: 'evenements', tarifs: 'tarifs', contact: 'contact', tickets: 'mes-billets', orders: 'mes-commandes' };
+const SLUG: Record<View, string> = { home: 'accueil', events: 'evenements', tarifs: 'tarifs', contact: 'contact', tickets: 'mes-billets', orders: 'mes-commandes', invitations: 'invitations' };
 const viewOfHash = (): View => (Object.entries(SLUG).find(([, v]) => `#${v}` === window.location.hash)?.[0] as View) || 'home';
 type AccountType = 'client' | 'organizer';
 
@@ -118,7 +120,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
   const orgName = brand.brandName;
   useEffect(() => { document.title = `${brand.brandName} — Billetterie en ligne`; }, [brand.brandName]);
   const navItems: Array<[View, string]> = [
-    ['home', 'Accueil'], ['events', 'Événements'], ['tarifs', 'Tarifs'], ['contact', 'Nous contacter'],
+    ['home', 'Accueil'], ['events', 'Événements'], ['invitations', 'Invitations'], ['tarifs', 'Tarifs'], ['contact', 'Nous contacter'],
     ...(user ? [['tickets', `Mes billets (${mine.passes.length})`], ['orders', `Mes commandes${pendingOrders.length ? ` · ${pendingOrders.length}` : ''}`]] as Array<[View, string]> : []),
   ];
 
@@ -164,7 +166,8 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
         {notice && <p className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{notice}</p>}
 
         {view === 'home' && <HomeSection brand={brand} catalog={catalog} onGo={setView} onOpenEvent={setDetail} onRegisterOrganizer={registerOrganizer} />}
-        {view === 'tarifs' && <PricingSection brand={brand} onRegisterOrganizer={registerOrganizer} />}
+        {view === 'invitations' && <HostSpace user={user} onUserChange={onAuthenticated} />}
+        {view === 'tarifs' && <PricingSection brand={brand} onRegisterOrganizer={registerOrganizer} invitation={catalog?.invitationPriceUSD ? { priceUSD: catalog.invitationPriceUSD, cdfRate: catalog.rates.CDF } : undefined} onInvitations={() => setView('invitations')} />}
         {view === 'contact' && <ContactSection key={organizerIntro ? 'orga' : 'tous'} brand={brand} organizerIntro={organizerIntro} />}
 
         {view === 'events' && (
@@ -314,6 +317,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
           mode={auth.mode}
           reason={auth.reason}
           accountType={auth.accountType}
+          googleClientId={catalog?.googleClientId}
           onClose={() => { setAuth(null); setWanted(null); }}
           onAuthenticated={u => { setAuth(null); onAuthenticated(u); }}
         />
@@ -353,7 +357,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
 };
 
 /** Connexion / inscription (client pour acheter, ou organisateur pour vendre ses billets). */
-const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; accountType?: AccountType; onClose: () => void; onAuthenticated: (u: ServerUser) => void }> = ({ mode: initial, reason, accountType: initialType, onClose, onAuthenticated }) => {
+const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; accountType?: AccountType; googleClientId?: string; onClose: () => void; onAuthenticated: (u: ServerUser) => void }> = ({ mode: initial, reason, accountType: initialType, googleClientId, onClose, onAuthenticated }) => {
   const [mode, setMode] = useState(initial);
   const [accountType, setAccountType] = useState<AccountType | null>(initialType || null);
   const [busy, setBusy] = useState(false);
@@ -393,6 +397,7 @@ const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; account
       </div>
       {reason && <p className="mb-3 rounded-xl border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900">{reason}</p>}
       {error && <p role="alert" className="mb-3 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{error}</p>}
+      {googleClientId && (mode === 'login' || accountType === 'client') && <GoogleSignIn clientId={googleClientId} needConsent={mode === 'register'} onDone={u => { onAuthenticated(u); }} />}
 
       {mode === 'login' ? (
         <form className="space-y-3" onSubmit={e => { e.preventDefault(); run(async () => (await api<{ user: ServerUser }>('POST', '/api/auth/login', { login, password, otp: needOtp ? otp : undefined })).user); }}>

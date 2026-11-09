@@ -4,6 +4,7 @@ import { api, ApiError, op, PAYOUT_STATUS_LABEL, TEAM_LABEL, isPayoutOpen, type 
 import type { UserRole } from '../types';
 import { BackupPanel } from './BackupPanel';
 import { BrandMark } from './BrandMark';
+import { fitLogo } from '../utils/image';
 
 interface Props {
   state: ServerState;
@@ -56,6 +57,7 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
     phone: s.phone || '',
     defaultCommissionPercent: String(s.defaultCommissionPercent ?? 8),
     maxDiscountPercent: String(s.maxDiscountPercent ?? 20),
+    maxInvitationPercent: String(s.maxInvitationPercent ?? 10),
     gates: (s.gates || []).join('\n'),
     require2fa: s.require2fa === true,
     retentionMonths: String(s.retentionMonths ?? 24),
@@ -75,14 +77,12 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
   const [newPartner, setNewPartner] = useState<{ name: string; url: string; dataUrl: string; fileName: string }>({ name: '', url: '', dataUrl: '', fileName: '' });
   const pickLogo = (f?: File | null) => {
     if (!f) return;
-    if (f.size > 1024 * 1024) { onNotify('error', 'Logo trop lourd : 1 Mo au plus.'); return; }
-    const reader = new FileReader();
-    reader.onload = () => setNewPartner(np => ({ ...np, dataUrl: String(reader.result || ''), fileName: f.name }));
-    reader.readAsDataURL(f);
+    // 2.13.0 : toute taille acceptée ; l'image est adaptée ici avant l'envoi.
+    fitLogo(f).then(r => setNewPartner(np => ({ ...np, dataUrl: r.dataUrl, fileName: f.name })), (e: Error) => onNotify('error', e.message));
   };
   const addPartner = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPartner.dataUrl) { onNotify('error', 'Choisissez l\'image du logo (PNG, JPEG, WebP ou SVG).'); return; }
+    if (!newPartner.dataUrl) { onNotify('error', 'Choisissez l\'image du logo (toute taille : elle sera adaptée).'); return; }
     run(async () => { await api('POST', '/api/partners/logo', { name: newPartner.name, url: newPartner.url || undefined, dataUrl: newPartner.dataUrl }); setNewPartner({ name: '', url: '', dataUrl: '', fileName: '' }); await loadPartners(); }, 'Logo ajouté : visible sur l\'accueil.');
   };
   const removePartner = (logo: string, name: string) => {
@@ -92,14 +92,15 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
   };
   useEffect(() => { loadPartners(); }, []);
   // 2.10.2 : logo de la marque (image), affiché dans les en-têtes, le site public, la connexion et les impressions.
-  const [logoPick, setLogoPick] = useState<{ dataUrl: string; fileName: string; size: number }>({ dataUrl: '', fileName: '', size: 0 });
+  const [logoPick, setLogoPick] = useState<{ dataUrl: string; fileName: string; size: number; note?: string }>({ dataUrl: '', fileName: '', size: 0 });
   const pickBrandLogo = (f?: File | null) => {
     if (!f) return;
-    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { onNotify('error', 'Logo : image PNG, JPEG ou WebP.'); return; }
-    if (f.size > 300 * 1024) { onNotify('error', 'Logo trop lourd (300 Ko au maximum) : réduisez-le, par exemple à 512 × 512 pixels.'); return; }
-    const reader = new FileReader();
-    reader.onload = () => setLogoPick({ dataUrl: String(reader.result || ''), fileName: f.name, size: f.size });
-    reader.readAsDataURL(f);
+    // 2.13.0 : toute taille et tout format lisible par le navigateur ; le logo est adapté (512 px au plus, transparence gardée,
+    // poids réduit) une seule fois, ici, avant l'envoi : l'administrateur n'a rien à préparer.
+    fitLogo(f).then(
+      r => { setLogoPick({ dataUrl: r.dataUrl, fileName: f.name, size: r.bytes, note: `${r.width} × ${r.height} px${r.originalBytes > r.bytes ? `, réduit de ${Math.round(r.originalBytes / 1024)} Ko à ${Math.round(r.bytes / 1024)} Ko` : ''}` }); },
+      (e: Error) => onNotify('error', e.message),
+    );
   };
   const uploadBrandLogo = () => run(async () => { await api('PUT', '/api/settings/logo', { dataUrl: logoPick.dataUrl }); setLogoPick({ dataUrl: '', fileName: '', size: 0 }); }, 'Logo enregistré : visible tout de suite sur le site et les impressions.');
   const removeBrandLogo = () => { if (window.confirm('Retirer le logo ? Le sigle (texte) sera affiché à la place.')) run(async () => { await api('PUT', '/api/settings/logo', { remove: true }); }, 'Logo retiré : le sigle est affiché à la place.'); };
@@ -120,6 +121,7 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
       phone: form.phone,
       defaultCommissionPercent: n(form.defaultCommissionPercent),
       maxDiscountPercent: n(form.maxDiscountPercent),
+      maxInvitationPercent: n(form.maxInvitationPercent),
       gates: form.gates.split('\n').map(g => g.trim()).filter(Boolean),
       require2fa: form.require2fa,
       retentionMonths: n(form.retentionMonths),
@@ -329,14 +331,14 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
             <BrandMark logoUrl={logoPick.dataUrl || s.logoUrl} logoText={brand.logoText} brandName={brand.brandName} size={56} />
             <div className="min-w-0">
               <p className="font-bold text-slate-800">Logo de {brand.brandName || 'Ticket Nde Biso'}</p>
-              <p className="text-slate-600">{logoPick.dataUrl ? `Aperçu : ${logoPick.fileName} (${Math.round(logoPick.size / 1024)} Ko) — pas encore enregistré` : s.logoUrl ? 'Logo en place : en-têtes, site public, connexion, rapports et bons imprimés.' : 'Aucun logo : le sigle ci-dessous est affiché.'}</p>
-              <p className="text-slate-500">PNG, JPEG ou WebP, 300 Ko au plus ; carré conseillé (512 × 512 px), fond transparent de préférence.</p>
+              <p className="text-slate-600">{logoPick.dataUrl ? `Aperçu : ${logoPick.fileName} (${logoPick.note || `${Math.round(logoPick.size / 1024)} Ko`}) — pas encore enregistré` : s.logoUrl ? 'Logo en place : en-têtes, site public, connexion, rapports et bons imprimés.' : 'Aucun logo : le sigle ci-dessous est affiché.'}</p>
+              <p className="text-slate-500">N'importe quelle image (PNG, JPEG, WebP, GIF, SVG), de n'importe quelle taille : elle est adaptée automatiquement (512 px au plus, transparence conservée). Un logo carré à fond transparent donne le meilleur rendu.</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label className={`${btn} cursor-pointer border-sky-300 bg-white text-sky-950`}>
               Choisir une image
-              <input aria-label="Image du logo" type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={e => { pickBrandLogo(e.target.files?.[0]); e.target.value = ''; }} />
+              <input aria-label="Image du logo" type="file" accept="image/*" className="sr-only" onChange={e => { pickBrandLogo(e.target.files?.[0]); e.target.value = ''; }} />
             </label>
             {logoPick.dataUrl && <button type="button" disabled={busy} onClick={uploadBrandLogo} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}><Save className="h-3.5 w-3.5" /> Enregistrer le logo</button>}
             {logoPick.dataUrl && <button type="button" disabled={busy} onClick={() => setLogoPick({ dataUrl: '', fileName: '', size: 0 })} className={`${btn} border-slate-300 bg-white text-slate-700`}>Annuler</button>}
@@ -393,7 +395,7 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
               <input aria-label="Site du partenaire" placeholder="https://… (facultatif)" value={newPartner.url} onChange={e => setNewPartner({ ...newPartner, url: e.target.value })} className={`${input} w-52`} />
               <label className={`${btn} cursor-pointer border-slate-300 bg-white text-slate-800`}>
                 {newPartner.fileName ? `Logo : ${newPartner.fileName.slice(0, 24)}` : 'Choisir le logo'}
-                <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" className="sr-only" onChange={e => pickLogo(e.target.files?.[0])} />
+                <input type="file" accept="image/*" className="sr-only" onChange={e => pickLogo(e.target.files?.[0])} />
               </label>
               <button disabled={busy} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}><Plus className="h-3.5 w-3.5" /> Ajouter</button>
             </form>
@@ -430,6 +432,9 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
           </label>
           <label className="space-y-1 font-bold text-slate-700">Remise manuelle maximale pour les organisateurs (%)
             <input inputMode="decimal" value={form.maxDiscountPercent} onChange={e => setForm({ ...form, maxDiscountPercent: e.target.value })} className={`${input} w-full`} />
+          </label>
+          <label className="space-y-1 font-bold text-slate-700">Invitations gratuites autorisées aux organisateurs (% de la capacité)
+            <input inputMode="decimal" value={form.maxInvitationPercent} onChange={e => setForm({ ...form, maxInvitationPercent: e.target.value })} className={`${input} w-full`} />
           </label>
           <fieldset className="min-w-0 space-y-1 font-bold text-slate-700">
             <legend>Taux de change (pour 1 USD){s.ratesUpdatedAt ? ` — mis à jour le ${new Date(s.ratesUpdatedAt).toLocaleDateString('fr-FR')}` : ' — à confirmer'}</legend>
@@ -478,14 +483,10 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
       {/* SAUVEGARDES */}
       <BackupPanel onNotify={onNotify} />
 
-      {/* JOURNAL D'ADMINISTRATION */}
+      {/* JOURNAL D'ADMINISTRATION : depuis 2.13.0, onglet « Journal d'audit » (chaîné, complet, exportable). */}
       <section className={box}>
-        <h2 className="text-sm font-black text-slate-900">Journal d'administration (500 dernières actions)</h2>
-        <ul className="max-h-80 overflow-y-auto divide-y divide-slate-100 text-xs">
-          {state.audit.map(a => (
-            <li key={a.id} className="py-1.5"><span className="font-mono text-slate-500">{new Date(a.at).toLocaleString('fr-FR')}</span> — <strong>{a.userName}</strong> : {a.action} <span className="text-slate-500">{a.details}</span></li>
-          ))}
-        </ul>
+        <h2 className="text-sm font-black text-slate-900">Journal d'audit</h2>
+        <p className="text-xs text-slate-600">L'historique complet, chaîné et non modifiable, se consulte dans l'onglet « Journal d'audit » (filtres, vérification d'intégrité, export).</p>
       </section>
     </div>
   );

@@ -4,6 +4,8 @@
 // billets et valide les entrées. Un billet ne peut donc être validé qu'une seule fois, même si
 // plusieurs portiques scannent en même temps.
 import crypto from 'node:crypto';
+import { appendAudit } from './audit.mjs';
+import { INVITATION_TEMPLATES, templateById } from './invitation-templates.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -158,9 +160,9 @@ export function publicUser(u) {
   return rest;
 }
 
+/** Trace une action dans le journal d'audit chaîné (voir audit.mjs). */
 export function audit(db, user, action, details) {
-  db.audit.unshift({ id: newId('aud'), at: nowIso(), userId: user?.id, userName: user?.name || 'Système', action, details });
-  if (db.audit.length > 5000) db.audit.length = 5000;
+  appendAudit(db, user, action, details);
 }
 
 // ---------------------------------------------------------------------------
@@ -303,7 +305,7 @@ export function agentPassView(p, offlineAllowed = true, fullName = true) {
     eventId: p.eventId, eventTitle: p.eventTitle, eventDate: p.eventDate, venue: p.venue,
     tierName: p.tierName, holderName: fullName ? p.holderName : initialsOf(p.holderName), status: p.status, checkedInAt: p.checkedInAt, checkedInGate: p.checkedInGate,
     checkedInBy: p.checkedInBy, blacklistReason: p.blacklistReason, rangeIndex: p.rangeIndex, batchNumber: p.batchNumber,
-    isBatchTicket: p.isBatchTicket, testPayment: p.testPayment, scanAttempts: p.scanAttempts,
+    isBatchTicket: p.isBatchTicket, isInvitation: p.isInvitation, testPayment: p.testPayment, scanAttempts: p.scanAttempts,
     offlineGate: p.offlineGate,
     qrSignature: '', holderPhone: '', pricePaidUSD: 0,
   };
@@ -356,12 +358,17 @@ export function createEvent(db, u, body) {
     if (!(p >= 0) || !(c >= 0) || c > 200000) throw new HttpError(400, `Prix ou capacité invalide (${name}).`);
     return { id: newId('tier'), name, priceUSD: round2(p), capacity: c, sold: 0 };
   };
+  // 2.13.0 : l'organisateur déclare l'entrée « gratuite » ou « payante » et si l'événement donne droit aux invitations.
+  // Entrée gratuite = tous les billets à 0 $ (aucune commission) ; les invitations nominatives restent possibles.
+  if (body.admission !== undefined && !['free', 'paid'].includes(body.admission)) throw new HttpError(400, 'Entrée : « free » (gratuite) ou « paid » (payante).');
+  const admission = body.admission;
   const tiers = [
-    tier('Standard', body.standardPriceUSD, body.standardCap),
-    tier('VIP', body.vipPriceUSD, body.vipCap),
-    tier('VVIP', body.vvipPriceUSD, body.vvipCap),
+    tier('Standard', admission === 'free' ? 0 : body.standardPriceUSD, body.standardCap),
+    tier('VIP', admission === 'free' ? 0 : body.vipPriceUSD, body.vipCap),
+    tier('VVIP', admission === 'free' ? 0 : body.vvipPriceUSD, body.vvipCap),
   ];
   if (!tiers.some(t => t.capacity > 0)) throw new HttpError(400, 'Au moins une catégorie doit avoir une capacité.');
+  if (admission === 'paid' && !tiers.some(t => t.capacity > 0 && t.priceUSD > 0)) throw new HttpError(400, 'Entrée payante : fixez un prix supérieur à 0 pour au moins une catégorie (ou choisissez « gratuite »).');
   // 2.10.0 : portiques définis dès la création (N portiques Standard ; VIP et VVIP ajoutés d'office).
   const gates = eventGatesInput(body, tiers, true);
   // Photo facultative, jointe dès la création : vérifiée AVANT toute écriture (rien n'est créé si elle est refusée).
@@ -389,6 +396,8 @@ export function createEvent(db, u, body) {
     status: 'upcoming',
     description: str(body.description, 1500),
     onlineSale: body.onlineSale !== false,
+    admission: admission || (tiers.every(t => t.priceUSD === 0) ? 'free' : 'paid'),
+    invitationsAllowed: body.invitationsAllowed !== false,
     plan: plan?.id,
     ownerId,
     // Publié tout de suite (pas de validation par événement). Seul un organisateur dont le compte attend encore
@@ -441,6 +450,7 @@ export function updateEvent(db, u, id, body) {
     ev.status = body.status; changes.push(`statut → ${({ upcoming: 'à venir', ongoing: 'en cours', completed: 'terminé' })[body.status] || body.status}`);
   }
   if (body.onlineSale !== undefined) { ev.onlineSale = !!body.onlineSale; changes.push(`vente en ligne → ${ev.onlineSale ? 'ouverte' : 'fermée'}`); }
+  if (body.invitationsAllowed !== undefined) { ev.invitationsAllowed = !!body.invitationsAllowed; changes.push(`invitations → ${ev.invitationsAllowed ? 'autorisées' : 'non autorisées'}`); }
   if (body.plan !== undefined && body.plan !== ev.plan) {
     // La formule (donc la commission) n'est fixée que par l'administrateur.
     if (!isAdmin(u)) throw new HttpError(403, 'La formule et la commission sont fixées par l\'administrateur.');
@@ -711,6 +721,114 @@ export function sellPasses(db, u, input) {
   return created;
 }
 
+// ---------------------------------------------------------------------------
+// Invitations (2.13.0) : billets GRATUITS et nominatifs, avec modèles pré-établis
+// ---------------------------------------------------------------------------
+export const MAX_INVITATIONS_PER_CALL = 100;
+export const MAX_SEATS_PER_GUEST = 5;
+export const DEFAULT_MAX_INVITATION_PERCENT = 10;
+/** Billet qui n'apporte aucun argent (plage distribuée, invitation) : hors ventes, commissions et remboursements. */
+export const isNoSale = p => !!(p.isBatchTicket || p.isInvitation);
+export { INVITATION_TEMPLATES };
+
+/**
+ * Émet des invitations : un billet par personne (un QR code = une entrée), prix 0, rattaché à une catégorie de
+ * l'événement dont il consomme la place. Un organisateur ne peut inviter que dans la limite de 10 % de la
+ * capacité de l'événement (réglage maxInvitationPercent) ; l'administrateur n'a pas de plafond mais tout est tracé.
+ */
+export function createInvitations(db, u, eventId, input = {}) {
+  requireRole(u, 'admin', 'organizer');
+  const ev = findEvent(db, eventId);
+  notArchived(ev);
+  if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez inviter que sur vos événements.');
+  if (!isEventApproved(ev)) throw new HttpError(409, 'Événement en attente de validation par l\'administrateur : invitations impossibles pour l\'instant.');
+  if (organizerStatusOf(u) && organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
+  if (ev.cancelled) throw new HttpError(409, 'Événement annulé : aucune invitation ne peut plus être émise.');
+  if (ev.status === 'completed') throw new HttpError(400, 'Événement terminé : invitations fermées.');
+  if (ev.invitationsAllowed === false) throw new HttpError(409, 'Cet événement n\'a pas droit aux invitations (réglage choisi à sa création). L\'organisateur peut l\'activer en modifiant l\'événement.');
+  const tpl = templateById(str(input.template, 40));
+  if (!tpl) throw new HttpError(400, 'Modèle d\'invitation inconnu.');
+  const tier = (ev.tiers || []).find(t => t.name === input.tierName);
+  if (!tier) throw new HttpError(400, 'Catégorie introuvable.');
+  const rawGuests = Array.isArray(input.guests) ? input.guests : [];
+  if (!rawGuests.length) throw new HttpError(400, 'Ajoutez au moins un invité.');
+  const seen = new Set();
+  const guests = rawGuests.map((g, i) => {
+    const name = str(g?.name, 120);
+    if (!name) throw new HttpError(400, `Invité n° ${i + 1} : nom obligatoire.`);
+    const rawSeats = g?.seats;
+    const seats = rawSeats === undefined || rawSeats === null || rawSeats === '' ? 1 : Math.floor(num(rawSeats));
+    if (!(seats >= 1 && seats <= MAX_SEATS_PER_GUEST)) throw new HttpError(400, `${name} : entre 1 et ${MAX_SEATS_PER_GUEST} places par invité.`);
+    const phone = str(g?.phone, 40);
+    const key = `${name.toLowerCase()}|${phone}`;
+    if (seen.has(key)) throw new HttpError(400, `Invité en double : ${name}.`);
+    seen.add(key);
+    return { name, phone, seats };
+  });
+  const total = guests.reduce((n, g) => n + g.seats, 0);
+  if (total > MAX_INVITATIONS_PER_CALL) throw new HttpError(400, `Au plus ${MAX_INVITATIONS_PER_CALL} invitations (places comprises) par envoi : ${total} demandées.`);
+  if (total > seatsLeft(db, ev, tier)) throw new HttpError(409, `Plus que ${seatsLeft(db, ev, tier)} place(s) en ${tier.name}.`);
+  const capacity = (ev.tiers || []).reduce((n, t) => n + (t.capacity || 0), 0);
+  const cfg = num(db.settings?.maxInvitationPercent);
+  const pct = Math.min(100, Math.max(0, Number.isFinite(cfg) && db.settings?.maxInvitationPercent !== '' && db.settings?.maxInvitationPercent != null ? cfg : DEFAULT_MAX_INVITATION_PERCENT));
+  const already = unwrap(db.passes).filter(p => p.eventId === ev.id && p.isInvitation && p.status !== 'cancelled').length;
+  const cap = Math.max(1, Math.floor(capacity * pct / 100));
+  if (!isAdmin(u) && already + total > cap) throw new HttpError(409, `Limite d'invitations : ${pct} % de la capacité de l'événement, soit ${cap} (déjà ${already}). Pour plus, contactez l'administrateur.`);
+  checkDailyIssue(db, u, total);
+  const message = str(input.message, 600) || tpl.message;
+  const note = str(input.note, 300) || undefined;
+  const hostName = str(input.hostName, 120) || ev.organizerName || u.name;
+  const ref = nextReference('INV', unwrap(db.passes).map(p => p.transactionReference), 5);
+  const created = [];
+  const used = usedPassCodes();
+  for (const g of guests) {
+    for (let k = 1; k <= g.seats; k++) {
+      created.push(buildPass(db, ev, tier.name, {
+        holderName: g.seats > 1 ? `${g.name} (place ${k}/${g.seats})` : g.name,
+        holderPhone: g.phone,
+        pricePaidUSD: 0, platformFeeUSD: 0, netOrganizerUSD: 0,
+        paymentRail: 'Invitation',
+        transactionReference: ref,
+        isInvitation: true,
+        invitation: { template: tpl.id, templateVersion: 1, guestName: g.name, seat: k, seats: g.seats, message, note, hostName },
+        soldById: u.id, soldByName: u.name, soldByAdmin: isAdmin(u),
+      }, used));
+    }
+  }
+  tier.sold += total;
+  db.passes.unshift(...created);
+  gateNewPasses(db, ev);
+  // Les noms des invités ne sont pas recopiés dans le journal (données personnelles) : seulement le nombre.
+  audit(db, u, 'Invitations émises', `${total} × ${tier.name} (${guests.length} invité(s)) — ${ev.code} — modèle ${tpl.id} — ${ref}`);
+  return created;
+}
+
+/** Carte d'invitation montrée à l'invité (page publique du billet) : habillage du modèle, mot de l'organisateur. Jamais de prix. */
+export function invitationCardOf(pass) {
+  const i = pass.invitation || {};
+  const t = templateById(i.template) || INVITATION_TEMPLATES[0];
+  return { template: { id: t.id, name: t.name, icon: t.icon, title: t.title, colors: t.colors }, guestName: i.guestName || pass.holderName, seat: i.seat || 1, seats: i.seats || 1, note: i.note, hostName: i.hostName };
+}
+
+/** Annule une invitation non utilisée : la place est rendue à la catégorie. */
+export function cancelInvitation(db, u, passId, body = {}) {
+  requireRole(u, 'admin', 'organizer');
+  const p = db.passes.find(x => x.id === passId);
+  if (!p || !p.isInvitation) throw new HttpError(404, 'Invitation introuvable.');
+  const ev = findEvent(db, p.eventId);
+  notArchived(ev);
+  if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez annuler que les invitations de vos événements.');
+  if (p.status === 'cancelled') throw new HttpError(409, 'Invitation déjà annulée.');
+  if (p.status === 'used') throw new HttpError(409, 'Invitation déjà utilisée à l\'entrée : elle ne peut plus être annulée.');
+  p.statusBeforeCancel = p.status;
+  p.status = 'cancelled';
+  p.cancelReason = str(body?.reason, 200) || 'Invitation annulée';
+  const tier = (ev.tiers || []).find(t => t.name === p.tierName);
+  if (tier) tier.sold = Math.max(0, tier.sold - 1);
+  audit(db, u, 'Invitation annulée', `${p.passCode} — ${ev.code} — ${p.cancelReason}`);
+  return p;
+}
+
 export function generateBatch(db, u, body) {
   requireRole(u, 'admin', 'organizer');
   const ev = findEvent(db, body.eventId);
@@ -888,6 +1006,12 @@ export function scan(db, u, body, opts = {}) {
     log('invalid_unknown', `Mauvais portique : ce billet passe par « ${where} »`, pass);
     return { outcome: 'not_found', pass, wrongGate: true, expectedGate: where, gateMessage: `Veuillez vous présenter au portique : ${where} pour un scan sécurisé.`, offlineUnauthorized: offlineUnauthorized || undefined };
   }
+  // 2.13.0 : un QR d'invitation n'ouvre qu'une fenêtre autour de l'événement (12 h avant, 48 h après).
+  if (pass.hostInvitation && pass.status === 'valid' && passEvent?.eventDate) {
+    const t = Date.parse(passEvent.eventDate), now = Date.parse(at);
+    if (now < t - 12 * 3600_000) { log('invalid_unknown', `Invitation présentée trop tôt (entrée ouverte 12 h avant ${new Date(t).toLocaleString('fr-FR', { timeZone: 'Africa/Kinshasa' })})`, pass); return { outcome: 'not_found', pass, tooEarly: true }; }
+    if (now > t + 48 * 3600_000) { log('invalid_unknown', 'Invitation présentée trop tard (événement terminé depuis plus de 48 h)', pass); return { outcome: 'not_found', pass, tooLate: true }; }
+  }
   pass.scanAttempts = (pass.scanAttempts || 0) + 1;
   if (pass.status === 'blacklisted' || pass.status === 'cancelled') {
     log('blacklisted_denied', `Billet bloqué : ${pass.blacklistReason || pass.status}`, pass);
@@ -906,7 +1030,7 @@ export function scan(db, u, body, opts = {}) {
     const b = db.batches.find(x => x.id === pass.batchId);
     if (b) b.scannedCount = (b.scannedCount || 0) + 1;
   }
-  log('granted', `Entrée autorisée — ${pass.tierName}${pass.rangeIndex ? ` (N° ${pass.rangeIndex})` : ''}`, pass);
+  log('granted', `Entrée autorisée — ${pass.tierName}${pass.rangeIndex ? ` (N° ${pass.rangeIndex})` : ''}${pass.hostInvitation && pass.rsvp?.status === 'declined' ? ' — avait DÉCLINÉ sa présence' : ''}`, pass);
   return { outcome: 'valid_entry', pass, offlineUnauthorized: offlineUnauthorized || undefined };
 }
 
@@ -1063,6 +1187,12 @@ export function createOrder(db, u, input, { provider }) {
 }
 
 /** Paiement confirmé : émission des billets (idempotent). */
+const CLIENT_PURGERS = [];
+/** Modules voisins qui doivent effacer leurs données à la suppression d'un compte client (ex. dossier KYC). */
+export function registerClientPurge(fn) { CLIENT_PURGERS.push(fn); }
+const ORDER_ISSUERS = {};
+/** Commandes d'un autre type que « billets » (ex. invitations payantes) : leur module enregistre sa propre émission. */
+export function registerOrderIssuer(kind, fn) { ORDER_ISSUERS[kind] = fn; }
 export function issueOrder(db, order, note) {
   if (order.status === 'paid') return order;
   // Commande modifiée directement dans la base (montant, quantité, catégorie…) : aucun billet émis.
@@ -1070,6 +1200,7 @@ export function issueOrder(db, order, note) {
     console.error(`INTÉGRITÉ : la commande ${order.reference || order.id} a été modifiée hors de l'application — billets NON émis.`);
     throw new HttpError(409, `Commande ${order.reference || order.id} : contrôle d'intégrité échoué (modifiée hors de l'application). Aucun billet émis ; vérifiez le paiement auprès de l'opérateur.`);
   }
+  if (order.kind && ORDER_ISSUERS[order.kind]) return ORDER_ISSUERS[order.kind](db, order, note);
   const ev = db.events.find(e => e.id === order.eventId);
   const tier = ev?.tiers.find(t => t.name === order.tierName);
   const stillReserved = order.status === 'pending' && Date.parse(order.expiresAt) > Date.now();
@@ -1185,7 +1316,7 @@ export function cancelEvent(db, u, id, body) {
     p.status = 'cancelled';
     p.cancelReason = `Événement annulé : ${reason}`;
     counts.tickets++;
-    if (!wasTest && !p.onlineSale && !p.isBatchTicket && soldByAdmin(p, admins)) { p.refund = { status: 'due', reason: `Événement annulé : ${reason}` }; counts.guichetToRefund++; }
+    if (!wasTest && !p.onlineSale && !isNoSale(p) && soldByAdmin(p, admins)) { p.refund = { status: 'due', reason: `Événement annulé : ${reason}` }; counts.guichetToRefund++; }
     else if (!p.onlineSale) counts.organizerTickets++;
   }
   for (const o of db.orders || []) {
@@ -1274,7 +1405,7 @@ export function stampSoldByAdmin(db) {
   return n;
 }
 export function collectedByPlatform(p, admins) {
-  if (p.status === 'cancelled' || p.testPayment || p.isBatchTicket) return false;
+  if (p.status === 'cancelled' || p.testPayment || isNoSale(p)) return false;
   return !!p.onlineSale || soldByAdmin(p, admins);
 }
 
@@ -1783,7 +1914,7 @@ export function treasuryOf(db) {
   const z = () => ({ tickets: 0, collectedUSD: 0, commissionUSD: 0, organizersShareUSD: 0 });
   const online = z(), cash = z(), test = z();
   for (const p of db.passes) {
-    if (p.status === 'cancelled' || p.isBatchTicket) continue;
+    if (p.status === 'cancelled' || isNoSale(p)) continue;
     const bucket = p.onlineSale ? (p.testPayment ? test : online) : soldByAdmin(p, admins) && !p.testPayment ? cash : null;
     if (!bucket) continue;
     bucket.tickets++; bucket.collectedUSD += p.pricePaidUSD || 0; bucket.commissionUSD += p.platformFeeUSD || 0; bucket.organizersShareUSD += p.netOrganizerUSD || 0;
@@ -1856,9 +1987,9 @@ export function duesOf(db, eventIds = null) {
   for (const p of db.passes) {
     const d = byEvent.get(p.eventId);
     if (!d || p.status === 'cancelled' || p.testPayment) continue;
-    const platform = p.onlineSale ? d.online : !p.isBatchTicket && soldByAdmin(p, admins) ? d.adminCash : null;
+    const platform = p.onlineSale ? d.online : !isNoSale(p) && soldByAdmin(p, admins) ? d.adminCash : null;
     if (!platform) {
-      if (!p.isBatchTicket) { d.organizerSales.tickets++; d.organizerSales.grossUSD += p.pricePaidUSD || 0; }
+      if (!isNoSale(p)) { d.organizerSales.tickets++; d.organizerSales.grossUSD += p.pricePaidUSD || 0; }
       continue;
     }
     platform.tickets++; platform.grossUSD += p.pricePaidUSD || 0; platform.commissionUSD += p.platformFeeUSD || 0; platform.netUSD += p.netOrganizerUSD || 0;
@@ -1926,7 +2057,7 @@ function linearFit(ys) {
 }
 export function analyticsOf(db, now = Date.now()) {
   const r2 = x => Math.round((x + Number.EPSILON) * 100) / 100;
-  const sales = db.passes.filter(p => p.status !== 'cancelled' && !p.testPayment && !p.isBatchTicket && p.purchasedAt);
+  const sales = db.passes.filter(p => p.status !== 'cancelled' && !p.testPayment && !isNoSale(p) && p.purchasedAt);
   const evById = new Map(db.events.map(e => [e.id, e]));
   // 12 derniers mois (mois en cours compris)
   const months = [];
@@ -2108,6 +2239,12 @@ export function updateSettings(db, u, body) {
     if (!(c >= 0 && c <= 100)) throw new HttpError(400, 'Remise maximale entre 0 et 100 %.');
     s.maxDiscountPercent = c;
   }
+  // 2.13.0 : part de la capacité qu'un organisateur peut inviter gratuitement.
+  if (body.maxInvitationPercent !== undefined) {
+    const c = num(body.maxInvitationPercent);
+    if (!(c >= 0 && c <= 50)) throw new HttpError(400, 'Invitations maximales entre 0 et 50 % de la capacité.');
+    s.maxInvitationPercent = c;
+  }
   if (Array.isArray(body.gates)) s.gates = body.gates.map(g => str(g, 40)).filter(Boolean).slice(0, 30);
   if (Array.isArray(body.promoCodes)) {
     s.promoCodes = body.promoCodes.slice(0, 100).map(p => {
@@ -2220,6 +2357,7 @@ function anonymizeClients(db, users, reason, { cleanAudit }) {
   if (passIds.size) for (const l of db.logs) if (passIds.has(l.passId) || passCodes.has(l.passCode)) { l.holderName = ANON; l.holderPhone = undefined; }
   const traces = cleanAudit ? users.flatMap(u => [u.name, u.login, u.phone, u.phone?.replace(/^\+/, ''), u.email]).filter(x => x && String(x).length >= 4) : [];
   for (const u of users) {
+    for (const purge of CLIENT_PURGERS) purge(db, u.id);
     Object.assign(u, {
       name: label, phone: '', email: undefined, login: `supprime-${u.id}`, active: false,
       passwordHash: `supprime:${crypto.randomBytes(16).toString('hex')}`, deletedAt: nowIso(),
@@ -2229,7 +2367,7 @@ function anonymizeClients(db, users, reason, { cleanAudit }) {
   if (cleanAudit) {
     for (const a of db.audit) {
       if (ids.has(a.userId)) a.userName = label;
-      if (traces.some(t => String(a.details).includes(t))) a.details = traces.reduce((d, t) => d.split(t).join(ANON), String(a.details));
+      if (traces.some(t => String(a.details).includes(t))) { a.details = traces.reduce((d, t) => d.split(t).join(ANON), String(a.details)); a.anonymized = true; }
     }
   }
   db.sessions = db.sessions.filter(s => !ids.has(s.userId));
@@ -2276,6 +2414,8 @@ export function applyRetention(db, now = Date.now()) {
       a.ipMasked = true; n++;
     }
     IP_RE.lastIndex = 0;
+    // 2.13.0 : l'adresse enregistrée à part est masquée à la même échéance (la chaîne du journal reste valable).
+    if (a.ip && Date.parse(a.at) < cutoff) { a.ip = undefined; a.ipMasked = true; n++; }
   }
   for (const u of db.users) if (u.contractAcceptedIp && Date.parse(u.contractAcceptedAt) < cutoff) { u.contractAcceptedIp = undefined; n++; }
   // Messages du formulaire de contact : supprimés après la même durée.
@@ -2293,6 +2433,7 @@ export function retentionDue(db, now = Date.now()) {
   const cutoff = now - months * 30.44 * 86400_000;
   if (db.events.some(e => !e.personalDataPurgedAt && Date.parse(e.eventDate) < cutoff)) return true;
   if (db.audit.some(a => !a.anonymized && a.action === 'Vente billets' && Date.parse(a.at) < cutoff)) return true;
+  if (db.audit.some(a => a.ip && Date.parse(a.at) < cutoff)) return true;
   if ((db.messages || []).some(m => Date.parse(m.at) < cutoff)) return true;
   const lastOrder = lastOrderByUser(db);
   return db.users.some(u => u.role === CLIENT && !u.deletedAt && (lastActivity(u, lastOrder) || Infinity) < cutoff);
@@ -2538,3 +2679,6 @@ export function updateDocuments(db, admin, body) {
   audit(db, admin, 'Documents organisateurs', `nouvelle version ${version} : à accepter de nouveau par les organisateurs`);
   return documentsOf(db);
 }
+
+/** Éléments internes partagés avec les modules voisins (invitations payantes des hôtes). */
+export const internals = { buildPass, findEvent, notArchived, usedPassCodes, gateNewPasses, attachEventImage, requireRole, railForPhone, round2, nowIso, str, num };

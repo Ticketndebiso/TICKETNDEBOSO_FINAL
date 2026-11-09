@@ -294,6 +294,13 @@ export const CheckoutModal: React.FC<Props> = ({ catalog, user, event, tier, res
             <CheckCircle2 className="h-5 w-5" /> {order.totalUSD === 0 ? 'Vos billets sont prêts.' : 'Paiement reçu : vos billets sont prêts.'}
           </p>
           {summary(order)}
+          {order.totalUSD > 0 && (
+            <p className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+              {order.provider === 'flexpay'
+                ? <>Preuve de paiement : confirmé par FlexPay (Mobile Money){order.paidAt ? ` le ${new Date(order.paidAt).toLocaleString('fr-FR')}` : ''}{order.providerOrderNumber ? <> · n° de transaction <span className="font-mono font-bold">{order.providerOrderNumber}</span></> : ''} · référence de commande <span className="font-mono font-bold">{order.reference}</span>. Chaque billet ci-dessous est lié à cette commande.</>
+                : <>Paiement fictif (MODE TEST) : aucun argent n'a été débité.</>}
+            </p>
+          )}
           <div className="space-y-3">
             {(order.passes || []).map(p => (
               <div key={p.id} className="flex items-center gap-3 rounded-2xl border-2 border-slate-200 p-3">
