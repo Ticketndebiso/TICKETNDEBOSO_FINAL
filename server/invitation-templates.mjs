@@ -8,7 +8,7 @@
 // « Organisé par … » (l'organisateur) et le pied de page TNB « Entrée contrôlée par Ticket Nde Biso ».
 //
 // Variables du message : {invite} {evenement} {date} {heure} {lieu} {organisateur} {lien}
-export const INVITATION_TEMPLATE_VERSION = 1;
+export const INVITATION_TEMPLATE_VERSION = 2; // 2 (3.0.0) : couleurs au contraste conforme (4,5:1 au moins), décor et filigrane TNB
 
 export const INVITATION_TEMPLATES = [
   {
@@ -26,13 +26,13 @@ export const INVITATION_TEMPLATES = [
   {
     id: 'conference', name: 'Conférence, séminaire, formation', category: 'conference', icon: '🎓',
     title: 'Invitation à la rencontre',
-    colors: { from: '#075985', to: '#0e7490', accent: '#bae6fd', text: '#ffffff' },
+    colors: { from: '#075985', to: '#0e7490', accent: '#e0f2fe', text: '#ffffff' },
     message: 'Bonjour {invite}, {organisateur} vous invite à « {evenement} », le {date} à {heure}, à {lieu}. Votre accès personnel : {lien}. Merci d\'arriver 30 minutes avant le début.',
   },
   {
     id: 'sport', name: 'Match et compétition', category: 'sport', icon: '⚽',
     title: 'Vous avez une place pour le match',
-    colors: { from: '#14532d', to: '#15803d', accent: '#fef08a', text: '#ffffff' },
+    colors: { from: '#14532d', to: '#15803d', accent: '#fef9c3', text: '#ffffff' },
     message: 'Bonjour {invite}, une place vous attend pour « {evenement} », le {date} à {heure}, à {lieu}. Votre QR code d\'entrée : {lien}. Une seule entrée par QR code.',
   },
   {
@@ -52,19 +52,19 @@ export const INVITATION_TEMPLATES = [
   {
     id: 'mariage-royal', host: true, name: 'Mariage royal', category: 'mariage', occasion: 'Mariage', icon: '💍', pattern: 'frame', font: 'serif',
     title: 'Nous avons la joie de vous convier à notre mariage',
-    colors: { from: '#fffbeb', to: '#fef3c7', accent: '#b45309', text: '#451a03' },
+    colors: { from: '#fffbeb', to: '#fef3c7', accent: '#92400e', text: '#451a03' },
     message: 'Bonjour {invite}, {organisateur} a la joie de vous convier à « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
   },
   {
     id: 'mariage-floral', host: true, name: 'Mariage floral', category: 'mariage', occasion: 'Mariage', icon: '🌸', pattern: 'floral', font: 'script',
     title: 'Partagez avec nous le plus beau jour',
-    colors: { from: '#fdf2f8', to: '#fbcfe8', accent: '#be185d', text: '#500724' },
+    colors: { from: '#fdf2f8', to: '#fbcfe8', accent: '#9d174d', text: '#500724' },
     message: 'Bonjour {invite}, {organisateur} vous invite à célébrer « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
   },
   {
     id: 'fete-confetti', host: true, name: 'Fête et anniversaire', category: 'fete', occasion: 'Fêtes', icon: '🎉', pattern: 'confetti', font: 'sans',
     title: 'C\'est la fête, et vous êtes invité(e) !',
-    colors: { from: '#7c3aed', to: '#db2777', accent: '#fde047', text: '#ffffff' },
+    colors: { from: '#6d28d9', to: '#be185d', accent: '#fde047', text: '#ffffff' },
     message: 'Bonjour {invite}, {organisateur} vous invite à « {evenement} », le {date} à {heure}, à {lieu}. Venez faire la fête avec nous : {lien}',
   },
   {
@@ -76,13 +76,13 @@ export const INVITATION_TEMPLATES = [
   {
     id: 'conference-pro', host: true, name: 'Conférence professionnelle', category: 'conference', occasion: 'Conférence', icon: '🎤', pattern: 'grid', font: 'sans',
     title: 'Vous êtes invité(e) à la conférence',
-    colors: { from: '#0c4a6e', to: '#0369a1', accent: '#7dd3fc', text: '#f0f9ff' },
+    colors: { from: '#0c4a6e', to: '#0369a1', accent: '#e0f2fe', text: '#f0f9ff' },
     message: 'Bonjour {invite}, {organisateur} vous invite à « {evenement} », le {date} à {heure}, à {lieu}. Merci d\'arriver 30 minutes avant le début. Votre accès personnel : {lien}',
   },
   {
     id: 'affaires-executif', host: true, name: 'Réunion d\'affaires', category: 'affaires', occasion: 'Réunion d\'affaires', icon: '💼', pattern: 'minimal', font: 'sans',
     title: 'Invitation à une réunion d\'affaires',
-    colors: { from: '#f8fafc', to: '#e2e8f0', accent: '#0f766e', text: '#0f172a' },
+    colors: { from: '#f8fafc', to: '#e2e8f0', accent: '#0b6b63', text: '#0f172a' },
     message: 'Bonjour {invite}, {organisateur} vous convie à « {evenement} », le {date} à {heure}, à {lieu}. Ponctualité appréciée. Votre accès personnel : {lien}',
   },
 ];

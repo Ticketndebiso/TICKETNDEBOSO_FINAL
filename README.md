@@ -35,6 +35,8 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 - **Application Android des agents** : l'écran de scan comprend les invitations des hôtes. « **INVITATION OK** » à l'entrée, « **TROP TÔT** » (entrée ouverte 12 h avant l'événement) et « **INVITATION EXPIRÉE** » (48 h après), avec l'heure d'ouverture ; alerte quand l'invité avait **décliné** sa présence ; la fenêtre d'entrée est aussi contrôlée **hors ligne**.
 - **Serveur** : la réponse au scan signale `invitation`, `declined` et `entryOpensAt` ; la liste des agents indique les invitations et la réponse de l'invité.
+- **Filigrane et rendu** : le logo Ticket Nde Biso (celui que l'administrateur a téléversé, sinon le logo intégré) apparaît en arrière-plan de toute l'application, à très faible visibilité (6 %), fixe, sans gêner la lecture ni les clics, masqué à l'impression ; fonds enrichis, focus visible, icône de l'onglet.
+- **Modèles d'invitation perfectionnés** : cadre à double filet et coins ornés, fleurs d'angle, séparateurs, billet détachable pour le QR code, logo TNB discret dans la carte ; contrastes des 12 modèles portés à 4,5:1 au moins.
 - **Revenus des invitations** : le Chef d'entreprise et l'administrateur ont un onglet « Revenus invitations » (total, par événement associé, par créateur avec nom et téléphone, par jour, export CSV) ; paiements simulés comptés à part ; consultation tracée au journal d'audit.
 - **Procédure de test limité** : [docs/TEST-LIMITE-3.0.0.md](docs/TEST-LIMITE-3.0.0.md) (cadre, prérequis, pas à pas, 12 scénarios réels, conseils, retour arrière, critères go / no-go).
 - **Documents** (Word, PowerPoint, Excel) mis à jour en 3.0.0 ; Word dans [docs/word/](docs/word/) : cartographie de l'application, rapport de sécurité et d'analyse, procédure de test limité.
@@ -54,7 +56,7 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 - **Test de sécurité de bout en bout** `securite-invitations.test.mjs` (96 vérifications) : 11 étapes, de la création de l'événement à l'entrée de l'invité.
 - **Déploiement amélioré** : `deploy/verifier-deploiement.sh` (19 contrôles d'un site en ligne), `deploy/mettre-a-jour.sh` (sauvegarde, construction, santé, contrôle, **retour arrière automatique**), `preflight` étendu (SMS, `PUBLIC_URL`, `GOOGLE_CLIENT_ID`), `GOOGLE_CLIENT_ID` dans tous les modèles de configuration.
 - **Cartographie de l'application** (Word) : [docs/word/](docs/word/) avec le rapport de sécurité et d'analyse.
-- **Rapport de mise en production** : [docs/RAPPORT-MISE-EN-PRODUCTION.md](docs/RAPPORT-MISE-EN-PRODUCTION.md) (conclusion, risques restants, liste de passage). 41 suites autonomes, 1 852 vérifications, 0 échec (l'API, Android et MySQL se rejouent avec un serveur ou une base : voir CI).
+- **Rapport de mise en production** : [docs/RAPPORT-MISE-EN-PRODUCTION.md](docs/RAPPORT-MISE-EN-PRODUCTION.md) (conclusion, risques restants, liste de passage). 42 suites autonomes, 1 895 vérifications, 0 échec (l'API, Android et MySQL se rejouent avec un serveur ou une base : voir CI).
 
 ## Nouveautés 2.12.0 — encaissements durcis, prêt pour la production
 

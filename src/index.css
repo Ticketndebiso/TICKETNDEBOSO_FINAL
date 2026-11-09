@@ -6,29 +6,57 @@
 }
 
 @layer base {
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
   body {
     font-family: var(--font-sans);
     background-color: #f4f7fb;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    isolation: isolate;
   }
+  :focus-visible { outline: 2px solid #be123c; outline-offset: 2px; border-radius: 4px; }
+  ::selection { background: #be123c; color: #fff; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 }
+
+/* Filigrane 3.0.0 : le logo Ticket Nde Biso, en arrière-plan de toute l'application, à très faible visibilité.
+   Le logo est celui que l'administrateur a téléversé (variable --tnb-wm posée par src/lib/watermark.ts) ;
+   sinon, le logo intégré /logo-tnb.svg. Il ne gêne ni la lecture ni les clics (pointer-events: none), reste
+   fixe au défilement et disparaît à l'impression. */
+:root { --tnb-wm: url("/logo-tnb.svg"); --tnb-wm-opacity: 0.06; }
+body::before {
+  content: "";
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image: var(--tnb-wm);
+  background-repeat: no-repeat;
+  background-position: center 52%;
+  background-size: min(68vmin, 620px) auto;
+  opacity: var(--tnb-wm-opacity);
+  filter: saturate(0.85);
+}
+@media (max-width: 640px) { :root { --tnb-wm-opacity: 0.07; } body::before { background-size: 78vmin auto; } }
+@media (prefers-contrast: more) { :root { --tnb-wm-opacity: 0.03; } }
+@media print { body::before { display: none; } }
 
 /* Fonds 2.7.0 : halos discrets aux couleurs de la marque (rose, ciel) et trame légère, fixes au défilement.
    Aucune image : rien à télécharger, lisible sur téléphone. */
 .app-bg {
-  background-color: #f4f7fb;
+  background-color: transparent;
   background-image:
-    radial-gradient(1100px 520px at 0% -10%, rgba(190, 18, 60, 0.07), transparent 60%),
-    radial-gradient(900px 480px at 100% 0%, rgba(14, 116, 144, 0.08), transparent 60%),
-    radial-gradient(800px 600px at 50% 110%, rgba(37, 99, 235, 0.06), transparent 60%),
+    radial-gradient(1100px 520px at 0% -10%, rgba(190, 18, 60, 0.09), transparent 60%),
+    radial-gradient(900px 480px at 100% 0%, rgba(14, 116, 144, 0.10), transparent 60%),
+    radial-gradient(800px 600px at 50% 110%, rgba(37, 99, 235, 0.07), transparent 60%),
+    radial-gradient(600px 400px at 85% 70%, rgba(16, 185, 129, 0.05), transparent 65%),
     radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px);
-  background-size: auto, auto, auto, 22px 22px;
+  background-size: auto, auto, auto, auto, 22px 22px;
   background-attachment: fixed;
 }
 .site-bg {
-  background-color: #f7f9fc;
+  background-color: transparent;
   background-image:
-    radial-gradient(1000px 500px at 10% -5%, rgba(190, 18, 60, 0.06), transparent 60%),
-    radial-gradient(900px 500px at 95% 5%, rgba(14, 165, 233, 0.08), transparent 60%),
+    radial-gradient(1000px 500px at 10% -5%, rgba(190, 18, 60, 0.08), transparent 60%),
+    radial-gradient(900px 500px at 95% 5%, rgba(14, 165, 233, 0.10), transparent 60%),
+    radial-gradient(700px 420px at 50% 105%, rgba(16, 185, 129, 0.06), transparent 65%),
     linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0) 420px);
   background-attachment: fixed;
 }

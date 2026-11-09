@@ -70,6 +70,7 @@ jobs:
           TNB_VERIFY_TRACKING=1 node server/tests/invites-sans-compte.test.mjs
           TNB_VERIFY_TRACKING=1 node server/tests/securite-invitations.test.mjs
           TNB_VERIFY_TRACKING=1 node server/tests/revenus-invitations.test.mjs
+          node server/tests/rendu.test.mjs
           node server/tests/deploiement.test.mjs
       - name: Paquet « serveur prêt à lancer »
         run: |

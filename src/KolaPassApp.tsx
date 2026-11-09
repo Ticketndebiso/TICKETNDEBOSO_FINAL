@@ -20,6 +20,7 @@ import { CeoAnalyticsView } from './components/CeoAnalyticsView';
 import { FinanceView } from './components/FinanceView';
 import { AuditView } from './components/AuditView';
 import { InvitationRevenueView } from './components/InvitationRevenueView';
+import { applyWatermark } from './lib/watermark';
 import { KycReviewView } from './components/KycReviewView';
 import { InvitationsView } from './components/InvitationsView';
 import { DuesSection } from './components/DuesSection';
@@ -62,6 +63,8 @@ export const KolaPassApp: React.FC = () => {
   const [checking, setChecking] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [state, setState] = useState<ServerState | null>(null);
+  // 3.0.0 : le filigrane du fond suit le logo téléversé par l'administrateur.
+  useEffect(() => { if (state?.settings) applyWatermark(state.settings.logoUrl || ''); }, [state?.settings, state?.settings?.logoUrl]);
   const [online, setOnline] = useState(true);
   const [tab, setTab] = useState<Tab>('dashboard');
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
