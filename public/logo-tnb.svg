@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Ticket Nde Biso">
+  <rect width="512" height="512" rx="112" fill="#be123c"/>
+  <path fill="#ffffff" fill-rule="evenodd" d="M104 170h304a24 24 0 0 1 24 24v26a36 36 0 0 0 0 72v26a24 24 0 0 1-24 24H104a24 24 0 0 1-24-24v-26a36 36 0 0 0 0-72v-26a24 24 0 0 1 24-24z"/>
+  <path d="M352 188v136" stroke="#be123c" stroke-width="7" stroke-dasharray="14 12" stroke-linecap="round" fill="none"/>
+  <text x="210" y="283" text-anchor="middle" font-family="'JetBrains Mono','Consolas',monospace" font-size="92" font-weight="800" fill="#0f172a" letter-spacing="-2">TNB</text>
+</svg>

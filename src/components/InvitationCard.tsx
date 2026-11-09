@@ -36,45 +36,108 @@ export interface InvitationData {
 
 const when = (iso: string) => new Date(iso).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kinshasa' });
 
-export const InvitationCard: React.FC<{ inv: Pick<InvitationData, 'guestName' | 'group' | 'event' | 'card' | 'qrPayload' | 'passCode'>; preview?: boolean }> = ({ inv, preview }) => {
-  const c = inv.card.template.colors;
-  const { event } = inv;
+/** Séparateur orné : filet, losange, filet (couleur d'accent du modèle). */
+const Ornament: React.FC<{ color: string; className?: string }> = ({ color, className = '' }) => (
+  <div aria-hidden className={`mx-auto flex w-40 items-center gap-2 ${className}`}>
+    <span className="h-px flex-1" style={{ background: `linear-gradient(90deg, transparent, ${color})` }} />
+    <span className="h-1.5 w-1.5 rotate-45" style={{ background: color }} />
+    <span className="h-px flex-1" style={{ background: `linear-gradient(270deg, transparent, ${color})` }} />
+  </div>
+);
+
+/** Coins décoratifs du cadre (modèles « frame ») et fleurs d'angle (modèles « floral »), dessinés en SVG. */
+const Corner: React.FC<{ color: string; pos: 'tl' | 'tr' | 'bl' | 'br'; floral?: boolean }> = ({ color, pos, floral }) => {
+  const rot = { tl: 0, tr: 90, br: 180, bl: 270 }[pos];
+  const place = { tl: 'left-2 top-2', tr: 'right-2 top-2', br: 'right-2 bottom-2', bl: 'left-2 bottom-2' }[pos];
   return (
-    <article className="relative mx-auto w-full max-w-md overflow-hidden rounded-3xl shadow-xl" style={{ background: `linear-gradient(160deg, ${c.from}, ${c.to})`, color: c.text, fontFamily: fontOf(inv.card.template.font), ...(inv.card.template.pattern === 'frame' ? { outline: `2px solid ${c.accent}`, outlineOffset: '-10px' } : {}) }} aria-label={`Invitation : ${event.title}`}>
-      {inv.card.template.pattern && !['frame', 'minimal', 'plain'].includes(inv.card.template.pattern) && <div aria-hidden className="pointer-events-none absolute inset-0" style={patternStyle(inv.card.template.pattern, c.accent)} />}
-      {inv.card.template.pattern === 'minimal' && <div aria-hidden className="absolute inset-x-0 top-0 h-2" style={{ background: c.accent }} />}
-      <div className="px-6 pb-2 pt-6 text-center">
-        <p className="text-3xl" aria-hidden>{inv.card.template.icon}</p>
-        <p className="mt-1 text-[11px] font-bold uppercase tracking-[0.2em]" style={{ color: c.accent }}>{event.category}</p>
+    <svg aria-hidden viewBox="0 0 48 48" className={`pointer-events-none absolute h-12 w-12 ${place}`} style={{ transform: `rotate(${rot}deg)` }} fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round">
+      {floral ? (
+        <>
+          <circle cx="12" cy="12" r="3.2" fill={color} stroke="none" />
+          {[0, 72, 144, 216, 288].map(r => <ellipse key={r} cx="12" cy="5.2" rx="2.6" ry="4.4" transform={`rotate(${r} 12 12)`} fill={color} fillOpacity=".28" />)}
+          <path d="M18 16c8 0 14 6 14 14M16 18c0 8 6 14 14 14" opacity=".7" />
+        </>
+      ) : (
+        <>
+          <path d="M3 30V6a3 3 0 0 1 3-3h24" />
+          <path d="M9 24V12a3 3 0 0 1 3-3h12" opacity=".6" />
+          <circle cx="6" cy="6" r="1.8" fill={color} stroke="none" />
+        </>
+      )}
+    </svg>
+  );
+};
+
+export const InvitationCard: React.FC<{ inv: Pick<InvitationData, 'guestName' | 'group' | 'event' | 'card' | 'qrPayload' | 'passCode'>; preview?: boolean }> = ({ inv, preview }) => {
+  const tpl = inv.card.template;
+  const c = tpl.colors;
+  const { event } = inv;
+  const pattern = tpl.pattern || 'plain';
+  const display = tpl.font === 'script' ? { fontSize: '2.1rem', lineHeight: 1.15, fontWeight: 700 } : { fontSize: '1.5rem', lineHeight: 1.15, fontWeight: 900 };
+  return (
+    <article className="relative mx-auto w-full max-w-md overflow-hidden rounded-3xl shadow-2xl ring-1 ring-black/10"
+      style={{ background: `linear-gradient(160deg, ${c.from}, ${c.to})`, color: c.text, fontFamily: fontOf(tpl.font) }} aria-label={`Invitation : ${event.title}`}>
+      {/* Décor du modèle */}
+      {!['frame', 'minimal', 'plain'].includes(pattern) && <div aria-hidden className="pointer-events-none absolute inset-0" style={patternStyle(pattern, c.accent)} />}
+      {/* Filigrane discret du logo Ticket Nde Biso dans la carte */}
+      <img aria-hidden alt="" src="/logo-tnb.svg" className="pointer-events-none absolute left-1/2 top-[46%] h-64 w-64 -translate-x-1/2 -translate-y-1/2 opacity-[0.035]" />
+      {pattern === 'minimal' && <div aria-hidden className="absolute inset-x-0 top-0 h-2" style={{ background: c.accent }} />}
+      {pattern === 'frame' && (
+        <>
+          <div aria-hidden className="pointer-events-none absolute inset-2.5 rounded-2xl" style={{ border: `1.5px solid ${c.accent}` }} />
+          <div aria-hidden className="pointer-events-none absolute inset-4 rounded-xl" style={{ border: `1px solid ${c.accent}66` }} />
+          {(['tl', 'tr', 'bl', 'br'] as const).map(k => <Corner key={k} pos={k} color={c.accent} />)}
+        </>
+      )}
+      {pattern === 'floral' && (['tl', 'tr', 'bl', 'br'] as const).map(k => <Corner key={k} pos={k} color={c.accent} floral />)}
+      {pattern === 'lines' && <div aria-hidden className="pointer-events-none absolute inset-3 rounded-2xl" style={{ border: `1px solid ${c.accent}88` }} />}
+
+      <div className="relative px-7 pb-2 pt-8 text-center">
+        <p className="text-3xl drop-shadow-sm" aria-hidden>{tpl.icon}</p>
+        <p className="mt-1 text-[11px] font-bold uppercase tracking-[0.28em]" style={{ color: c.accent }}>{event.category}</p>
+        <Ornament color={c.accent} className="mt-2" />
         {/* 1. Intitulé de l'invitation */}
-        <h2 className="mt-2 text-2xl font-black leading-tight">{event.title}</h2>
+        <h2 className="mt-3 break-words" style={display}>{event.title}</h2>
         {/* 2. Organisateur */}
         <p className="mt-2 text-sm opacity-90">Organisé par <strong>{event.organizerName}</strong></p>
       </div>
+
       {/* 4. Photo de la ou des personnes à l'honneur */}
       {event.imageId && (
-        <div className="px-6 pt-3">
-          <img src={`/api/public/media/${event.imageId}`} alt={event.honorees.length ? `À l'honneur : ${event.honorees.join(' et ')}` : 'Photo de l\'événement'} className="mx-auto h-56 w-full rounded-2xl border-4 object-cover" style={{ borderColor: c.accent }} />
+        <div className="relative px-7 pt-3">
+          <img src={`/api/public/media/${event.imageId}`} alt={event.honorees.length ? `À l'honneur : ${event.honorees.join(' et ')}` : 'Photo de l\'événement'} className="mx-auto h-56 w-full rounded-2xl border-4 object-cover shadow-lg" style={{ borderColor: c.accent }} />
         </div>
       )}
-      {event.honorees.length > 0 && <p className="px-6 pt-3 text-center text-lg font-black" style={{ color: c.accent }}>{event.honorees.join(' & ')}</p>}
+      {event.honorees.length > 0 && <p className="relative px-7 pt-3 text-center text-xl font-black" style={{ color: c.accent, ...(tpl.font === 'script' ? { fontSize: '1.9rem', fontWeight: 700 } : {}) }}>{event.honorees.join(' & ')}</p>}
+
       {/* 3. Texte de confirmation + nom de l'invité */}
-      <div className="px-6 py-4 text-center">
-        <p className="text-base font-semibold">Vous êtes invité(e)</p>
-        <p className="text-xl font-black">{inv.guestName}</p>
-        {inv.group && <p className="mt-1 text-xs font-bold uppercase tracking-wide opacity-90" style={{ color: c.accent }}>Table : {inv.group}</p>}
+      <div className="relative px-7 py-4 text-center">
+        <Ornament color={c.accent} className="mb-3" />
+        <p className="text-sm font-semibold uppercase tracking-[0.18em] opacity-90">Vous êtes invité(e)</p>
+        <p className="mt-1 break-words text-2xl font-black">{inv.guestName}</p>
+        {inv.group && <p className="mt-1 text-xs font-bold uppercase tracking-wide" style={{ color: c.accent }}>Table : {inv.group}</p>}
         {inv.card.note && <p className="mt-3 whitespace-pre-line text-sm italic opacity-95">{inv.card.note}</p>}
       </div>
-      {/* 5. QR code et date */}
-      <div className="mx-4 mb-4 rounded-2xl bg-white p-4 text-center text-slate-900">
-        {inv.qrPayload ? <SvgQrCode value={inv.qrPayload} size={176} label={inv.passCode} /> : <p className="py-10 text-sm font-bold text-rose-700">Invitation annulée</p>}
-        <p className="mt-2 font-mono text-xs text-slate-500">{inv.passCode}</p>
-        <p className="mt-2 text-sm font-black capitalize">{when(event.eventDate)}</p>
-        <p className="text-xs text-slate-600">{[event.venue, event.city].filter(Boolean).join(', ')}</p>
-        {event.admission === 'paid' && event.entryPriceUSD ? <p className="text-xs font-bold text-slate-700">Entrée : {event.entryPriceUSD.toFixed(2).replace('.', ',')} $ par personne, à régler sur place</p> : event.admission === 'free' ? <p className="text-xs font-bold text-slate-700">Entrée gratuite</p> : null}
-        <p className="mt-2 text-[11px] text-slate-500">{preview ? 'Aperçu : le QR code réel est propre à chaque invité.' : 'Présentez ce QR code à l\'entrée : une seule entrée par invitation.'}</p>
+
+      {/* 5. QR code et date, sur un billet détachable */}
+      <div className="relative mx-5 mb-4">
+        <div aria-hidden className="absolute -top-2 left-0 right-0 flex items-center justify-between">
+          <span className="-ml-7 h-4 w-4 rounded-full" style={{ background: c.from, boxShadow: 'inset 0 1px 3px rgba(0,0,0,.25)' }} />
+          <span className="flex-1 border-t-2 border-dashed" style={{ borderColor: `${c.accent}99` }} />
+          <span className="-mr-7 h-4 w-4 rounded-full" style={{ background: c.to, boxShadow: 'inset 0 1px 3px rgba(0,0,0,.25)' }} />
+        </div>
+        <div className="mt-2 rounded-2xl bg-white p-4 text-center text-slate-900 shadow-md">
+          {inv.qrPayload ? <SvgQrCode value={inv.qrPayload} size={176} label={inv.passCode} /> : <p className="py-10 text-sm font-bold text-rose-700">Invitation annulée</p>}
+          <p className="mt-2 font-mono text-xs text-slate-600">{inv.passCode}</p>
+          <p className="mt-2 text-sm font-black capitalize">{when(event.eventDate)}</p>
+          <p className="text-xs text-slate-700">{[event.venue, event.city].filter(Boolean).join(', ')}</p>
+          {event.admission === 'paid' && event.entryPriceUSD ? <p className="text-xs font-bold text-slate-700">Entrée : {event.entryPriceUSD.toFixed(2).replace('.', ',')} $ par personne, à régler sur place</p> : event.admission === 'free' ? <p className="text-xs font-bold text-emerald-700">Entrée gratuite</p> : null}
+          <p className="mt-2 text-[11px] text-slate-600">{preview ? 'Aperçu : le QR code réel est propre à chaque invité.' : 'Présentez ce QR code à l\'entrée : une seule entrée par invitation.'}</p>
+        </div>
       </div>
-      <p className="pb-3 text-center text-[10px] opacity-70">Entrée contrôlée par Ticket Nde Biso</p>
+      <p className="relative flex items-center justify-center gap-1.5 pb-4 text-[10px] opacity-80">
+        <img src="/logo-tnb.svg" alt="" aria-hidden className="h-4 w-4 rounded" /> Entrée contrôlée par Ticket Nde Biso
+      </p>
     </article>
   );
 };

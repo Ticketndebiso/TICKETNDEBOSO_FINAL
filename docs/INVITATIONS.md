@@ -124,3 +124,9 @@ L'onglet **Revenus invitations** (visible du Chef d'entreprise et de l'administr
 - le revenu **par jour**, un filtre de dates et un **export CSV**.
 
 Règles : seules les commandes **payées** comptent ; les paiements simulés (mode test) sont comptés à part ; le Responsable commercial et l'Admin financier n'ont pas accès ; chaque consultation est inscrite au journal d'audit (les noms et téléphones sont des données personnelles). Routes : `GET /api/invitations/revenue` et `/api/invitations/revenue.csv`. Test : `npm run test:revenus-invitations` (28 vérifications).
+
+## Modèles et rendu (3.0.0)
+
+Les six modèles des hôtes ont un décor propre : cadre à double filet et coins ornés (mariage royal), fleurs d'angle (mariage floral), confettis (fête), lignes et filet doré (gala), quadrillage (conférence), bandeau sobre (affaires). Chaque carte comporte des séparateurs ornés, le QR code sur un « billet détachable » en pointillés, un logo Ticket Nde Biso très discret et la mention « Entrée contrôlée par Ticket Nde Biso ». Les couleurs des 12 modèles respectent un contraste de 4,5:1 au moins (contrôlé par `npm run test:rendu`).
+
+**Filigrane de l'application** : le logo de la plateforme (celui que l'administrateur téléverse dans « Personnalisation du site », sinon le logo intégré `public/logo-tnb.svg`) s'affiche en arrière-plan à 6 % d'opacité. Pour le régler, modifiez `--tnb-wm-opacity` dans `src/index.css` (0,03 plus discret, 0,10 maximum conseillé).
