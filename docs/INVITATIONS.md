@@ -113,3 +113,14 @@ Test : `node server/tests/securite-invitations.test.mjs` (96 vérifications, 11 
 | **DÉJÀ ENTRÉ** | QR déjà utilisé (ou ancien QR après régénération) |
 
 La fenêtre d'entrée est aussi contrôlée quand le téléphone n'a pas de réseau (si l'événement autorise le contrôle hors ligne). Le serveur la revérifie à la synchronisation.
+
+## Revenus des invitations pour le Chef d'entreprise et l'administrateur (3.0.0)
+
+L'onglet **Revenus invitations** (visible du Chef d'entreprise et de l'administrateur seulement) montre :
+
+- le **revenu total** des invitations payées, le nombre d'invitations vendues, les paiements en attente et les montants à rembourser ;
+- le détail **par événement associé** (titre, date, état, invitations, revenu, confirmées / déclinées / présentes) ;
+- le détail **par créateur** (nom, téléphone, avec ou sans compte, statut KYC, nombre d'événements, revenu, dernier achat) ;
+- le revenu **par jour**, un filtre de dates et un **export CSV**.
+
+Règles : seules les commandes **payées** comptent ; les paiements simulés (mode test) sont comptés à part ; le Responsable commercial et l'Admin financier n'ont pas accès ; chaque consultation est inscrite au journal d'audit (les noms et téléphones sont des données personnelles). Routes : `GET /api/invitations/revenue` et `/api/invitations/revenue.csv`. Test : `npm run test:revenus-invitations` (28 vérifications).

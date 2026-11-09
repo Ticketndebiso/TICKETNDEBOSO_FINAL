@@ -19,12 +19,13 @@ import { TeamEventsView } from './components/TeamEventsView';
 import { CeoAnalyticsView } from './components/CeoAnalyticsView';
 import { FinanceView } from './components/FinanceView';
 import { AuditView } from './components/AuditView';
+import { InvitationRevenueView } from './components/InvitationRevenueView';
 import { KycReviewView } from './components/KycReviewView';
 import { InvitationsView } from './components/InvitationsView';
 import { DuesSection } from './components/DuesSection';
 import { formatMoney } from './utils/format';
 
-type Tab = SubTab | 'admin' | 'audit' | 'kyc' | 'invitations' | 'orders' | 'dashboard' | 'finance' | 'team-events' | 'analytics' | 'reports';
+type Tab = SubTab | 'admin' | 'audit' | 'kyc' | 'invitations' | 'inv-revenue' | 'orders' | 'dashboard' | 'finance' | 'team-events' | 'analytics' | 'reports';
 type StaffRole = Exclude<ServerUser['role'], 'client'>;
 
 const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de contrôle', ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', finance: 'Admin financier' } as const;
@@ -46,6 +47,7 @@ function tabsFor(role: StaffRole, counts: { batches: number; passes: number; log
     { id: 'analytics', label: 'Analyse et objectifs', roles: ['ceo', 'admin'] },
     { id: 'reports', label: 'Rapports et impressions', roles: ['admin', 'organizer', 'ceo', 'commercial', 'finance'] },
     { id: 'monetization', label: 'Rentabilité', roles: ['admin'] },
+    { id: 'inv-revenue', label: 'Revenus invitations', roles: ['admin', 'ceo'] },
     { id: 'kyc', label: 'KYC des hôtes', roles: ['admin'] },
     { id: 'audit', label: 'Journal d\'audit', roles: ['admin', 'ceo'] },
     { id: 'admin', label: 'Administration', roles: ['admin'] },
@@ -275,6 +277,8 @@ export const KolaPassApp: React.FC = () => {
           <ReportsView state={state} user={user} roleLabel={ROLE_LABEL[user.role]} currency={currency === 'CDF' ? 'CDF' : 'USD'} />
         ) : tab === 'invitations' ? (
           <InvitationsView state={state} onChanged={() => refresh(true)} onNotify={notify} />
+        ) : tab === 'inv-revenue' ? (
+          <InvitationRevenueView onNotify={notify} />
         ) : tab === 'kyc' ? (
           <KycReviewView onNotify={notify} />
         ) : tab === 'audit' ? (

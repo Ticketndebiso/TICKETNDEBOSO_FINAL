@@ -912,3 +912,64 @@ export function purgeAbandonedGuests(db, now = Date.now()) {
   db.sessions = (db.sessions || []).filter(x => !dead.has(x.userId));
   return dead.size;
 }
+
+/* ───────────── 3.0.0 : revenu des invitations pour le Chef d'entreprise et l'administrateur ───────────── */
+
+const money2 = n => Math.round((Number(n) || 0) * 100) / 100;
+
+/**
+ * Tableau « Revenus invitations » : combien rapportent les invitations, par événement d'hôte et par créateur.
+ * Réservé à l'administrateur et au Chef d'entreprise. Seules les commandes PAYÉES comptent comme revenu ;
+ * les paiements simulés (mode test) sont comptés à part pour ne pas gonfler le chiffre réel.
+ * Filtre optionnel sur la date de paiement : { from, to } (AAAA-MM-JJ).
+ */
+export function invitationRevenue(db, u, { from, to } = {}) {
+  if (!['admin', 'ceo'].includes(u?.role)) throw new HttpError(403, 'Réservé à l\'administrateur et au chef d\'entreprise.');
+  const t0 = from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? Date.parse(from + 'T00:00:00.000Z') : -Infinity;
+  const t1 = to && /^\d{4}-\d{2}-\d{2}$/.test(to) ? Date.parse(to + 'T23:59:59.999Z') : Infinity;
+  const inRange = o => { const t = Date.parse(o.paidAt || o.createdAt); return t >= t0 && t <= t1; };
+  const orders = unwrap(db.orders || []).filter(o => o.kind === 'invitations');
+  const users = new Map(unwrap(db.users).map(x => [x.id, x]));
+  const events = new Map(unwrap(db.events).map(e => [e.id, e]));
+  const passes = unwrap(db.passes).filter(p => p.hostInvitation && p.status !== 'cancelled');
+  const totals = { revenueUSD: 0, testRevenueUSD: 0, paidOrders: 0, invitations: 0, pendingUSD: 0, refundDueUSD: 0, failedOrders: 0 };
+  const byEvent = new Map(), byCreator = new Map(), byDay = new Map();
+  for (const o of orders) {
+    if (!inRange(o)) continue;
+    const usd = money2(o.totalUSD);
+    if (o.status === 'pending') { totals.pendingUSD += usd; continue; }
+    if (o.status === 'refund_required') { totals.refundDueUSD += usd; continue; }
+    if (o.status !== 'paid') { totals.failedOrders++; continue; }
+    if (o.testMode) { totals.testRevenueUSD += usd; continue; }
+    totals.revenueUSD += usd; totals.paidOrders++; totals.invitations += o.quantity || 0;
+    const ev = events.get(o.eventId), owner = users.get(o.userId);
+    const e = byEvent.get(o.eventId) || { id: o.eventId, code: o.eventCode || ev?.code || '', title: o.eventTitle || ev?.title || '', category: ev?.category || '', eventDate: o.eventDate || ev?.eventDate || '', status: ev ? (ev.cancelled ? 'cancelled' : ev.status) : 'deleted', creatorId: o.userId, orders: 0, invitations: 0, revenueUSD: 0 };
+    e.orders++; e.invitations += o.quantity || 0; e.revenueUSD += usd; byEvent.set(o.eventId, e);
+    const c = byCreator.get(o.userId) || { id: o.userId, name: owner?.name || o.userName || '—', phone: owner?.phone || o.userPhone || '', guest: !!owner?.guestHost, kyc: owner ? kycStatusOf(owner) : 'none', events: new Set(), orders: 0, invitations: 0, revenueUSD: 0, firstAt: o.paidAt || o.createdAt, lastAt: o.paidAt || o.createdAt };
+    c.events.add(o.eventId); c.orders++; c.invitations += o.quantity || 0; c.revenueUSD += usd;
+    const at = o.paidAt || o.createdAt; if (at < c.firstAt) c.firstAt = at; if (at > c.lastAt) c.lastAt = at;
+    byCreator.set(o.userId, c);
+    const day = String(o.paidAt || o.createdAt).slice(0, 10), d = byDay.get(day) || { day, revenueUSD: 0, invitations: 0 };
+    d.revenueUSD += usd; d.invitations += o.quantity || 0; byDay.set(day, d);
+  }
+  const eventRows = [...byEvent.values()].map(e => {
+    const c = users.get(e.creatorId);
+    const ps = passes.filter(p => p.eventId === e.id);
+    return { ...e, revenueUSD: money2(e.revenueUSD), creatorName: c?.name || '—', creatorPhone: c?.phone || '', creatorGuest: !!c?.guestHost,
+      confirmed: ps.filter(p => p.rsvp?.status === 'confirmed').length, declined: ps.filter(p => p.rsvp?.status === 'declined').length,
+      pending: ps.filter(p => (p.rsvp?.status || 'pending') === 'pending').length, present: ps.filter(p => p.status === 'used').length };
+  }).sort((a, b) => b.revenueUSD - a.revenueUSD);
+  const creatorRows = [...byCreator.values()].map(c => ({ ...c, events: c.events.size, revenueUSD: money2(c.revenueUSD) })).sort((a, b) => b.revenueUSD - a.revenueUSD);
+  for (const k of ['revenueUSD', 'testRevenueUSD', 'pendingUSD', 'refundDueUSD']) totals[k] = money2(totals[k]);
+  totals.events = eventRows.length; totals.creators = creatorRows.length;
+  totals.guestCreators = creatorRows.filter(c => c.guest).length; totals.accountCreators = creatorRows.length - totals.guestCreators;
+  audit(db, u, 'Consultation des revenus invitations', `${eventRows.length} événement(s), ${creatorRows.length} créateur(s)`);
+  return { priceUSD: INVITATION_PRICE_USD, range: { from: from || null, to: to || null }, totals, events: eventRows, creators: creatorRows, days: [...byDay.values()].map(d => ({ ...d, revenueUSD: money2(d.revenueUSD) })).sort((a, b) => a.day.localeCompare(b.day)), generatedAt: nowIso() };
+}
+
+export function invitationRevenueCsv(db, u, range) {
+  const r = invitationRevenue(db, u, range);
+  const head = ['Code événement', 'Événement', 'Type', 'Date', 'État', 'Créateur', 'Téléphone', 'Sans compte', 'Commandes', 'Invitations', 'Revenu USD', 'Confirmées', 'Déclinées', 'Sans réponse', 'Présentes'];
+  const lines = [head.join(';'), ...r.events.map(e => [e.code, e.title, e.category, String(e.eventDate).slice(0, 10), e.status, e.creatorName, e.creatorPhone, e.creatorGuest ? 'oui' : 'non', e.orders, e.invitations, e.revenueUSD.toFixed(2), e.confirmed, e.declined, e.pending, e.present].map(cell).join(';'))];
+  return '﻿' + lines.join('\r\n') + '\r\n';
+}
