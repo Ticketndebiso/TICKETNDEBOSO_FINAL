@@ -100,4 +100,4 @@ Générer des invitations par groupe ou par individu exige de payer **0,62 $ par
 | Export calendrier `.ics` signé | l'invité ajoute l'événement à son agenda sans exposer son QR |
 | Limitation de débit sur la page publique et l'export | une rafale de devinettes est bloquée (429) ; code inconnu et signature fausse donnent la même réponse |
 
-Test : `node server/tests/securite-invitations.test.mjs` (94 vérifications, 11 étapes : création, lien personnel, commande, paiement, émission, SMS, confirmation, portique, tableau de bord, transport, données).
+Test : `node server/tests/securite-invitations.test.mjs` (96 vérifications, 11 étapes : création, lien personnel, commande, paiement, émission, SMS, confirmation, portique, tableau de bord, transport, données).

@@ -22,6 +22,10 @@ data class CachedPass(
     val eventTitle: String,
     /** 2.9.5 : portique du lot (contrôle hors ligne autorisé) ; vide sinon. */
     val gate: String = "",
+    /** 3.0.0 : invitation d'hôte (fenêtre d'entrée), date de l'événement, réponse de l'invité. */
+    val invitation: Boolean = false,
+    val eventDate: String = "",
+    val declined: Boolean = false,
 ) {
     /** Identifiant local unique (empreinte, ou code complet si pas d'empreinte). */
     val uid: String get() = key.ifBlank { code }
@@ -140,7 +144,8 @@ class Store(context: Context) {
             val code = p.optString("passCode").uppercase()
             val key = p.optString("offlineKey").lowercase()
             if (code.isBlank() && key.isBlank()) continue
-            val c = CachedPass(code, key, p.optString("eventId"), p.optString("holderName"), p.optString("tierName"), p.optString("status"), p.optString("eventTitle"), p.optString("offlineGate"))
+            val c = CachedPass(code, key, p.optString("eventId"), p.optString("holderName"), p.optString("tierName"), p.optString("status"), p.optString("eventTitle"), p.optString("offlineGate"),
+                p.optBoolean("hostInvitation", false), p.optString("eventDate"), p.optString("rsvpStatus") == "declined")
             if (key.isNotBlank()) byKey[key] = c else byCode[code] = c
         }
         // 2.9.3 : événements pour lesquels l'administrateur a autorisé le contrôle hors ligne.

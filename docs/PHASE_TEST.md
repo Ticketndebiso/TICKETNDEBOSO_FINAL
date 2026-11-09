@@ -176,3 +176,7 @@ Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-and
 7. Portique : un QR hors de la fenêtre (plus de 12 h avant) est refusé ; dans la fenêtre il entre une seule fois ; rejoué : fraude.
 8. Automatique : `npm run test:invitations-hotes`, `test:invites-sans-compte`, `test:securite-invitations`, `test:kyc-hotes`, `test:deploiement`.
 9. Après déploiement : `bash deploy/verifier-deploiement.sh https://votre-domaine`.
+
+## Test limité en conditions réelles (3.0.0)
+
+Pour le test avec de vrais paiements, de vrais SMS et les téléphones des agents, suivez [TEST-LIMITE-3.0.0.md](TEST-LIMITE-3.0.0.md).

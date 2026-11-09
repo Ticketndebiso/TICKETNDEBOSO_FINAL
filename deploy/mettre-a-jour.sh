@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================================
 #  TICKET NDE BISO — mise à jour SÛRE d'une installation Docker de production, avec retour arrière automatique.
-#  Usage (depuis le dossier deploy/) :  bash mettre-a-jour.sh [branche-ou-étiquette]     ex. bash mettre-a-jour.sh v2.13.0
+#  Usage (depuis le dossier deploy/) :  bash mettre-a-jour.sh [branche-ou-étiquette]     ex. bash mettre-a-jour.sh v3.0.0
 #  Étapes : contrôle de la configuration → sauvegarde de la base → mise de côté de l'image actuelle → récupération
 #           du code → construction → redémarrage → attente de la santé → contrôle du site → (échec) retour arrière.
 #  Rien n'est supprimé : l'ancienne image reste disponible sous le nom ticketndebiso:avant-maj.

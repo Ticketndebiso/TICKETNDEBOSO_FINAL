@@ -367,7 +367,7 @@ Les données (`data/`) sont conservées. Faites une **sauvegarde manuelle** avan
 
 ```bash
 cd deploy
-bash mettre-a-jour.sh            # ou : bash mettre-a-jour.sh v2.13.0
+bash mettre-a-jour.sh            # ou : bash mettre-a-jour.sh v3.0.0
 ```
 
 Le script enchaîne : contrôle de la configuration (`preflight`) → **sauvegarde de la base** (arrêt si elle est vide) → mise de côté de l'image actuelle (`ticketndebiso:avant-maj`) → récupération du code → construction et redémarrage → attente de la santé (2 minutes) → **contrôle du site** → en cas d'échec, **retour automatique** à l'ancienne image. Rien n'est supprimé.
@@ -429,3 +429,7 @@ Journaux du serveur :
 - [ ] L'APK est signé avec la clé stable (secret `KEYSTORE_BASE64`).
 - [ ] Vente en ligne : `PAYMENT_PROVIDER=flexpay`, `FLEXPAY_ENV=live`, `PUBLIC_URL` correct, adresse de retour déclarée chez FlexPay, **un vrai achat de 1 $** réussi puis scanné. L’écran de paiement n’affiche plus « MODE TEST ».
 - [ ] Chaque événement en vente a sa présentation, ses prix et ses jauges vérifiés ; les codes promo « en ligne » sont voulus.
+
+## 10. Ouvrir au public à petite échelle (version 3.0.0)
+
+Avant le lancement général, faites un test limité : un événement, quelques dizaines de personnes, de petits montants. La procédure complète (prérequis, pas à pas, scénarios réels, retour arrière, critères go / no-go) est dans **[TEST-LIMITE-3.0.0.md](TEST-LIMITE-3.0.0.md)**. Côté Android : installez l'APK 3.0.0 sur les téléphones des agents, qui comprend les invitations (« INVITATION OK », « TROP TÔT », « INVITATION EXPIRÉE »).
