@@ -36,4 +36,12 @@ const v = templateView(HOST_TEMPLATES[0]);
 check(v.pattern && v.font && v.colors && !('message' in v), 'l\'habillage envoyé à la carte ne contient pas le message interne');
 const card = read('src/components/InvitationCard.tsx');
 for (const [re, what] of [[/Ornament/, 'séparateurs ornés'], [/Corner/, 'coins décoratifs (cadre et floral)'], [/logo-tnb\.svg/, 'logo TNB dans la carte'], [/Entrée contrôlée par Ticket Nde Biso/, 'mention « Entrée contrôlée par Ticket Nde Biso »'], [/Organisé par/, 'organisateur'], [/Vous êtes invité\(e\)/, 'texte « Vous êtes invité(e) »'], [/SvgQrCode/, 'QR code']]) check(re.test(card), `carte d'invitation : ${what}`);
+// ----- Format rectangulaire (3.0.2) -----
+check(/@container/.test(card) && /@xl:grid-cols-\[/.test(card), 'carte rectangulaire : paysage (texte + souche QR) quand la carte est large, empilée sur téléphone (requête de conteneur)');
+check(/@xl:min-h-\[26rem\]/.test(card) && /max-w-3xl/.test(card), 'carte rectangulaire : format paysage d\'environ 7:4 (largeur max 48 rem, hauteur mini 26 rem)');
+check(!/rounded-3xl/.test(card) && /rounded-xl/.test(card), 'angles de la carte plus nets (rectangle, plus de grand arrondi)');
+check(/border-dashed/.test(card) && /@xl:border-l-2/.test(card), 'perforation de la souche : horizontale sur téléphone, verticale en paysage');
+check(/size=\{176\}/.test(card), 'QR code : même taille de 176 px dans les deux dispositions (lisible au portique)');
+const host = read('src/components/HostSpace.tsx');
+check(/@page\s*\{\s*size:\s*A4 landscape/.test(host) && /print:grid-cols-1/.test(host), 'impression des cartes : A4 paysage, une carte par ligne');
 finish('rendu et modèles');
