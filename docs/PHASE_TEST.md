@@ -106,7 +106,7 @@ Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-and
 
 ### G. Site public et organisateurs inscrits en ligne (v2.3)
 - [ ] Le site public affiche la barre **Accueil · Événements · Tarifs · Nous contacter** et les boutons **S'inscrire** / **Se connecter**, sur ordinateur et sur téléphone.
-- [ ] **Tarifs** : Concerts 15 %, Concerts Pro 22 %, Billetterie en ligne 10 %, niveaux de partenariat. Le contrat et l'accord de partenariat n'apparaissent **nulle part** sur le site public (ni lien, ni texte).
+- [ ] **Tarifs** : Concerts 12 %, Concerts Pro 22 %, Billetterie en ligne 8 %, niveaux de partenariat. Le contrat et l'accord de partenariat n'apparaissent **nulle part** sur le site public (ni lien, ni texte).
 - [ ] Organisateur : après l'acceptation, les deux documents sont **épinglés** en tête de son tableau de bord (« Documents épinglés ») et s'ouvrent dans la page. Un client ou un visiteur n'y a pas accès.
 - [ ] **Événements** : chaque carte montre la photo, le prix et la date ; « Acheter un billet » sans compte demande de créer un compte client.
 - [ ] **Nous contacter** : le message envoyé arrive dans Administration → Contrôle → **Messages** ; « Marquer comme traité ».
@@ -164,3 +164,15 @@ Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-and
 
 1. L'administrateur télécharge une sauvegarde finale.
 2. Si vous voulez repartir de zéro pour la production, arrêtez le serveur, renommez le dossier `data/` (sans le supprimer, il sert d'archive), puis redémarrez : le serveur revient à l'installation.
+
+## Invitations numériques (2.13.0) : parcours à essayer à la main
+
+1. Menu **Invitations**, sans vous connecter : nom, téléphone, confidentialité, événement (catégorie, date, lieu, personnes à l'honneur, photo).
+2. Onglet **Modèle** : un des 6 modèles ou « Créer le mien » (aperçu en direct, contrôle de lisibilité).
+3. **Commander** : par groupe (nom de table + invités) puis par individu ; le total affiché est de **0,62 $ par invité**. En mode test, « Simuler le paiement ».
+4. Après paiement : invitations émises, SMS visibles dans la console du serveur (mode essai), **lien personnel** affiché en haut et envoyé par SMS.
+5. Ouvrez le lien d'un invité : carte, confirmer ou décliner, « Ajouter à mon calendrier ».
+6. Tableau de bord : réponses, relance, correction, **Régénérer le QR** (l'ancien lien ne marche plus), export CSV.
+7. Portique : un QR hors de la fenêtre (plus de 12 h avant) est refusé ; dans la fenêtre il entre une seule fois ; rejoué : fraude.
+8. Automatique : `npm run test:invitations-hotes`, `test:invites-sans-compte`, `test:securite-invitations`, `test:kyc-hotes`, `test:deploiement`.
+9. Après déploiement : `bash deploy/verifier-deploiement.sh https://votre-domaine`.

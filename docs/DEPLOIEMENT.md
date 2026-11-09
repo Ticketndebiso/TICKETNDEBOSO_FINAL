@@ -143,7 +143,7 @@ Le site répond sur `https://billets.mondomaine.cd`. Le port 3000 n'est **pas** 
 | `PUBLIC_URL` | Adresse publique du site, utilisée pour les retours FlexPay | `https://billets.mondomaine.cd` |
 | `FLEXPAY_MERCHANT`, `FLEXPAY_TOKEN` | Code marchand et jeton d'API fournis par FlexPay | secrets : jamais dans Git |
 | `FLEXPAY_ENV` | `sandbox` (tests FlexPay) ou `live` (argent réel) | `live` en exploitation |
-| `FLEXPAY_API_URL`, `FLEXPAY_CHECK_URL`, `FLEXPAY_CARD_URL` | Adresses de l'API FlexPay, si elles diffèrent des valeurs par défaut | voir section 6 |
+| `FLEXPAY_API_URL`, `FLEXPAY_CHECK_URL` | Adresses de l'API FlexPay, si elles diffèrent des valeurs par défaut | voir section 6 |
 
 ---
 
@@ -225,7 +225,6 @@ Sans configuration FlexPay, le site est en **MODE TEST** : l'écran de paiement 
    # Seulement si FlexPay vous donne d'autres adresses que les valeurs par défaut :
    # FLEXPAY_API_URL=https://backend.flexpay.cd/api/rest/v1
    # FLEXPAY_CHECK_URL=https://backend.flexpay.cd/api/rest/v1
-   # FLEXPAY_CARD_URL=https://cardpayment.flexpay.cd/v1.1/pay
    ```
 
    Redémarrez (`docker compose … up -d`). Le journal du serveur affiche la passerelle active, ou ce qu'il manque.
@@ -363,6 +362,33 @@ npm install && npm run build && npm start
 ```
 
 Les données (`data/`) sont conservées. Faites une **sauvegarde manuelle** avant chaque mise à jour.
+
+### Mise à jour sûre avec retour arrière (installation Docker de production, 2.13.0)
+
+```bash
+cd deploy
+bash mettre-a-jour.sh            # ou : bash mettre-a-jour.sh v2.13.0
+```
+
+Le script enchaîne : contrôle de la configuration (`preflight`) → **sauvegarde de la base** (arrêt si elle est vide) → mise de côté de l'image actuelle (`ticketndebiso:avant-maj`) → récupération du code → construction et redémarrage → attente de la santé (2 minutes) → **contrôle du site** → en cas d'échec, **retour automatique** à l'ancienne image. Rien n'est supprimé.
+
+### Contrôler un site après chaque déploiement
+
+```bash
+bash deploy/verifier-deploiement.sh https://billets.mondomaine.cd
+```
+
+19 contrôles sans aucun secret ni compte : santé, HTTPS et HSTS, redirection http vers https, en-têtes de sécurité, CSP sans eval, page « Invitations » publique, paiement disponible, liens inconnus (404), création sans en-tête anti-CSRF (403), lien personnel invalide (401), administration fermée, pièces d'identité jamais publiques, rappel FlexPay sans jeton sans effet, fichiers sensibles non exposés, installation fermée. Code de sortie 0 = conforme. Pour un essai sur la machine : `... http://127.0.0.1:3000 --local`.
+
+### Réglages des invitations numériques
+
+| Variable | Rôle |
+| --- | --- |
+| `PUBLIC_URL` | adresse **publique en https** : les liens envoyés par SMS aux invités et aux organisateurs sans compte en sont construits |
+| `SMS_PROVIDER` (+ `AT_*` ou `SMS_WEBHOOK_*`) | **indispensable** : sans SMS, ni invitation ni lien de confirmation ne partent |
+| `GOOGLE_CLIENT_ID` | facultatif : « Continuer avec Google » (forme `xxxx.apps.googleusercontent.com`) |
+
+`npm run preflight` vérifie ces trois points (avertissements).
 
 ---
 

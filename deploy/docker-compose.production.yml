@@ -12,6 +12,8 @@ services:
     build: ..
     image: ticketndebiso:latest
     restart: unless-stopped
+    init: true                  # relaie les signaux et récolte les processus orphelins
+    stop_grace_period: 30s      # laisse le serveur terminer les écritures en cours (arrêt propre)
     depends_on:
       mysql:
         condition: service_healthy
@@ -32,8 +34,8 @@ services:
       FLEXPAY_TOKEN: ${FLEXPAY_TOKEN:-}
       FLEXPAY_API_URL: ${FLEXPAY_API_URL:-}
       FLEXPAY_CHECK_URL: ${FLEXPAY_CHECK_URL:-}
-      FLEXPAY_CARD_URL: ${FLEXPAY_CARD_URL:-}
       VERIFICATION: ${VERIFICATION:-on}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}   # facultatif : « Continuer avec Google » (invitations)
       SMS_PROVIDER: ${SMS_PROVIDER:-}
       AT_USERNAME: ${AT_USERNAME:-}
       AT_API_KEY: ${AT_API_KEY:-}

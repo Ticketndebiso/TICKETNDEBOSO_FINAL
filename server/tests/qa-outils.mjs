@@ -27,7 +27,9 @@ export function client(base, ip = `198.51.100.${(ipN++ % 250) + 1}`) {
   const c = async (method, url, body) => {
     const res = await fetch(base + url, { method, headers: { 'X-Requested-With': 'kolapass', 'X-Forwarded-For': ip, ...(cookie ? { Cookie: cookie } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
     const set = res.headers.get('set-cookie'); if (set) cookie = /Max-Age=0/.test(set) ? '' : set.split(';')[0];
-    return { status: res.status, json: await res.json().catch(() => null) };
+    const text = await res.text();
+    let json = null; try { json = JSON.parse(text); } catch { /* texte brut (CSV…) */ }
+    return { status: res.status, json, text };
   };
   return c;
 }
@@ -45,8 +47,8 @@ export function fakeFlexPay() {
 }
 
 /** Application en mémoire + administrateur + équipe + un organisateur validé (coordonnées vérifiées). */
-export async function bootApp({ payment, store = createMemoryStore(), backups, notifier } = {}) {
-  const srv = await new Promise(r => { const s = http.createServer(createApp({ store, setupCode: 'code-qa', trustProxy: true, payment, backups, notifier })); s.listen(0, '127.0.0.1', () => r(s)); });
+export async function bootApp({ payment, store = createMemoryStore(), backups, notifier, ...extra } = {}) {
+  const srv = await new Promise(r => { const s = http.createServer(createApp({ store, setupCode: 'code-qa', trustProxy: true, payment, backups, notifier, ...extra })); s.listen(0, '127.0.0.1', () => r(s)); });
   const B = `http://127.0.0.1:${srv.address().port}`;
   const admin = client(B);
   const setup = await admin('POST', '/api/setup', { setupCode: 'code-qa', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026', team: TEAM });

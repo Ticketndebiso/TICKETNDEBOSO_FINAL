@@ -1,6 +1,6 @@
 // Tunnel d'achat en ligne du client : billets → paiement → confirmation (QR codes).
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, CreditCard, Loader2, Minus, Plus, Smartphone, Ticket, X } from 'lucide-react';
+import { CheckCircle2, Loader2, Minus, Plus, Smartphone, Ticket, X } from 'lucide-react';
 import { api, ApiError, type OnlineOrder, type PublicCatalog, type PublicEvent, type PublicTier, type ServerUser } from '../lib/api';
 import { SvgQrCode } from './SvgQrCode';
 import { formatDateTime } from '../utils/format';
@@ -60,7 +60,7 @@ export const CheckoutModal: React.FC<Props> = ({ catalog, user, event, tier, res
   const [names, setNames] = useState<string[]>([user.name]);
   const [promo, setPromo] = useState('');
   const [currency, setCurrency] = useState<'USD' | 'CDF'>('USD');
-  const [method, setMethod] = useState<'mobile' | 'card'>(methods.includes('mobile') ? 'mobile' : 'card');
+  const [method, setMethod] = useState<'mobile'>('mobile');
   const [payPhone, setPayPhone] = useState(localPhone(user.phone));
   const [order, setOrder] = useState<OnlineOrder | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -227,14 +227,7 @@ export const CheckoutModal: React.FC<Props> = ({ catalog, user, event, tier, res
                     <label className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3 ${method === 'mobile' ? 'border-slate-800 bg-slate-50' : 'border-slate-200'}`}>
                       <input type="radio" name="method" checked={method === 'mobile'} onChange={() => setMethod('mobile')} className="mt-1 accent-rose-700" />
                       <Smartphone className="mt-0.5 h-5 w-5 text-rose-700" />
-                      <span className="text-sm"><strong>Mobile Money</strong><br /><span className="text-xs text-slate-500">M-Pesa, Orange Money, Airtel Money</span></span>
-                    </label>
-                  )}
-                  {methods.includes('card') && (
-                    <label className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3 ${method === 'card' ? 'border-slate-800 bg-slate-50' : 'border-slate-200'}`}>
-                      <input type="radio" name="method" checked={method === 'card'} onChange={() => setMethod('card')} className="mt-1 accent-rose-700" />
-                      <CreditCard className="mt-0.5 h-5 w-5 text-rose-700" />
-                      <span className="text-sm"><strong>Carte bancaire</strong><br /><span className="text-xs text-slate-500">Visa, Mastercard — page de paiement sécurisée</span></span>
+                      <span className="text-sm"><strong>Mobile Money</strong><br /><span className="text-xs text-slate-500">M-Pesa, Orange Money, Airtel Money, Afrimoney</span></span>
                     </label>
                   )}
                 </div>
@@ -301,6 +294,13 @@ export const CheckoutModal: React.FC<Props> = ({ catalog, user, event, tier, res
             <CheckCircle2 className="h-5 w-5" /> {order.totalUSD === 0 ? 'Vos billets sont prêts.' : 'Paiement reçu : vos billets sont prêts.'}
           </p>
           {summary(order)}
+          {order.totalUSD > 0 && (
+            <p className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+              {order.provider === 'flexpay'
+                ? <>Preuve de paiement : confirmé par FlexPay (Mobile Money){order.paidAt ? ` le ${new Date(order.paidAt).toLocaleString('fr-FR')}` : ''}{order.providerOrderNumber ? <> · n° de transaction <span className="font-mono font-bold">{order.providerOrderNumber}</span></> : ''} · référence de commande <span className="font-mono font-bold">{order.reference}</span>. Chaque billet ci-dessous est lié à cette commande.</>
+                : <>Paiement fictif (MODE TEST) : aucun argent n'a été débité.</>}
+            </p>
+          )}
           <div className="space-y-3">
             {(order.passes || []).map(p => (
               <div key={p.id} className="flex items-center gap-3 rounded-2xl border-2 border-slate-200 p-3">

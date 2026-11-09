@@ -83,7 +83,7 @@ Sans clé, le serveur affiche un avertissement : c'est normal en test, **interdi
    Depuis la 2.6.0, le même écran crée aussi l'**équipe de validation des reversements** (Chef d'entreprise, Responsable commercial, Admin financier) : voir [VALIDATION-REVERSEMENTS.md](VALIDATION-REVERSEMENTS.md).
 2. Recommandé : menu du compte → **Activer la double authentification** (Google Authenticator ou Microsoft Authenticator).
 3. **Administration → Personnalisation du site** : nom, textes de l'accueil, téléphone d'assistance.
-4. **Administration → Contrôle des organisateurs et du site public → Tarifs et contact** : e-mail, WhatsApp, adresse, horaires ; vérifiez les formules (Concerts 15 %, Concerts Pro 22 %, Billetterie en ligne 10 %).
+4. **Administration → Contrôle des organisateurs et du site public → Tarifs et contact** : e-mail, WhatsApp, adresse, horaires ; vérifiez les formules (Concerts 12 %, Concerts Pro 22 %, Billetterie en ligne 8 %).
 5. **Administration → Paramètres** : taux de change, portiques (`Porte A`, `Porte B`), codes promo de test.
 6. **Administration → Comptes du personnel** : créez au moins **un agent de contrôle**. Notez son mot de passe provisoire : il ne s'affiche qu'une fois.
 

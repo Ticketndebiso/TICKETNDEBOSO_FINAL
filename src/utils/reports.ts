@@ -94,7 +94,7 @@ export function printDuesReport(dues: Dues, ctx: PrintCtx, rows: DuesRow[] = due
 <h1>Sommes dues aux organisateurs</h1>
 <p class="muted">Par événement : part de l'organisateur sur les ventes en ligne et au guichet de l'administration (commission déduite), reversements payés et en cours, reste dû.</p>
 <div class="kpis">${kpi('Part des organisateurs', amount(ctx, t.net))}${kpi('Déjà reversé', amount(ctx, t.paid))}${kpi('En validation', amount(ctx, t.prog))}${kpi('Reste dû', amount(ctx, t.rem))}</div>
-${t.cash > 0 ? `<p class="muted"><b>Espèces du guichet pas encore déposées en banque : ${amount(ctx, t.cash)}</b> (à déposer avant tout reversement correspondant).</p>` : ''}
+${t.cash > 0 ? `<p class="muted"><b>Espèces du guichet pas encore versées sur le compte d'encaissement : ${amount(ctx, t.cash)}</b> (à verser par Mobile Money avant tout reversement correspondant).</p>` : ''}
 <table><thead><tr><th>Événement</th><th>Date</th><th>Organisateur</th><th class="n">Billets</th><th class="n">Part organisateur</th><th class="n">Reversé</th><th class="n">En cours</th><th class="n">Reste dû</th><th>Clôture</th></tr></thead><tbody>
 ${rows.map(r => `<tr><td>${esc(r.code)} ${esc(r.title)}</td><td>${esc(dayOf(r.eventDate))}</td><td>${esc(r.organizerName)}</td><td class="n">${int(r.online.tickets + r.adminCash.tickets)}</td><td class="n">${amount(ctx, r.netUSD)}</td><td class="n">${amount(ctx, r.paidOutUSD)}</td><td class="n">${amount(ctx, r.inProgressUSD)}</td><td class="n"><b>${amount(ctx, Math.max(0, r.remainingUSD))}</b></td><td>${r.closedAt ? `Clos le ${esc(dayOf(r.closedAt))}` : r.endSignaledAt ? 'Fin signalée' : 'Ouvert'}</td></tr>`).join('') || '<tr><td colspan="9">Aucun événement.</td></tr>'}
 </tbody><tfoot><tr><td colspan="4">Total</td><td class="n">${amount(ctx, t.net)}</td><td class="n">${amount(ctx, t.paid)}</td><td class="n">${amount(ctx, t.prog)}</td><td class="n">${amount(ctx, t.rem)}</td><td></td></tr></tfoot></table>
@@ -130,7 +130,7 @@ ${(t.refundDueUSD || t.refundedUSD) ? `<tr><td class="k">Dû aux clients (comman
 ${t.test.collectedUSD > 0 ? `<tr><td class="k">Paiements simulés (mode test, non comptés)</td><td class="n">${amount(ctx, t.test.collectedUSD)}</td></tr>` : ''}
 </table>
 <h2>Virements des commissions (compte 1 → compte 2)</h2>${table(com)}
-<h2>Dépôts en banque des espèces du guichet</h2>${table(dep)}
+<h2>Versements Mobile Money des espèces du guichet</h2>${table(dep)}
 ${note(ctx)}`;
   openPrint(ctx, { title: 'Trésorerie', subtitle: period, body });
 }

@@ -13,6 +13,7 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { decryptBuffer, encryptBuffer, hasDataKey, isEncryptedBuffer, openSecret, sealDatabaseSecrets } from './auth.mjs';
 import { decodeDb, sealMissing } from './fieldcrypto.mjs';
+import { appendAudit } from './audit.mjs';
 
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
@@ -29,6 +30,17 @@ const MAX_JSON = 1024 * 1024 * 1024; // 1 Go décompressé au plus (fichier pié
  * on reprend dans `data` : reversements payés, virements et dépôts, commandes payées / à rembourser / remboursées
  * avec leurs billets, billets vendus depuis (guichet, plages), entrées au portique et journal des scans.
  */
+export function keepMomoConfig(cur, data) {
+  const s = cur?.settings || {}, d = (data.settings ||= {});
+  delete d.momoPending; // une proposition en attente ne se « restaure » pas
+  const configured = Array.isArray(s.momoAccounts) && s.momoAccounts.length === 4 && s.collectionOperator && s.commissionOperator;
+  if (!configured) return false;
+  for (const k of ['momoAccounts', 'collectionOperator', 'commissionOperator', 'momoUpdatedAt', 'momoUpdatedBy', 'momoPending']) {
+    if (s[k] === undefined) delete d[k]; else d[k] = JSON.parse(JSON.stringify(s[k]));
+  }
+  return true;
+}
+
 export function carryForward(cur, data) {
   const out = { payouts: 0, transfers: 0, orders: 0, passesAdded: 0, passesUsed: 0, batches: 0, logs: 0 };
   if (!cur) return out;
@@ -215,7 +227,11 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
     try { openSecret(data.secret); decodeDb(data); } catch (e) { throw new BackupError(422, `Restauration refusée : ${e.message}`); }
     const safety = await create('avant-restauration', by, note);
     // 2.10.0 : l'argent et les entrées réellement passés depuis la sauvegarde sont repris (jamais effacés).
+    // 2.12.0 : une sauvegarde ne redirige jamais l'argent : les comptes Mobile Money en vigueur (et leur double validation) sont conservés.
+    const momoKept = keepMomoConfig(store.read(), data);
     const carried = carryForward(store.read(), data);
+    // 2.13.0 : le journal d'audit en vigueur est CONSERVÉ tel quel (une sauvegarde ne ramène jamais un vieux journal).
+    const keptAudit = { audit: JSON.parse(JSON.stringify(store.read().audit || [])), head: store.read().auditHead || null, base: store.read().auditBase || null };
     // La version repart au-dessus de l'actuelle : les postes connectés rechargent tout.
     const version = Math.max(store.read().version || 0, data.version || 0) + 1;
     await store.replace({ ...data, version, sessions: [] });
@@ -228,9 +244,9 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
         if (!['pending', 'ceo_approved', 'commercial_approved', 'admin_approved'].includes(p.status)) continue;
         Object.assign(p, { status: 'rejected', completedAt: at, decidedBy: 'Restauration', rejectReason: `Restauration d'une sauvegarde (${note}) : demande à relancer, par précaution contre un double paiement.` });
       }
-      d.audit ||= [];
-      d.audit.unshift({ id: `aud-${crypto.randomBytes(6).toString('hex')}`, at, userName: by || 'Administrateur', action: 'Restauration : faits repris depuis l\'état précédent',
-        details: `${note} — reversements payés : ${carried.payouts} ; virements et dépôts : ${carried.transfers} ; commandes payées ou à rembourser : ${carried.orders} ; billets ajoutés : ${carried.passesAdded} ; entrées au portique : ${carried.passesUsed} ; plages : ${carried.batches}` });
+      d.audit = keptAudit.audit; d.auditHead = keptAudit.head; d.auditBase = keptAudit.base;
+      appendAudit(d, { name: by || 'Administrateur', role: 'admin' }, 'Restauration : faits repris depuis l\'état précédent',
+        `${note} — reversements payés : ${carried.payouts} ; virements et dépôts : ${carried.transfers} ; commandes payées ou à rembourser : ${carried.orders} ; billets ajoutés : ${carried.passesAdded} ; entrées au portique : ${carried.passesUsed} ; plages : ${carried.batches} ; comptes Mobile Money : ${momoKept ? 'conservés (état actuel)' : 'ceux de la sauvegarde'} ; journal d\'audit : conservé`);
     });
     await store.flush?.();
     log(`Sauvegarde restaurée (${note}) — état précédent conservé dans ${safety.name} ; repris : ${JSON.stringify(carried)}`);

@@ -20,7 +20,7 @@ ensemble « les Parties ».
 
 ## Préambule
 
-Ticket Nde Biso exploite une plateforme de billetterie et de contrôle d'accès par QR code, avec vente au guichet, par revendeurs et en ligne par Mobile Money et carte bancaire.
+Ticket Nde Biso exploite une plateforme de billetterie et de contrôle d'accès par QR code, avec vente au guichet, par revendeurs et en ligne par Mobile Money.
 
 Le Partenaire \[organise régulièrement des événements / gère un lieu accueillant des événements / dispose d'une audience ou d'un réseau de distribution\] : \[décrire brièvement l'activité du Partenaire\].
 
@@ -81,7 +81,7 @@ Le Partenaire s'engage, selon la ou les formes choisies à l'article 2, à :
 
 6.4 **Commission de revente.** Le point de vente partenaire perçoit, sur chaque billet de plage vendu, la commission de revente fixée avec l'organisateur de l'événement, à défaut \[cinq (5)\] % du prix du billet, retenue sur le produit des ventes qu'il remet à l'organisateur.
 
-6.5 **Paiement.** Les sommes dues au Partenaire au titre des articles 6.2 et 6.3 sont calculées à partir des chiffres de la plateforme, figurent au bilan trimestriel et sont payées par Mobile Money ou virement dans les \[quinze (15)\] jours suivant ce bilan, sur facture ou reçu du Partenaire.
+6.5 **Paiement.** Les sommes dues au Partenaire au titre des articles 6.2 et 6.3 sont calculées à partir des chiffres de la plateforme, figurent au bilan trimestriel et sont payées par Mobile Money dans les \[quinze (15)\] jours suivant ce bilan, sur facture ou reçu du Partenaire.
 
 6.6 Sauf mention contraire, les montants s'entendent hors taxes ; chaque Partie supporte ses propres impôts et charges.
 

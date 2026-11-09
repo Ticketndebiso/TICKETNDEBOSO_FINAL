@@ -84,7 +84,7 @@ ok(r.json.orders.find(o => o.id === order.id).payPhone === '243899111222', 'admi
 // ----- Reversements avant l'événement : plafond du contrat (article 7.3) -----
 await team.finance('POST', `/api/organizers/${orgaId}/verify-payout`, {});
 const balance = (await orga('GET', '/api/state')).json.balances[ids[0]];
-ok(balance === 90, 'solde reversable : 10 billets × 10 $ − 10 % de commission = 90 $', balance);
+ok(balance === 92, 'solde reversable : 10 billets × 10 $ − 8 % de commission = 92 $', balance);
 // 2.8.0 : reversement seulement après la clôture (fin signalée par l'organisateur, puis déclarée close par l'administrateur)
 r = await orga('POST', '/api/payouts', { eventId: ids[0], amountUSD: 40 });
 ok(r.status === 409 && /clôture/.test(r.json.error), 'avant l\'événement : aucun reversement (clôture obligatoire)', r.json);

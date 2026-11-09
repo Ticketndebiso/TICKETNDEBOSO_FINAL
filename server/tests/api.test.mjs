@@ -89,7 +89,7 @@ ok(r.status === 403, 'organisateur : ne modifie pas les paramètres');
 
 // Événements
 r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert Test', venue: 'Stade', city: 'Kinshasa', eventDate: '2026-12-20T18:00:00Z', standardPriceUSD: 10, standardCap: 5, vipPriceUSD: 50, vipCap: 2, vvipPriceUSD: 100, vvipCap: 0, commissionRatePercent: 0 });
-ok(r.status === 200 && r.json.result.ownerId === orgaId && r.json.result.commissionRatePercent === 10, 'organisateur : crée son événement (commission imposée par la plateforme)');
+ok(r.status === 200 && r.json.result.ownerId === orgaId && r.json.result.commissionRatePercent === 8, 'organisateur : crée son événement (commission imposée par la plateforme)');
 const ev = r.json.result;
 ok(/^EVT-\d{4}-01$/.test(ev.code), 'code événement suivi', ev.code);
 r = await agent('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'X', venue: 'Y', eventDate: '2026-12-20', standardPriceUSD: 1, standardCap: 1 });
@@ -105,7 +105,7 @@ ok(r.status === 403, 'remise au-delà du maximum refusée');
 r = await orga('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Client A', holderPhone: '+243 811111111', promoCode: 'TEST15', quantity: 2, paymentRail: 'M-Pesa', paymentReference: 'MP-123' });
 ok(r.status === 200 && r.json.result.passes.length === 2, 'vente de 2 billets avec code promo');
 const sold = r.json.result.passes;
-ok(sold[0].pricePaidUSD === 8.5 && sold[0].platformFeeUSD === 0.85 && sold[0].netOrganizerUSD === 7.65, 'prix calculés par le serveur (promo 15 %, commission 10 %)', sold[0]);
+ok(sold[0].pricePaidUSD === 8.5 && sold[0].platformFeeUSD === 0.68 && sold[0].netOrganizerUSD === 7.82, 'prix calculés par le serveur (promo 15 %, commission 8 %)', sold[0]);
 ok(sold[0].passCode !== sold[1].passCode && /^[A-Z0-9]+-[2-9A-HJ-NP-Z]{10}$/.test(sold[0].passCode), 'codes aléatoires et différents', sold.map(p => p.passCode));
 r = await orga('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'X', promoCode: 'FAUX' });
 ok(r.status === 400, 'code promo inconnu refusé');
@@ -176,7 +176,7 @@ ok(r.status === 409, 'ventes encaissées par l\'organisateur lui-même : pas de 
 r = await admin('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'VIP', holderName: 'Client Admin', paymentRail: 'M-Pesa' });
 ok(r.status === 200, 'administrateur : vend un billet (encaissé par la plateforme)');
 r = await orga('GET', '/api/state');
-ok(r.json.balances[ev.id] === 45, 'solde reversable = net de la vente encaissée par la plateforme (50 $ − 10 %)', r.json.balances);
+ok(r.json.balances[ev.id] === 46, 'solde reversable = net de la vente encaissée par la plateforme (50 $ − 8 %)', r.json.balances);
 r = await orga('POST', '/api/payouts', { eventId: ev.id, amountUSD: 10, destinationAccount: '+243 810000001', paymentRail: 'M-Pesa' });
 ok(r.status === 409 && /clôture/.test(r.json.error), 'reversement impossible avant la clôture de l\'événement (2.8.0)');
 // Clôture d'un événement
@@ -200,14 +200,14 @@ r = await team.finance('POST', `/api/organizers/${r.json.user.id}/verify-payout`
 ok(r.status === 200, 'Admin financier : coordonnées vérifiées');
 await closeForPayout(admin, orga, ev.id);
 r = await orga('POST', '/api/payouts', { eventId: ev.id, amountUSD: 10, destinationAccount: '+243 810000001', paymentRail: 'M-Pesa' });
-ok(r.status === 200 && r.json.result.status === 'pending' && r.json.result.availableAtRequestUSD === 45, 'reversement demandé (en attente, pas « payé » d\'office)');
+ok(r.status === 200 && r.json.result.status === 'pending' && r.json.result.availableAtRequestUSD === 46, 'reversement demandé (en attente, pas « payé » d\'office)');
 const payoutId = r.json.result.id;
 r = await orga('PATCH', `/api/payouts/${payoutId}`, { status: 'completed', reference: 'X' });
 ok(r.status === 403, 'organisateur : ne valide pas son propre reversement');
 r = await admin('PATCH', `/api/payouts/${payoutId}`, { status: 'approved' });
 ok(r.status === 409, 'administrateur : sa validation finale vient après le Chef d\'entreprise et le Responsable commercial');
 r = await team.finance('POST', '/api/deposits', { eventId: ev.id, amountUSD: 50, reference: 'BORD-API-1' });
-ok(r.status === 200, 'espèces du guichet déposées en banque (condition du transfert, 2.9.0)', r.json);
+ok(r.status === 200, 'espèces du guichet versées sur le compte Mobile Money (condition du transfert, 2.9.0)', r.json);
 r = await approveAll(team, payoutId, 'MPESA-778899');
 ok(r.status === 200 && r.json.result.status === 'completed' && r.json.result.approvals.length === 4, 'reversement validé (Chef d\'entreprise, Responsable commercial, administrateur) puis payé par l\'Admin financier avec référence');
 

@@ -39,7 +39,7 @@ ok(refused(() => filterSale({ eventId: 'e1', tierName: 'Standard', holderName: '
 const p = filterPayoutRequest({ eventId: 'e1', amountUSD: '45.00', status: 'completed', reference: 'FAUX' }, ['M-Pesa']);
 ok(p.amountUSD === 45 && !('status' in p) && !('reference' in p), 'reversement : statut et référence imposés par l\'organisateur ignorés', p);
 ok(refused(() => filterPayoutDecision({ status: 'completed' }), 'référence du transfert') && refused(() => filterPayoutDecision({ status: 'pending' })), 'décision : référence obligatoire pour « payé », statut inconnu refusé');
-ok(refused(() => filterPayoutInfo({ method: 'mobile', operator: 'MonOpérateur', accountNumber: '0812', accountName: 'Abc' }, ['M-Pesa'])) && refused(() => filterPayoutInfo({ method: 'bank', accountNumber: '1', accountName: 'Abc' }, ['M-Pesa']), 'banque'), 'coordonnées : opérateur inconnu refusé, banque obligatoire');
+ok(refused(() => filterPayoutInfo({ method: 'mobile', operator: 'MonOpérateur', accountNumber: '0812', accountName: 'Abc' }, ['M-Pesa'])) && refused(() => filterPayoutInfo({ method: 'bank', accountNumber: '1', accountName: 'Abc' }, ['M-Pesa'])), 'coordonnées : opérateur inconnu refusé, mode banque refusé (2.11.0)');
 
 // --- Par l'API -----------------------------------------------------------------------------------------
 let ipN = 40;

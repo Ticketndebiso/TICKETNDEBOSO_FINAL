@@ -103,7 +103,17 @@ nano .env.production
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | messagerie qui envoie les codes aux organisateurs (`SMTP_SECURE` : `starttls` sur 587, `ssl` sur 465) | votre messagerie |
 | `FLEXPAY_ENV` | `live` (argent réel) | `live` |
 | `FLEXPAY_MERCHANT`, `FLEXPAY_TOKEN` | **fournis par FlexPay** | — |
-| `FLEXPAY_API_URL`, `FLEXPAY_CHECK_URL`, `FLEXPAY_CARD_URL` | seulement si FlexPay vous donne d'autres adresses | (vide) |
+| `FLEXPAY_API_URL`, `FLEXPAY_CHECK_URL` | seulement si FlexPay vous donne d'autres adresses | (vide) |
+
+### 3.3 bis Contrôler la configuration (2.13.0)
+
+Avant de démarrer, lancez le contrôle : il lit le fichier sans rien démarrer ni afficher de secret.
+
+```bash
+node server/preflight.mjs --docker --env-file deploy/.env.production
+```
+
+`PRÊT` s'affiche si tout passe ; `NON PRÊT` liste les points bloquants. Lisez aussi les avertissements (utilisateur MySQL « root », pas de copie des sauvegardes sur un second disque). Liste complète avant l'ouverture : [RAPPORT-MISE-EN-PRODUCTION.md](RAPPORT-MISE-EN-PRODUCTION.md).
 
 ### 3.4 Démarrer
 
@@ -155,12 +165,11 @@ FLEXPAY_TOKEN=VOTRE_JETON_API              # fourni par FlexPay (secret)
 # Seulement si FlexPay vous donne d'autres adresses que celles par défaut :
 FLEXPAY_API_URL=https://backend.flexpay.cd/api/rest/v1
 FLEXPAY_CHECK_URL=https://backend.flexpay.cd/api/rest/v1
-FLEXPAY_CARD_URL=https://cardpayment.flexpay.cd/v1.1/pay
 ```
 
 Puis :
 
-1. **Déclarez chez FlexPay l'adresse de retour (« callback »)** : `https://billets.mondomaine.cd/api/payments/flexpay/callback`.
+1. **Adresse de retour (« callback »)** : depuis la 2.12.0, le serveur envoie lui-même à FlexPay, pour chaque commande, une adresse de retour qui porte un jeton propre à la commande (`https://billets.mondomaine.cd/api/payments/flexpay/callback?t=…`). Vous n'avez rien à déclarer ; si FlexPay exige une adresse fixe dans son espace, indiquez celle sans jeton : elle sera ignorée par le serveur (un retour sans jeton valide ne déclenche rien), et la vérification se fait de toute façon auprès de FlexPay.
 2. Appliquez les nouvelles valeurs :
 
    ```bash
@@ -183,7 +192,7 @@ Puis :
 
 *Pour un développeur* : l'intégration se trouve dans `server/payments.mjs`.
 
-- `initiate` lance un paiement Mobile Money ou carte.
+- `initiate` lance un paiement Mobile Money .
 - `check` vérifie un paiement.
 - Un autre agrégateur (CinetPay, MaxiCash…) s'ajoute en écrivant un fournisseur avec ces deux fonctions.
 
@@ -329,7 +338,7 @@ Faites d'abord une sauvegarde manuelle. Les données (MySQL) sont conservées.
    - **Ventes en ligne** : aucune commande « à rembourser », aucune commande en attente depuis plus d'une heure ;
    - **Administration › Sauvegardes** : dernière sauvegarde de moins de 24 h, pas d'avertissement ;
    - journal du serveur : aucune ligne `ÉCHEC de la sauvegarde SQL` ni `INTÉGRITÉ` ;
-   - **Tableau de bord financier** : solde attendu du compte d'encaissement comparé au relevé bancaire (chaque semaine).
+   - **Tableau de bord financier** : solde attendu du compte d'encaissement Mobile Money comparé à l'historique de transactions de l'opérateur (chaque semaine).
 3. **Copie hors site** : chaque semaine, une sauvegarde chiffrée copiée hors du serveur (disque externe, autre
    hébergeur). La clé `TNB_DATA_KEY` est gardée à part (coffre-fort de mots de passe et copie papier sous clé).
 4. **Restauration testée** : une fois avant l'ouverture, restaurez une sauvegarde sur une machine vierge et notez le

@@ -34,11 +34,11 @@ export const EMPTY_DB = () => ({
     brandName: 'Ticket Nde Biso',
     logoText: 'TNB',
     homeTitle: 'Vos billets en quelques minutes',
-    homeSubtitle: 'Choisissez un événement, payez par Mobile Money ou par carte, et recevez aussitôt votre billet avec QR code, à présenter à l\'entrée depuis votre téléphone.',
+    homeSubtitle: 'Choisissez un événement, payez par Mobile Money, et recevez aussitôt votre billet avec QR code, à présenter à l\'entrée depuis votre téléphone.',
     footerText: '',
     organizationName: '',
     phone: '',
-    defaultCommissionPercent: 10,
+    defaultCommissionPercent: 8,
     maxDiscountPercent: 20,
     promoCodes: [],
     gates: ['Porte A', 'Porte B'],
@@ -52,6 +52,8 @@ export const EMPTY_DB = () => ({
   payouts: [],
   orders: [],   // commandes en ligne des clients
   audit: [],
+  auditHead: null, // 2.13.0 : dernière ligne du journal chaîné { seq, hash }
+  auditBase: null, // empreinte de la dernière ligne retirée du journal (plafond de mémoire)
   media: [],    // photos des événements (servies par /api/public/media/:id)
   messages: [], // messages du formulaire « Nous contacter »
   transfers: [], // virements des commissions (compte d'encaissement → compte des commissions)

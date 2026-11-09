@@ -24,7 +24,7 @@ ensemble dénommés « les Parties ».
 
 ## Préambule
 
-Ticket Nde Biso exploite une plateforme de billetterie qui permet de vendre des billets au guichet, par l'intermédiaire de revendeurs et en ligne (Mobile Money et carte bancaire), d'émettre des billets à QR code signé et de contrôler les entrées aux portes d'un événement, y compris sans connexion Internet.
+Ticket Nde Biso exploite une plateforme de billetterie qui permet de vendre des billets au guichet, par l'intermédiaire de revendeurs et en ligne (Mobile Money), d'émettre des billets à QR code signé et de contrôler les entrées aux portes d'un événement, y compris sans connexion Internet.
 
 L'Organisateur organise un ou plusieurs événements ouverts au public et souhaite confier à Ticket Nde Biso la billetterie et le contrôle d'accès de ces événements.
 
@@ -37,7 +37,7 @@ Dans le présent contrat, les termes suivants ont le sens indiqué :
 - **Plateforme** : le logiciel de billetterie Ticket Nde Biso, ses sites web (billetterie publique et espace professionnel) et son application Android de contrôle.
 - **Événement** : chaque manifestation décrite à l'Annexe 1 (conditions particulières).
 - **Billet** : le titre d'accès à un Événement émis par la Plateforme, portant un code et un QR code signé, valable pour une seule entrée.
-- **Vente en ligne** : vente d'un Billet par la billetterie publique, payée par Mobile Money ou carte bancaire via le prestataire de paiement de Ticket Nde Biso.
+- **Vente en ligne** : vente d'un Billet par la billetterie publique, payée par Mobile Money via le prestataire de paiement de Ticket Nde Biso.
 - **Vente au guichet** : vente d'un Billet enregistrée dans la Plateforme par l'Organisateur ou ses vendeurs, l'argent étant encaissé directement par l'Organisateur.
 - **Plage** : lot de Billets numérotés générés pour un revendeur ; ses Billets sont réputés vendus dès leur génération.
 - **Recette brute** : total des prix payés par les acheteurs pour les Billets d'un Événement, remises déduites.
@@ -98,9 +98,9 @@ Une fois son compte validé, l'Organisateur publie lui-même ses Événements su
 
 | Formule | Commission | Contenu |
 | --- | --- | --- |
-| Concerts | **15 %** | partenariat billetterie concerts : l'Organisateur indique le nombre de places, Ticket Nde Biso gère la vente et le contrôle des entrées |
+| Concerts | **12 %** | partenariat billetterie concerts : l'Organisateur indique le nombre de places, Ticket Nde Biso gère la vente et le contrôle des entrées |
 | Concerts Pro | **22 %** | billetterie en salle et en ligne, gestion des comptes, émission des Billets, contrôle d'accès, suivi des paiements et des Reversements |
-| Billetterie en ligne | **10 %** | page dédiée sur la billetterie, paiement Mobile Money et carte bancaire, Billets électroniques nominatifs à QR code signé |
+| Billetterie en ligne | **8 %** | page dédiée sur la billetterie, paiement Mobile Money, Billets électroniques nominatifs à QR code signé |
 
 À l'ouverture de son compte, l'Organisateur déclare son type d'événements (Concerts, Concerts Pro ou Billetterie en ligne). Ticket Nde Biso lui attribue la formule correspondante lors de la validation du compte ; l'Organisateur ne peut pas la modifier lui-même. Ticket Nde Biso peut changer cette formule par la suite, pour les Événements créés après le changement, ou celle d'un Événement donné en accord avec l'Organisateur. Un taux différent peut être fixé à l'Annexe 1 (notamment pour un Partenaire, selon son niveau de partenariat). La formule et le taux sont enregistrés dans la Plateforme pour chaque Événement et figurent sur les relevés de l'Organisateur.
 
@@ -120,7 +120,7 @@ Une fois son compte validé, l'Organisateur publie lui-même ses Événements su
 
 7.1 **Ventes en ligne.** Ticket Nde Biso encaisse le prix des Ventes en ligne pour le compte de l'Organisateur. Le solde reversable de l'Organisateur, consultable à tout moment dans la Plateforme, est égal aux sommes ainsi encaissées, diminuées de la Commission sur ces ventes et des Reversements déjà effectués.
 
-7.2 **Demande de reversement.** L'Organisateur demande un Reversement depuis la Plateforme, dans la limite de son solde reversable, en indiquant le compte Mobile Money ou bancaire du bénéficiaire. Ticket Nde Biso effectue le transfert dans les \[cinq (5)\] jours ouvrables suivant la demande et enregistre la référence du transfert dans la Plateforme.
+7.2 **Demande de reversement.** L'Organisateur demande un Reversement depuis la Plateforme, dans la limite de son solde reversable, en indiquant le compte Mobile Money du bénéficiaire (les comptes bancaires ne sont pas utilisés). Ticket Nde Biso encaisse et verse uniquement par Mobile Money. Ticket Nde Biso effectue le transfert dans les \[cinq (5)\] jours ouvrables suivant la demande et enregistre la référence du transfert dans la Plateforme.
 
 7.3 **Avant l'Événement.** Avant la date de l'Événement, les Reversements sont limités à \[cinquante (50)\] % du solde reversable, le reste couvrant d'éventuels remboursements aux acheteurs (article 8). Le solde restant est reversable à compter du \[lendemain\] de l'Événement.
 
@@ -259,10 +259,10 @@ Annexe n° \[…\] au contrat du \[date du contrat\]. Une annexe est signée pou
 
 | Élément | Valeur convenue |
 | --- | --- |
-| Formule et taux de Commission (article 6.1) | \[Concerts 15 % / Concerts Pro 22 % / Billetterie en ligne 10 %\] |
+| Formule et taux de Commission (article 6.1) | \[Concerts 12 % / Concerts Pro 22 % / Billetterie en ligne 8 %\] |
 | Minimum par Événement (article 6.4) | \[50\] $ |
 | Part reversable avant l'Événement (article 7.3) | \[50\] % |
-| Compte de Reversement (opérateur et numéro, ou banque et IBAN) | \[…\] |
+| Compte de Reversement (opérateur Mobile Money et numéro) | \[…\] |
 
 ### D. Services complémentaires commandés
 

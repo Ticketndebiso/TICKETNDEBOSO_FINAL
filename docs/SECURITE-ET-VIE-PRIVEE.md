@@ -251,6 +251,32 @@ par l'administrateur, événement par événement) ; l'état complet est renvoy�
 de grands stades) ; la surveillance externe et la copie hors site sont à mettre en place par l'exploitant
 (docs/PRODUCTION.md, section 10).
 
+### Version 2.13.0 (29 octobre 2026) : revue finale
+
+Relecture défensive de la 2.12.0 avant la mise en production : secrets absents du dépôt (`.env*` ignorés), en-têtes (X-Frame-Options, Referrer-Policy, Permissions-Policy, CSP, HSTS), cookies, jeton des rappels FlexPay comparé en temps constant, comptes Mobile Money, export CSV protégé contre les formules, garde-fous de démarrage. **Aucune nouvelle faille.** Ajouts : `npm run preflight` (refuse une configuration dangereuse avant le démarrage, sans afficher de secret) et file d'attente réseau agrandie. **Toujours à faire** : audit externe, copie des sauvegardes hors du serveur, exercice de restauration, test de charge sur la vraie machine. Voir [RAPPORT-MISE-EN-PRODUCTION.md](RAPPORT-MISE-EN-PRODUCTION.md).
+
+### Version 2.12.0 (26 octobre 2026) : audit des encaissements et corrections
+
+Revue du circuit d'argent (paiement, rappels, reversements, comptes de l'entreprise, sauvegardes) avec essais défensifs. Corrigé ou ajouté :
+
+| Gravité | Constat | Correction |
+| --- | --- | --- |
+| Élevée | Les rappels FlexPay se déclenchaient avec une simple référence devinable : un tiers pouvait provoquer des centaines de vérifications chez FlexPay | jeton HMAC par commande ; rappel sans jeton ignoré sans appel sortant ; plafond propre aux rappels ; 3 vérifications simultanées au plus déclenchées par rappel |
+| Élevée | Une seule personne pouvait changer les comptes qui reçoivent l'argent | modification confirmée par l'autre du Chef d'entreprise et de l'Admin financier (72 h) ; auteur désactivé : confirmation refusée |
+| Moyenne | Une restauration de sauvegarde pouvait remettre d'anciens comptes Mobile Money | les comptes en vigueur sont conservés |
+| Moyenne | Numéros Mobile Money de l'entreprise en clair dans les réglages | chiffrés en base ; clair seulement pour le Chef d'entreprise et l'Admin financier |
+| Moyenne | Taux de change sans bornes (10^308 accepté) | bornes par devise, montant fini exigé à la commande |
+| Faible | Aucun moyen de comparer les paiements au relevé | export de rapprochement (CSV masqué, protégé contre les formules) |
+
+Vérifié solide, sans modification : aucune évaluation de code ni exécution de commande à partir de données ; secrets comparés en temps constant ; cookies HttpOnly, SameSite=Strict et HSTS ; en-têtes et CSP ; limites de taille des corps ; clés dangereuses retirées des JSON ; paiement jamais cru sur la foi d'un rappel ; montant, devise et référence recoupés ; démarrage refusé en production avec un réglage dangereux. **Reste à faire** : audit externe, relevé FlexPay automatisé, support PostgreSQL (voir docs/POSTGRESQL-PRODUCTION.md).
+
+### Version 2.11.0 (21 octobre 2026) : Mobile Money seul, quatre comptes, nouveaux taux
+
+- **Moins de données sensibles** : plus aucun compte bancaire (ni de l'entreprise, ni des organisateurs) n'est enregistré ; les anciens sont supprimés au démarrage et la suppression est tracée.
+- **Comptes de l'entreprise** : quatre comptes Mobile Money, configurés seulement par le Chef d'entreprise ou l'Admin financier (les autres rôles reçoivent 403), numéros jamais envoyés aux organisateurs ni aux clients, et masqués (••••) dans le journal et les messages de l'application ; chaque création ou modification est inscrite au journal. **Limite connue** : contrairement aux coordonnées des organisateurs, ces quatre numéros ne sont pas chiffrés champ par champ dans la base (ils le sont dans les sauvegardes) ; à prévoir dans une prochaine version. Quatre numéros différents, un opérateur d'encaissement et un opérateur de commissions distincts.
+- **Garde-fou** : aucun versement tant que les quatre comptes ne sont pas configurés.
+- **Taux** : migration unique au démarrage, qui ne touche pas un taux fixé par l'administrateur. Vérifié par `momo.test.mjs`.
+
 ### Version 2.10.2 (16 octobre 2026) : test global final
 
 Test de bout en bout de la 2.10.1 (tous les rôles, ordinateur et téléphone, impressions, parcours d'annulation et de
@@ -267,7 +293,7 @@ remboursement, suite de tests du serveur). Points corrigés touchant l'argent ou
 | Faible | Nom des acheteurs à rembourser visible par le Chef d'entreprise et le Responsable commercial | Initiales seulement ; nom et téléphone pour l'Admin financier |
 
 Logo de la marque (nouveau) : ajouté par l'administrateur seul ; type et signature du fichier vérifiés (une page
-renommée en image est refusée), SVG refusé, métadonnées JPEG retirées, 300 Ko au plus ; servi avec une politique
+renommée en image est refusée), SVG refusé, métadonnées JPEG retirées, 300 Ko au plus côté serveur (le navigateur adapte d'abord l'image choisie, quelle que soit sa taille) ; servi avec une politique
 de sécurité qui interdit tout contenu actif ; ajout et retrait tracés au journal d'audit.
 
 ### Version 2.10.1 (16 octobre 2026) : annulation et remboursements, données des agents
@@ -376,10 +402,10 @@ copie de `TNB_DATA_KEY` hors du serveur.
 - **Comptes ouverts après vérification des documents** : plus aucune inscription en ligne d'organisateur ou de
   partenaire ; liste des pièces vérifiées, date et auteur conservés.
 - **Moindre accès** : l'équipe ne voit ni les billets ni les acheteurs ; seul l'Admin financier voit les
-  coordonnées complètes de destination ; les comptes bancaires de l'entreprise ne sont jamais envoyés aux
-  organisateurs.
+  coordonnées complètes de destination ; les comptes Mobile Money de l'entreprise (qui remplacent les comptes bancaires depuis la 2.11.0) ne sont jamais
+  envoyés aux organisateurs.
 - **Traçabilité** : chaque commande payée porte le compte d'encaissement, la commission et la part de
-  l'organisateur ; chaque virement de commission est scellé ; la trésorerie se rapproche du relevé bancaire.
+  l'organisateur ; chaque virement de commission est scellé ; la trésorerie se rapproche de l'historique de transactions Mobile Money.
 
 ### Version 2.5.0 (14 octobre 2026) : chiffrement au repos, sceaux, filtrage, tests avancés
 
@@ -423,6 +449,24 @@ noms piégés, liens symboliques, fausses images, SVG avec script, fichiers trop
 **Ce qui reste à faire de votre côté.** Garder une copie de `TNB_DATA_KEY` hors du serveur (gestionnaire de
 mots de passe, coffre) : sans elle, ni la base ni les sauvegardes ne se relisent. Ne jamais la changer une fois
 le site en service. Limiter l'accès à phpMyAdmin / DSM / SSH aux seuls administrateurs.
+
+## 3 quater. Invitations numériques sans compte (2.13.0)
+
+Parcours évalué étape par étape par `securite-invitations.test.mjs` (94 vérifications, 0 échec) :
+
+1. **Création publique** : consentement obligatoire, validation stricte, image contrôlée (contenu réel), pollution de prototype impossible, corps limité, en-tête anti-CSRF exigé, limitation par adresse.
+2. **Lien personnel** : jeton signé (HMAC), jamais stocké en clair, comparaison à temps constant ; un autre organisateur ne voit, ne modifie ni ne supprime rien (IDOR) ; il n'ouvre aucune route d'administration ; le compte invité ne se connecte pas.
+3. **Commande** : prix, montant, quantité et statut envoyés par le client ignorés (0,62 $ × quantité calculée par le serveur) ; plafonds 100 par groupe et 300 par commande ; modèle personnalisé validé (contraste, couleurs, polices en liste fermée).
+4. **Paiement** : faux rappel sans jeton sans effet ; rejouer un paiement ne crée aucun doublon ; seul le propriétaire confirme.
+5. **Émission et QR** : un QR distinct par invité, 128 bits, sans donnée personnelle.
+6. **SMS** : le lien d'invitation ne contient pas la signature du QR ; le lien de gestion n'est envoyé qu'au numéro de l'organisateur.
+7. **Confirmation** : pas d'énumération, pas de téléphone ni d'autre invité exposé, page jamais mise en cache.
+8. **Portique** : code ou signature modifiés, signature d'un autre billet ou du lien, signature tronquée : refusés ; fenêtre d'entrée ; rejeu détecté ; organisateur étranger refusé ; QR régénéré (ancien refusé) ; annulation ; saisie manuelle tracée.
+9. **Tableau de bord** : isolation, export CSV sans injection de formule.
+10. **Transport** : en-têtes de sécurité, CSP sans eval ni script en ligne.
+11. **Données** : journal d'audit sans nom ni numéro d'invité, aucun mot de passe en clair, pièces d'identité jamais servies publiquement.
+
+**Risque résiduel assumé** : sans compte ni KYC, le garde-fou est le paiement avant émission (0,62 $ par QR), le plafond par commande, la limitation par adresse et par numéro (3 événements non payés au plus) et la suppression des événements non payés après 24 h. Si des abus apparaissent : code SMS de vérification du téléphone avant le paiement.
 
 ## 4. Vie privée : nouveaux droits des utilisateurs
 

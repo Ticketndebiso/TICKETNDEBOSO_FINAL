@@ -14,7 +14,7 @@ import { createMemoryStore } from '../store.mjs';
 import { createPaymentProvider } from '../payments.mjs';
 import { setDataKey } from '../auth.mjs';
 import { DEFAULT_DOCUMENTS_VERSION } from '../kolapass.mjs';
-import { TEAM, approveAll, createOrganizer, relogin, teamClients, closeForPayout, secondFinance } from './equipe.mjs';
+import { TEAM, MOMO_ACCOUNTS, approveAll, createOrganizer, relogin, teamClients, closeForPayout, secondFinance } from './equipe.mjs';
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 700) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
@@ -47,7 +47,7 @@ ok(r.status === 400 && /Admin financier/.test(r.json.error), 'installation : e-m
 r = await admin('POST', '/api/setup', { ...base, team: TEAM });
 ok(r.status === 201 && r.json.team.length === 3 && r.json.team.every(t => t.temporaryPassword), 'installation : administrateur + Chef d\'entreprise + Responsable commercial + Admin financier', r.json.team?.map(t => t.role));
 ok(store.read().settings.financeEmail === TEAM.finance.email, 'installation : adresse du service financier reprise');
-const team = await teamClients(mk, r.json, admin);
+const team = await teamClients(mk, r.json, admin, { momo: false });
 ok(!!team.ceo && !!team.commercial && !!team.finance, 'les trois membres se connectent et choisissent leur mot de passe');
 
 // --- Organisateurs et partenaires : pas d'inscription en ligne --------------------------------------------
@@ -76,19 +76,42 @@ ok(r.status === 403 && /Admin financier/.test(r.json.error), 'coordonnées de tr
 await team.finance('POST', `/api/organizers/${orga.id}/verify-payout`, {});
 await team.finance('POST', `/api/organizers/${partner.id}/verify-payout`, {});
 
-// --- Deux comptes bancaires -------------------------------------------------------------------------------
-const accounts = {
-  collection: { bankName: 'Rawbank', accountName: 'Ticket Nde Biso SARL — Encaissement', accountNumber: '05100-01001234567-89' },
-  commission: { bankName: 'Equity BCDC', accountName: 'Ticket Nde Biso SARL — Commissions', accountNumber: '00012-09876543210-11' },
-};
-r = await admin('PUT', '/api/settings', { bankAccounts: { ...accounts, commission: accounts.collection } });
-ok(r.status === 400 && /différents/.test(r.json.error), 'comptes bancaires : les deux comptes doivent être différents');
-r = await admin('PUT', '/api/settings', { bankAccounts: { collection: { bankName: 'R', accountName: 'X', accountNumber: '12' } } });
-ok(r.status === 400, 'comptes bancaires : banque, intitulé et numéro valides exigés');
-r = await admin('PUT', '/api/settings', { bankAccounts: accounts });
-ok(r.status === 200 && store.read().settings.bankAccounts.commission.bankName === 'Equity BCDC', 'comptes bancaires enregistrés (encaissement, commissions)');
-r = await team.ceo('PUT', '/api/settings', { bankAccounts: accounts });
-ok(r.status === 403, 'comptes bancaires : modifiables par l\'administrateur seulement');
+// --- Quatre comptes Mobile Money (2.11.0 : plus de compte bancaire) ----------------------------------------
+const momo = JSON.parse(JSON.stringify(MOMO_ACCOUNTS));
+ok(store.read().settings.momoAccounts === undefined, 'à l\'installation : aucun compte Mobile Money configuré');
+r = await admin('GET', '/api/state');
+ok(r.json.treasury.momo.configured === false && r.json.treasury.momo.missing.length === 4, 'trésorerie : « à configurer », les quatre opérateurs manquent', r.json.treasury.momo);
+r = await team.finance('POST', '/api/deposits', { eventId: 'evt-x', amountUSD: 10, reference: 'MP-1' });
+ok(r.status === 409 && /Mobile Money/.test(r.json.error), 'sans les quatre comptes : aucun versement d\'espèces', r.json);
+r = await admin('PUT', '/api/settings/momo', momo);
+ok(r.status === 403, 'comptes Mobile Money : ni l\'administrateur ni le commercial ne les modifient (Chef d\'entreprise ou Admin financier)', r.json);
+r = await team.commercial('PUT', '/api/settings/momo', momo);
+ok(r.status === 403, 'comptes Mobile Money : refusé au Responsable commercial');
+r = await team.ceo('PUT', '/api/settings/momo', { ...momo, accounts: momo.accounts.slice(0, 3) });
+ok(r.status === 400 && /Afrimoney/.test(r.json.error), 'les quatre opérateurs sont obligatoires', r.json);
+r = await team.ceo('PUT', '/api/settings/momo', { ...momo, accounts: momo.accounts.map((a, i) => i === 1 ? { ...a, accountNumber: '12' } : a) });
+ok(r.status === 400 && /invalide/.test(r.json.error), 'numéro Mobile Money invalide refusé', r.json);
+r = await team.ceo('PUT', '/api/settings/momo', { ...momo, accounts: momo.accounts.map((a, i) => i === 1 ? { ...a, accountNumber: momo.accounts[0].accountNumber } : a) });
+ok(r.status === 400 && /différents/.test(r.json.error), 'deux comptes avec le même numéro refusés', r.json);
+r = await team.ceo('PUT', '/api/settings/momo', { ...momo, commissionOperator: 'M-Pesa' });
+ok(r.status === 400 && /différents/.test(r.json.error), 'encaissement et commissions : deux opérateurs différents', r.json);
+r = await team.ceo('PUT', '/api/settings/momo', { ...momo, collectionOperator: 'Visa' });
+ok(r.status === 400, 'opérateur d\'encaissement hors des quatre refusé');
+r = await team.finance('PUT', '/api/settings/momo', momo);
+ok(r.status === 200 && r.json.momo.configured === true && store.read().settings.momoAccounts.length === 4, 'Admin financier : les quatre comptes enregistrés', r.json);
+ok(r.json.momo.accounts.every(a => !/\d{6}/.test(a.label.replace(/243\d••••\d{4}/, ''))), 'comptes affichés masqués (indicatif et 4 derniers chiffres)', r.json.momo.accounts);
+ok(store.read().audit.some(a => /Comptes Mobile Money configurés/.test(a.action)), 'journal d\'audit : configuration tracée');
+r = await team.ceo('PUT', '/api/settings/momo', { ...momo, collectionOperator: 'Airtel Money' });
+ok(r.status === 200 && r.json.momo.pending && store.read().settings.collectionOperator === 'M-Pesa', '2.12.0 : une modification est seulement proposée (rien ne change avant la seconde validation)', r.json);
+r = await team.ceo('POST', '/api/settings/momo/confirm', {});
+ok(r.status === 403, 'l\'auteur de la proposition ne peut pas la confirmer');
+r = await team.finance('POST', '/api/settings/momo/confirm', { at: store.read().settings.momoPending.at });
+ok(r.status === 200 && store.read().settings.collectionOperator === 'Airtel Money' && !r.json.momo.pending, 'l\'Admin financier confirme : changement d\'opérateur d\'encaissement appliqué');
+await team.finance('PUT', '/api/settings/momo', momo);
+r = await team.ceo('POST', '/api/settings/momo/confirm', { at: store.read().settings.momoPending.at });
+ok(r.status === 200 && store.read().settings.collectionOperator === 'M-Pesa', 'retour sur M-Pesa (proposé par l\'Admin financier, confirmé par le Chef d\'entreprise)');
+r = await admin('PUT', '/api/settings', { bankAccounts: { collection: { bankName: 'Rawbank', accountName: 'X', accountNumber: '123456' } } });
+ok(store.read().settings.bankAccounts === undefined, 'compte bancaire : plus aucun réglage accepté');
 
 // --- Paiement en ligne : trace comptable --------------------------------------------------------------------
 r = await orga.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert Lumière', venue: 'Salle Lumière', eventDate: new Date(Date.now() - 86400_000 * -20).toISOString(), standardPriceUSD: 50, standardCap: 100 });
@@ -99,8 +122,8 @@ ok(r.status === 201, 'achat en ligne : commande de 4 billets à 50 $', r.json);
 const orderId = r.json.order.id;
 r = await cl('POST', `/api/orders/${orderId}/simulate`, { outcome: 'paid' });
 const order = store.read().orders.find(o => o.id === orderId);
-ok(order.status === 'paid' && /Rawbank/.test(order.collectionAccount) && order.commissionUSD === 20 && order.organizerNetUSD === 180, 'paiement : compte d\'encaissement, commission (20 $) et part organisateur (180 $) tracés sur la commande', { a: order.collectionAccount, c: order.commissionUSD, n: order.organizerNetUSD });
-ok(!/01001234567/.test(order.collectionAccount), 'trace : numéro de compte masqué (4 derniers chiffres)');
+ok(order.status === 'paid' && /M-Pesa/.test(order.collectionAccount) && order.commissionUSD === 16 && order.organizerNetUSD === 184, 'paiement : compte d\'encaissement Mobile Money, commission (16 $, 8 %) et part organisateur (184 $) tracés sur la commande', { a: order.collectionAccount, c: order.commissionUSD, n: order.organizerNetUSD });
+ok(!/811111111/.test(order.collectionAccount), 'trace : numéro de compte masqué (4 derniers chiffres)');
 r = await admin('GET', '/api/state');
 let t = r.json.treasury;
 ok(t.test.collectedUSD === 200 && t.collectedUSD === 0, 'trésorerie : paiement simulé (MODE TEST) affiché à part, jamais compté', t);
@@ -114,9 +137,9 @@ ok(mails.some(m => m.to === 'lumiere@ex.cd' && /clos/.test(m.subject)), 'événe
 mails.length = 0;
 r = await admin('GET', '/api/state');
 t = r.json.treasury;
-ok(t.collectedUSD === 200 && t.cash.collectedUSD === 200 && t.commissionUSD === 20 && t.organizersShareUSD === 180 && t.commissionToTransferUSD === 20 && t.expectedCollectionBalanceUSD === 200, 'trésorerie : 200 $ encaissés (guichet administration), 20 $ de commission à virer, 180 $ dus à l\'organisateur', t);
+ok(t.collectedUSD === 200 && t.cash.collectedUSD === 200 && t.commissionUSD === 16 && t.organizersShareUSD === 184 && t.commissionToTransferUSD === 16 && t.expectedCollectionBalanceUSD === 200, 'trésorerie : 200 $ encaissés (guichet administration), 16 $ de commission (8 %) à virer, 184 $ dus à l\'organisateur', t);
 r = await orga.c('GET', '/api/state');
-ok(r.json.settings && !('bankAccounts' in r.json.settings) && !r.json.treasury, 'organisateur : ne voit ni les comptes bancaires ni la trésorerie de l\'entreprise');
+ok(r.json.settings && !('momoAccounts' in r.json.settings) && !('collectionOperator' in r.json.settings) && !r.json.treasury, 'organisateur : ne voit ni les comptes Mobile Money ni la trésorerie de l\'entreprise');
 
 // --- Demande de reversement : non modifiable, e-mail au service financier ----------------------------------
 r = await orga.c('POST', '/api/payouts', { eventId: ev.id, amountUSD: 60 });
@@ -154,14 +177,14 @@ r = await admin('PATCH', `/api/payouts/${pay.id}`, { status: 'approved' });
 ok(r.status === 200 && r.json.result.status === 'admin_approved', 'étape 3 : validation finale de l\'administrateur');
 ok(mails.some(m => m.to === TEAM.finance.email && /à payer/.test(m.subject)), 'e-mail aux Admins financiers : demande validée, transfert à effectuer', mails.map(m => m.subject));
 r = await team.finance('PATCH', `/api/payouts/${pay.id}`, { status: 'completed', reference: 'TROP-TOT-ESPECES' });
-ok(r.status === 409 && /pas encore déposées/.test(r.json.error), 'étape 4 : espèces du guichet pas encore déposées en banque, transfert refusé (2.9.0)', r.json);
+ok(r.status === 409 && /pas encore versées/.test(r.json.error), 'étape 4 : espèces du guichet pas encore versées sur le compte Mobile Money, transfert refusé (2.9.0)', r.json);
 r = await team.finance('POST', '/api/deposits', { eventId: ev.id, amountUSD: 200, reference: 'RAW-BORD-0001' });
 ok(r.status === 200, 'dépôt des 200 $ d\'espèces du guichet enregistré');
 r = await team.finance('PATCH', `/api/payouts/${pay.id}`, { status: 'approved' });
 ok(r.status === 400, 'étape 4 : la référence du transfert est obligatoire');
 r = await team.finance('PATCH', `/api/payouts/${pay.id}`, { status: 'completed', reference: 'RAW-TRF-2026-0001' });
 let done = store.read().payouts.find(p => p.id === pay.id);
-ok(r.status === 200 && done.status === 'completed' && done.approvals.length === 4 && new Set(done.approvals.map(a => a.byId)).size === 4 && done.approvals[2].role === 'admin' && /Rawbank/.test(done.paidFrom), 'étape 4 : Admin financier transfère depuis le compte d\'encaissement ; quatre personnes distinctes tracées', done.approvals.map(a => a.role));
+ok(r.status === 200 && done.status === 'completed' && done.approvals.length === 4 && new Set(done.approvals.map(a => a.byId)).size === 4 && done.approvals[2].role === 'admin' && /M-Pesa/.test(done.paidFrom), 'étape 4 : Admin financier transfère depuis le compte d\'encaissement ; quatre personnes distinctes tracées', done.approvals.map(a => a.role));
 r = await team.finance('POST', `/api/payouts/${pay.id}/amend`, { amountUSD: 10, reason: 'Trop tard pour modifier' });
 ok(r.status === 409, 'reversement payé : plus modifiable');
 
@@ -173,7 +196,7 @@ ok(r.status === 400, 'refus sans motif : refusé');
 r = await team.ceo('PATCH', `/api/payouts/${pay2.id}`, { status: 'rejected', reason: 'Événement pas encore eu lieu, attendre le bilan' });
 ok(r.status === 200 && r.json.result.status === 'rejected', 'Chef d\'entreprise : refus motivé à l\'étape 1');
 r = await admin('GET', '/api/state');
-ok(r.json.balances[ev.id] === 120, 'refus : le montant revient au solde reversable (180 − 60 = 120 $)', r.json.balances[ev.id]);
+ok(r.json.balances[ev.id] === 124, 'refus : le montant revient au solde reversable (184 − 60 = 124 $)', r.json.balances[ev.id]);
 
 // --- Modification par l'Admin financier seulement, circuit relancé ------------------------------------------
 r = await orga.c('POST', '/api/payouts', { eventId: ev.id, amountUSD: 100 });
@@ -284,12 +307,12 @@ r = await team.ceo('POST', '/api/transfers', { amountUSD: 10, reference: 'VIR-1'
 ok(r.status === 403, 'virement des commissions : réservé à l\'Admin financier');
 const fin2 = await relogin(mk, 'finance'); // session coupée par la désactivation
 r = await fin2('POST', '/api/transfers', { amountUSD: 25, reference: 'VIR-COM-001' });
-ok(r.status === 409, 'virement : pas plus que les commissions dues (20 $)', r);
-r = await fin2('POST', '/api/transfers', { amountUSD: 20, reference: 'VIR-COM-001' });
-ok(r.status === 200 && store.read().transfers[0].seal, 'virement des 20 $ de commission enregistré et scellé');
+ok(r.status === 409, 'virement : pas plus que les commissions dues (16 $)', r);
+r = await fin2('POST', '/api/transfers', { amountUSD: 16, reference: 'VIR-COM-001' });
+ok(r.status === 200 && store.read().transfers[0].seal, 'virement des 16 $ de commission enregistré et scellé');
 r = await fin2('GET', '/api/state');
 t = r.json.treasury;
-ok(t.commissionToTransferUSD === 0 && t.commissionTransferredUSD === 20 && t.paidOutUSD === 140 && t.expectedCollectionBalanceUSD === 40, 'trésorerie : 200 encaissés − 140 reversés − 20 de commissions virées = 40 $ attendus sur le compte d\'encaissement', t);
+ok(t.commissionToTransferUSD === 0 && t.commissionTransferredUSD === 16 && t.paidOutUSD === 140 && t.expectedCollectionBalanceUSD === 44, 'trésorerie : 200 encaissés − 140 reversés − 16 de commissions virées = 44 $ attendus sur le compte d\'encaissement', t);
 
 // --- Demande lancée par l'Admin financier pour un organisateur (2.8.0) ---------------------------------------
 r = await fin2('POST', '/api/payouts', { eventId: ev.id, amountUSD: 15 });

@@ -20,9 +20,9 @@ const btnPrimary = 'inline-flex items-center justify-center gap-2 rounded-xl bor
 const btnOutline = 'inline-flex items-center justify-center gap-2 rounded-xl border-2 border-slate-800 bg-white px-4 py-2.5 text-sm font-bold text-slate-900 hover:bg-slate-50';
 
 export const DEFAULT_PLANS: Plan[] = [
-  { id: 'concert', name: 'Concerts', percent: 15, description: 'Partenariat billetterie concerts : vous indiquez le nombre de places, nous gérons la vente (en ligne, guichet et revendeurs) et le contrôle des entrées.' },
+  { id: 'concert', name: 'Concerts', percent: 12, description: 'Partenariat billetterie concerts : vous indiquez le nombre de places, nous gérons la vente (en ligne, guichet et revendeurs) et le contrôle des entrées.' },
   { id: 'concert-pro', name: 'Concerts Pro', percent: 22, description: 'Formule complète : billetterie en salle et en ligne, gestion des comptes, émission des billets, contrôle d\'accès aux portes, suivi des paiements et des reversements.' },
-  { id: 'online', name: 'Billetterie en ligne', percent: 10, description: 'Événement standard : page dédiée sur la billetterie, paiement Mobile Money et carte bancaire, billets électroniques nominatifs à QR code signé.' },
+  { id: 'online', name: 'Billetterie en ligne', percent: 8, description: 'Événement standard : page dédiée sur la billetterie, paiement Mobile Money, billets électroniques nominatifs à QR code signé.' },
 ];
 
 /** Carte d'un événement : photo, catégorie, titre, date, lieu, prix, bouton d'achat. */
@@ -173,7 +173,7 @@ export const HomeSection: React.FC<{
 }> = ({ brand, catalog, onGo, onOpenEvent, onRegisterOrganizer }) => {
   const next = (catalog?.events || []).slice(0, 3);
   const features: Array<[React.ReactNode, string, string]> = [
-    [<Smartphone className="h-5 w-5" />, 'Achat en quelques minutes', 'Mobile Money (M-Pesa, Orange Money, Airtel Money) ou carte bancaire, en dollars ou en francs congolais.'],
+    [<Smartphone className="h-5 w-5" />, 'Achat en quelques minutes', 'Mobile Money (M-Pesa, Orange Money, Airtel Money, Afrimoney), en dollars ou en francs congolais.'],
     [<QrCode className="h-5 w-5" />, 'Billets à QR code signé', 'Chaque billet est nominatif et infalsifiable : il arrive aussitôt dans « Mes billets » et se partage par WhatsApp.'],
     [<ScanLine className="h-5 w-5" />, 'Contrôle des entrées', 'Application Android pour les agents : un billet n\'entre qu\'une seule fois, même avec plusieurs portes, et même sans réseau.'],
     [<Store className="h-5 w-5" />, 'Guichet et revendeurs', 'Vente au guichet et plages de billets imprimés pour vos points de vente, en plus de la vente en ligne.'],
@@ -199,7 +199,7 @@ export const HomeSection: React.FC<{
           </div>
           <ul className="space-y-2 text-sm">
             {[
-              'Paiement Mobile Money et carte bancaire',
+              'Paiement par Mobile Money',
               'Billet QR envoyé immédiatement',
               'Une seule entrée par billet, contrôlée aux portes',
               'Données protégées et jamais revendues',
@@ -231,7 +231,7 @@ export const HomeSection: React.FC<{
       <section aria-labelledby="comment" className="grid gap-4 lg:grid-cols-2">
         <div className={`${card} space-y-3 p-5`}>
           <h2 id="comment" className="text-lg font-black text-slate-950">Vous achetez un billet</h2>
-          <Steps items={['Choisissez un événement dans l\'onglet Événements.', 'Créez votre compte client (ou connectez-vous), puis payez par Mobile Money ou par carte.', 'Présentez le QR code de « Mes billets » à l\'entrée : c\'est tout.']} />
+          <Steps items={['Choisissez un événement dans l\'onglet Événements.', 'Créez votre compte client (ou connectez-vous), puis payez par Mobile Money.', 'Présentez le QR code de « Mes billets » à l\'entrée : c\'est tout.']} />
           <button type="button" onClick={() => onGo('events')} className={btnOutline}>Voir les événements</button>
         </div>
         <div className={`${card} space-y-3 p-5`}>
@@ -275,11 +275,11 @@ const Steps: React.FC<{ items: string[] }> = ({ items }) => (
 // ---------------------------------------------------------------------------
 // Tarifs
 // ---------------------------------------------------------------------------
-export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () => void }> = ({ brand, onRegisterOrganizer }) => {
+export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () => void; invitation?: { priceUSD: number; cdfRate: number }; onInvitations?: () => void }> = ({ brand, onRegisterOrganizer, invitation, onInvitations }) => {
   const plans = brand.plans?.length ? brand.plans : DEFAULT_PLANS;
   const levels: PartnerLevel[] = brand.partnerLevels || [];
   const included = [
-    'Frais Mobile Money et carte bancaire inclus dans la commission (contrat, article 6.2)',
+    'Frais Mobile Money inclus dans la commission (contrat, article 6.2)',
     'Billets électroniques nominatifs à QR code signé',
     'Contrôle des entrées avec l\'application Android, même sans réseau',
     'Tableau de bord des ventes et des entrées en temps réel',
@@ -305,6 +305,53 @@ export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () =>
           </article>
         ))}
       </div>
+
+      {invitation && invitation.priceUSD > 0 && (
+        <section className={`${card} space-y-4 p-5`} aria-labelledby="tarif-invitations">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="max-w-2xl">
+              <h2 id="tarif-invitations" className="text-lg font-black text-slate-950">Invitations numériques</h2>
+              <p className="mt-1 text-sm text-slate-600">Pour un mariage, une fête, une soirée de gala, une conférence ou une réunion d'affaires : chaque invité reçoit sa propre invitation avec un QR code unique, sans abonnement et sans commission.</p>
+            </div>
+            <p className="flex items-baseline gap-1"><span className="text-4xl font-black text-rose-800">{invitation.priceUSD.toFixed(2).replace('.', ',')} $</span><span className="text-xs font-semibold text-slate-500">par invitation{invitation.cdfRate > 0 ? ` (≈ ${Math.round(invitation.priceUSD * invitation.cdfRate).toLocaleString('fr-FR')} FC)` : ''}</span></p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <h3 className="mb-2 text-sm font-black text-slate-950">Ce que comprend ce prix</h3>
+              <ul className="space-y-1.5">
+                {[
+                  'Une invitation nominative par personne, avec un QR code distinct et unique, signé par le serveur',
+                  'Invitation par groupe (nom de la table, autant de personnes que vous voulez) ou par individu',
+                  'Six modèles prêts à l\'emploi (deux pour le mariage) ou votre propre modèle : titre, couleurs, décor, police, icône, mot de l\'organisateur',
+                  'Photo de la ou des personnes à l\'honneur, organisateur, date et QR code sur chaque carte',
+                  'SMS à chaque invité avec son lien pour confirmer sa présence, et un rappel avant la date limite (3 jours avant l\'événement)',
+                  'Tableau de bord : réponses, présence à l\'entrée, suivi par table, export CSV, impression des cartes',
+                  'Événement « Free » (entrée gratuite) ou « Payant » (prix d\'entrée réglé sur place) : dans les deux cas, seules les invitations numériques sont facturées par TNB',
+                ].map(t => <li key={t} className="flex items-start gap-2 text-sm text-slate-700"><BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> {t}</li>)}
+              </ul>
+            </div>
+            <div>
+              <h3 className="mb-2 text-sm font-black text-slate-950">Exemples de coût</h3>
+              <table className="w-full border-collapse text-left text-sm">
+                <thead><tr className="border-b-2 border-slate-200 text-xs uppercase text-slate-500"><th className="py-2 pr-3">Invitations</th><th className="py-2 pr-3">Total</th><th className="py-2">Exemple</th></tr></thead>
+                <tbody>
+                  {[[20, 'petite réunion'], [50, 'cérémonie familiale'], [100, 'mariage'], [200, 'grand mariage, gala'], [300, 'maximum par commande']].map(([n, ex]) => (
+                    <tr key={n as number} className="border-b border-slate-100"><td className="py-2 pr-3 font-black text-slate-950">{n}</td><td className="py-2 pr-3 font-mono font-black text-rose-800">{(Math.round((n as number) * invitation.priceUSD * 100) / 100).toFixed(2).replace('.', ',')} $</td><td className="py-2 text-slate-600">{ex}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+              <h3 className="mb-1 mt-4 text-sm font-black text-slate-950">À savoir</h3>
+              <ul className="list-disc space-y-1 pl-5 text-xs text-slate-600">
+                <li>Paiement en Mobile Money <strong>avant</strong> l'émission : rien n'est envoyé tant que le paiement n'est pas confirmé.</li>
+                <li>Aucun compte à créer : tout le monde peut créer ses invitations (6 modèles de la plateforme, ou votre propre modèle).</li>
+                <li>Une invitation émise n'est pas remboursée, même si l'événement est annulé ; un paiement reçu sans pouvoir émettre les invitations est remboursé.</li>
+                <li>Vous pouvez ajouter des invités à tout moment : chaque nouvelle commande est facturée au même prix.</li>
+              </ul>
+            </div>
+          </div>
+          {onInvitations && <button type="button" onClick={onInvitations} className={btnPrimary}>Créer mes invitations</button>}
+        </section>
+      )}
 
       <section className={`${card} p-5`}>
         <h2 className="mb-3 text-base font-black text-slate-950">Inclus dans toutes les formules</h2>

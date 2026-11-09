@@ -7,7 +7,7 @@ import { compressImage } from '../utils/image';
 
 export const EVENT_CATEGORIES = ['Concert & Festival', 'Conférence & Business', 'Formation & Masterclass', 'Sport & Match', 'Soirée & Gala'];
 
-export interface EventEdit { title: string; category: string; venue: string; city: string; eventDate: string; description: string; standardGates?: string[] }
+export interface EventEdit { title: string; category: string; venue: string; city: string; eventDate: string; description: string; invitationsAllowed?: boolean; standardGates?: string[] }
 
 /** Date ISO → valeur d'un champ datetime-local (heure locale). */
 const toLocalInput = (iso: string) => {
@@ -19,7 +19,7 @@ const toLocalInput = (iso: string) => {
 export const EventEditModal: React.FC<{ event: TicketingEvent; onClose: () => void; onSave: (data: EventEdit) => Promise<unknown> | void }> = ({ event, onClose, onSave }) => {
   const [f, setF] = useState({
     title: event.title, category: event.category as string, venue: event.venue, city: event.city || '',
-    eventDate: toLocalInput(event.eventDate), description: event.description || '',
+    eventDate: toLocalInput(event.eventDate), description: event.description || '', invitationsAllowed: event.invitationsAllowed !== false,
   });
   // 2.10.0 : portiques Standard (VIP et VVIP gérés d'office). Événement ancien sans portiques : à définir ici.
   const hasStd = event.tiers.some(t => t.name === 'Standard' && t.capacity > 0);
@@ -104,6 +104,7 @@ export const EventEditModal: React.FC<{ event: TicketingEvent; onClose: () => vo
         <label className="block font-bold text-slate-700">Présentation (billetterie en ligne)
           <textarea rows={4} maxLength={1500} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} className={input} />
         </label>
+          <label className="flex items-start gap-2 text-sm font-semibold text-slate-800"><input type="checkbox" className="mt-0.5 h-4 w-4" checked={f.invitationsAllowed} onChange={e => setF({ ...f, invitationsAllowed: e.target.checked })} /> Cet événement a droit aux invitations{event.admission === 'free' ? ' (entrée gratuite : les invitations numériques personnalisées restent payantes)' : ''}</label>
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onClose} className="rounded-xl border-2 border-slate-300 px-4 py-2 font-bold text-slate-700">Annuler</button>
           <button disabled={busy} className="rounded-xl border-2 border-rose-700 bg-rose-700 px-4 py-2 font-bold text-white disabled:opacity-60">{busy ? 'Enregistrement…' : 'Enregistrer'}</button>

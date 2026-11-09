@@ -1,0 +1,103 @@
+# Invitations numériques des hôtes (version 2.13.0)
+
+Un **hôte** (mariage, fêtes, soirée de gala, conférence, réunion d'affaires) crée son compte en ligne, fait vérifier son identité, crée son événement, puis commande des **invitations numériques à 0,62 $ pièce**, payées en Mobile Money **avant** l'émission. TNB vend l'invitation et contrôle l'entrée au portique ; l'organisateur de la fête reste l'hôte.
+
+## Parcours de l'hôte (menu « Invitations » du site)
+
+1. **Sans compte** : tout le monde peut créer ses invitations (page « Invitations » du site). On saisit son nom, son téléphone (Mobile Money et SMS) et on accepte la confidentialité ; le serveur crée un espace invité (sans mot de passe, connexion impossible) et un **lien personnel secret** (`/invitations?t=…`, jeton signé, jamais stocké en clair). Le lien est conservé dans le navigateur et envoyé par SMS au numéro de l'organisateur après le premier paiement ; « lien perdu » le renvoie (un envoi par 10 minutes, réponse identique si le numéro est inconnu). Un événement jamais payé est supprimé au bout de 24 h ; 3 événements non payés au plus par numéro. Les comptes inscrits (téléphone ou Google) restent possibles.
+2. **KYC facultatif** (badge « identité vérifiée », plus exigé pour créer un événement ni commander ; le paiement avant émission est le garde-fou) : nom complet, date de naissance (18 ans minimum), type et numéro de la pièce, fin de validité (facultative pour la carte d'électeur), adresse, téléphone vérifié, photo recto, verso (sauf passeport) et selfie. Une même pièce ne peut servir qu'à un seul compte (comparaison par empreinte HMAC). 5 envois au maximum ; l'hôte peut retirer un dossier en attente (images effacées). L'administrateur voit les signaux (doublon, nom différent, âge, pièce périmée, attente), consulte chaque image (tracé), atteste trois contrôles pour valider, ou refuse avec un motif. Il peut retirer une validation. Le titulaire reçoit un SMS à chaque décision. Une pièce arrivée à échéance fait expirer la validation. Les images sont effacées à la suppression du compte.
+3. **Événement** : catégorie (Mariage, Fêtes, Soirée de gala, Conférence, Réunion d'affaires), intitulé, organisateur affiché, date, lieu, personne(s) à l'honneur (une ou deux, obligatoire pour un mariage) et leur photo. Ces événements ne sont jamais au catalogue public des billets.
+4. **Commande d'invitations**, deux modes :
+   - **par groupe** : le groupe porte le nom de la **table** ; on y ajoute autant de personnes que voulu (nom complet + téléphone). Un groupe de 10 personnes = **10 invitations**, 10 QR codes distincts et uniques, signés par le serveur ;
+   - **par individu** : une invitation, une personne.
+   Prix : 0,62 $ × nombre d'invitations. Au plus 300 invitations par commande, 100 personnes par groupe.
+5. **Paiement Mobile Money** (même circuit que les billets : le retour de la passerelle n'est jamais cru sur parole, le serveur re-vérifie). Rien n'est émis ni envoyé avant le paiement confirmé ; un paiement refusé n'émet rien.
+6. **SMS** : une fois payé, chaque invité reçoit un SMS avec **son** lien `/rsvp?c=…&s=…`. Le lien ouvre sa carte et un bouton pour confirmer (ou décliner) sa présence.
+7. **Tableau de bord** : réponses (confirmée, déclinée, sans réponse, en retard), état des SMS, **présence réelle** (mise à jour par les agents de portique à chaque scan), suivi par table et par individu, export CSV, retrait d'une invitation non utilisée.
+
+## Toutes les actions de l'hôte
+
+| Domaine | Actions |
+| --- | --- |
+| Compte et vérification | ajouter ou changer son **téléphone** (code SMS) et son **e-mail** (code par e-mail, si la messagerie est configurée) ; état de chaque vérification et du KYC ; compte Google : e-mail vérifié d'office, téléphone à ajouter et vérifier avant le KYC. Tant qu'un code n'est pas saisi, le compte est bloqué. Le KYC reprend le téléphone vérifié du compte. |
+| Événement | créer, **modifier** (intitulé, organisateur, date, lieu, ville, personnes à l'honneur, photo) avec option « prévenir les invités par SMS » ; **annuler** (motif obligatoire, invités prévenus, paiements en attente abandonnés, pas de remboursement des invitations déjà payées) ; **supprimer** un événement vide créé par erreur |
+| Commandes | commander par groupe ou par individu (ajouter des personnes à une table existante = nouvelle commande avec le même nom de table) ; liste de ses commandes ; **abandonner** un paiement en attente |
+| Invités | **corriger** nom ou téléphone d'une invitation non utilisée (le QR code ne change pas ; un nouveau numéro renvoie le SMS) ; **renvoyer** le SMS (5 fois au plus, un renvoi toutes les 10 minutes) ; **relancer** tous les sans-réponse ; retirer une invitation ; copier le lien ou l'envoyer par **WhatsApp** |
+| Suivi | tableau de bord en direct, export CSV, **impression** de toutes les cartes (ou PDF) |
+
+Toute action est réservée au propriétaire de l'événement : un autre compte, même validé, reçoit « introuvable ».
+
+## La carte d'invitation
+
+Les cinq éléments : 1) intitulé, 2) organisateur, 3) texte « Vous êtes invité(e) » suivi du nom de l'invité (et de sa table), 4) photo de la ou des personnes à l'honneur, 5) QR code et date de l'événement. Six habillages pré-établis (`server/invitation-templates.mjs`), choisis par défaut selon la catégorie.
+
+### Votre propre modèle (« Créer le mien »)
+
+Septième choix du sélecteur : l'hôte compose sa carte avec un **aperçu en direct** : titre (3 à 90 caractères), mot de l'organisateur (240), quatre couleurs (fond début et fin, texte, accent), décor (uni, cadre, fleurs, confettis, lignes, quadrillage, bandeau), police (moderne, élégante, manuscrite) et icône (24 au choix), à partir de six palettes de départ. Le serveur **refuse** une carte illisible : contraste texte/fond d'au moins 4,5 et accent/fond d'au moins 3, listes fermées pour décor, police et icône, aucun HTML. Le modèle est rattaché à l'événement (un par événement, `PUT /api/host/events/:id/design`) ; le modifier met à jour toutes les cartes déjà émises ; il ne peut être supprimé tant que des invitations l'utilisent.
+
+### Les six modèles prêts à l'emploi
+
+| Modèle | Pour | Décor |
+| --- | --- | --- |
+| Mariage royal (par défaut du Mariage) | mariage | ivoire et or, cadre, police à empattements |
+| Mariage floral | mariage | rose et fleurs, police manuscrite |
+| Fête et anniversaire | fêtes | violet, rose et confettis |
+| Gala prestige | soirée de gala | bleu nuit et champagne, motif en lignes |
+| Conférence professionnelle | conférence | bleu et quadrillage |
+| Réunion d'affaires | réunion d'affaires | gris clair, bandeau turquoise, sobre |
+
+L'hôte les voit sous forme de petites cartes, celle de la catégorie de son événement en premier (« Recommandé »), avec un aperçu complet avant de payer. Sans choix, le modèle par défaut de la catégorie est utilisé. Chaque modèle garde un texte lisible sur son fond (contraste contrôlé par le test). Ils sont définis dans `server/invitation-templates.mjs` (marqués `host: true`) ; l'outil « Invitations offertes » du personnel garde ses propres modèles.
+
+## Confirmation de présence « 3 jours avant »
+
+Interprétation retenue : la **date limite de confirmation** est fixée à **3 jours avant l'événement** (`RSVP_DEADLINE_DAYS`). Le SMS l'indique ; un **rappel unique** part la veille de cette date limite aux invités sans réponse ; une réponse après la date limite reste possible mais est marquée « tardive » ; une invitation émise après la date limite dit « dès que possible ». Si l'on voulait au contraire un SMS envoyé *3 jours avant*, seul `pendingInviteSms` (server/hotes.mjs) est à changer.
+
+## Tarif affiché sur le site
+
+Le menu **Tarifs** du site public comporte une section « Invitations numériques » : prix par invitation (équivalent en francs congolais si un taux est défini), ce que comprend le prix, exemples de coût (20, 50, 100, 200 et 300 invitations) et conditions (paiement avant émission, KYC, pas de remboursement d'une invitation émise). Le prix vient du serveur (`INVITATION_PRICE_USD` dans `server/hotes.mjs`), donc une seule valeur pour la facturation et l'affichage.
+
+## Règles et sécurité
+
+- Le QR code ne vaut que s'il porte la signature du serveur (`verifyPassSignature`) ; le lien de l'invité ne fonctionne qu'avec **sa** signature (le lien d'un invité n'ouvre pas l'invitation d'un autre).
+- L'argent d'une invitation est une **recette de la plateforme** (0,62 $) : aucune part d'organisateur, aucun reversement. Les invitations sont exclues des circuits de ventes, remboursements et reversements de billets (`isNoSale`). Un paiement reçu pour un événement clos ou complet passe en « à rembourser ».
+- Pièce d'identité : stockée à part (`kyc-…`), jamais servie publiquement, consultable par l'administrateur seulement ; chaque consultation est dans le journal d'audit. Nom, numéro et adresse du KYC, noms et téléphones des invités sont **chiffrés au repos** quand `TNB_DATA_KEY` est défini.
+- Journal d'audit : KYC soumis/validé/refusé, pièce consultée, événement créé, commande, paiement, confirmations, compte Google. Jamais les noms des invités ni le numéro de pièce.
+- Connexion Google : le serveur vérifie lui-même le jeton auprès de Google (audience = `GOOGLE_CLIENT_ID`, e-mail vérifié). Pas de fusion automatique avec un compte existant de même e-mail.
+
+## Configuration
+
+| Variable | Rôle |
+| --- | --- |
+| `PUBLIC_URL` | adresse du site, base du lien envoyé par SMS |
+| `GOOGLE_CLIENT_ID` | active « Continuer avec Google » (et ouvre la CSP aux seules adresses de Google Identity) |
+| `SMS_PROVIDER`, `AT_USERNAME`, `AT_API_KEY` ou `SMS_WEBHOOK_URL` | envoi des SMS (voir le README) |
+
+## À savoir
+
+- Les SMS partent en tâche de fond (toutes les 30 s au plus, ou tout de suite après un paiement confirmé), 3 essais ; en cas d'échec, l'hôte voit « échec » et peut copier le lien pour l'envoyer lui-même.
+- La présence est enregistrée par les **agents de portique TNB** (même scan que les billets, une seule entrée par QR code) ; l'hôte ne scanne pas lui-même.
+- L'onglet staff « Invitations offertes » (billets gratuits d'un organisateur sur un événement à billets, plafond de 10 % de la capacité) est un autre outil : il reste inchangé.
+- Non testé ici : connexion Google réelle, SMS réels, paiement FlexPay réel, MySQL pour ces nouvelles données, compilation complète de l'interface.
+
+## Entrée gratuite ou payante, droit aux invitations
+
+À la création d'un événement (hôte ou organisateur), on déclare : **Free** (entrée gratuite, billets à 0 $, aucune commission) ou **Payant**, et si l'événement **a droit aux invitations** ou non. Un événement Free peut avoir des invitations : l'entrée ne coûte rien, mais les invitations numériques personnalisées sont payantes (0,62 $). Si le droit est retiré, aucune invitation ne peut être émise (réponse 409) ; il se réactive en modifiant l'événement. Les invitations déjà émises restent valables.
+
+## Payer avant l'émission (sans compte comme avec compte)
+
+Générer des invitations par groupe ou par individu exige de payer **0,62 $ par QR code** : la commande reste « en attente » tant que le paiement Mobile Money n'est pas confirmé par le serveur ; ni invitation ni SMS n'est émis avant. Le choix entre les 6 modèles de la plateforme ou un modèle personnalisé ne change pas le prix.
+
+## Sécurité du QR code de l'invité (2.13.0)
+
+| Mesure | Effet |
+| --- | --- |
+| QR signé par le serveur (HMAC-SHA256, 128 bits), sans donnée personnelle | impossible à fabriquer ou à modifier ; ne contient que le code et la signature |
+| Lien de confirmation à **signature distincte** (`rsvpSig`) | un lien SMS ne permet pas de fabriquer un QR ; la signature du QR n'ouvre pas la page de confirmation |
+| **Fenêtre d'entrée** : de 12 h avant à 48 h après l'événement | un QR n'est pas valable des mois à l'avance ; trop tôt ou trop tard : refus, invitation intacte |
+| Une seule entrée par invitation | un QR rejoué (capture, transfert) est détecté comme fraude et tracé |
+| **Régénérer le QR** (bouton de l'hôte, 3 fois au plus) | l'ancien QR et l'ancien lien cessent de fonctionner ; le nouveau lien part par SMS |
+| Invité qui avait décliné | l'entrée est possible mais la mention « avait DÉCLINÉ » est tracée au journal |
+| Export calendrier `.ics` signé | l'invité ajoute l'événement à son agenda sans exposer son QR |
+| Limitation de débit sur la page publique et l'export | une rafale de devinettes est bloquée (429) ; code inconnu et signature fausse donnent la même réponse |
+
+Test : `node server/tests/securite-invitations.test.mjs` (94 vérifications, 11 étapes : création, lien personnel, commande, paiement, émission, SMS, confirmation, portique, tableau de bord, transport, données).

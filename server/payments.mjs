@@ -3,7 +3,7 @@
 // Deux fournisseurs :
 //  - « simulation » : actif tant qu'aucune clé n'est configurée. Le client confirme ou refuse lui-même
 //    un paiement fictif (phase de test, aucun argent réel). Signalé partout comme MODE TEST.
-//  - « flexpay » : agrégateur RDC (M-Pesa, Orange Money, Airtel Money, cartes Visa/Mastercard).
+//  - « flexpay » : agrégateur RDC (Mobile Money : M-Pesa, Orange Money, Airtel Money, Afrimoney). Paiement par carte retiré en 2.11.0.
 //
 // Règle de sécurité : un paiement n'est JAMAIS considéré comme réussi sur la seule foi d'un appel
 // entrant (callback). Le serveur interroge toujours FlexPay (`check`) avant d'émettre les billets.
@@ -15,15 +15,31 @@
 //   FLEXPAY_ENV=sandbox|live     (défaut : sandbox)
 //   FLEXPAY_API_URL              base de l'API mobile money (remplace la valeur par défaut)
 //   FLEXPAY_CHECK_URL            base de l'API de vérification (défaut : FLEXPAY_API_URL)
-//   FLEXPAY_CARD_URL             adresse du paiement par carte (défaut selon FLEXPAY_ENV)
 //   PUBLIC_URL                   adresse publique du site (https://…), pour les retours FlexPay
 
+import crypto from 'node:crypto';
+import { integrityTag } from './auth.mjs';
+
 const FLEXPAY_DEFAULTS = {
-  sandbox: { api: 'https://beta-backend.flexpay.cd/api/rest/v1', card: 'https://beta-cardpayment.flexpay.cd/v1.1/pay' },
-  live: { api: 'https://backend.flexpay.cd/api/rest/v1', card: 'https://cardpayment.flexpay.cd/v1.1/pay' },
+  sandbox: { api: 'https://beta-backend.flexpay.cd/api/rest/v1' },
+  live: { api: 'https://backend.flexpay.cd/api/rest/v1' },
 };
 
 export class PaymentError extends Error {}
+
+/**
+ * 2.12.0 : jeton propre à chaque commande, ajouté à l'adresse de rappel donnée à FlexPay (HMAC de la référence avec
+ * une clé dérivée de TNB_DATA_KEY). Les références de commande se devinent (CMD-AAAA-00001) : sans ce jeton, n'importe qui
+ * pouvait déclencher des vérifications chez FlexPay et saturer le serveur. Un rappel sans le bon jeton est ignoré ;
+ * le balayage de fond vérifie de toute façon chaque paiement en attente. Sans clé (essais), le jeton est vide.
+ */
+export const callbackTokenOf = reference => integrityTag(`flexpay-callback|${reference}`)?.slice(0, 24) || '';
+export function callbackTokenValid(reference, given) {
+  const want = callbackTokenOf(reference);
+  if (!want) return true; // essais sans clé de chiffrement
+  const a = Buffer.from(String(given || '')), b = Buffer.from(want);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 /** Téléphone RDC → 243XXXXXXXXX (accepte 08…, +243 8…, 243…). null si invalide. */
 export function normalizePhone(raw) {
@@ -78,7 +94,6 @@ function createFlexPay(env) {
   const mode = env.FLEXPAY_ENV === 'live' ? 'live' : 'sandbox';
   const apiUrl = (env.FLEXPAY_API_URL || FLEXPAY_DEFAULTS[mode].api).replace(/\/$/, '');
   const checkUrl = (env.FLEXPAY_CHECK_URL || apiUrl).replace(/\/$/, '');
-  const cardUrl = env.FLEXPAY_CARD_URL || FLEXPAY_DEFAULTS[mode].card;
   const merchant = env.FLEXPAY_MERCHANT;
   const token = env.FLEXPAY_TOKEN;
   const publicUrl = (env.PUBLIC_URL || '').replace(/\/$/, '');
@@ -88,25 +103,15 @@ function createFlexPay(env) {
     name: 'flexpay',
     label: mode === 'live' ? 'FlexPay' : 'FlexPay (sandbox)',
     testMode: mode !== 'live',
-    methods: ['mobile', 'card'],
+    methods: ['mobile'],
     configProblem: !merchant || !token ? 'FLEXPAY_MERCHANT et FLEXPAY_TOKEN sont obligatoires.'
       : !publicUrl ? 'PUBLIC_URL (adresse https du site) est obligatoire pour les retours FlexPay.' : null,
 
     /** Démarre le paiement. → { providerOrderNumber, action } */
     async initiate(order) {
-      const callbackUrl = `${publicUrl}/api/payments/flexpay/callback`;
-      if (order.method === 'card') {
-        const back = `${publicUrl}/?commande=${encodeURIComponent(order.id)}`;
-        const { json } = await postJson(cardUrl, {
-          authorization: `Bearer ${token}`, merchant, reference: order.reference,
-          amount: String(order.amount), currency: order.currency,
-          description: `${order.quantity} billet(s) ${order.tierName} — ${order.eventTitle}`.slice(0, 120),
-          callback_url: callbackUrl, approve_url: back, cancel_url: back, decline_url: back, home_url: back,
-        }, auth);
-        const url = pick(json, 'url');
-        if (String(pick(json, 'code')) !== '0' || !url) throw new PaymentError(pick(json, 'message') || 'Paiement par carte refusé par la passerelle.');
-        return { providerOrderNumber: pick(json, 'orderNumber') || null, action: { type: 'redirect', url } };
-      }
+      const token = callbackTokenOf(order.reference);
+      const callbackUrl = `${publicUrl}/api/payments/flexpay/callback${token ? `?t=${token}` : ''}`;
+      if (order.method !== 'mobile') throw new PaymentError('Seul le paiement par Mobile Money est accepté.');
       const { json } = await postJson(`${apiUrl}/paymentService`, {
         merchant, type: '1', phone: order.payPhone, reference: order.reference,
         amount: String(order.amount), currency: order.currency, callbackUrl,
@@ -148,7 +153,7 @@ function createSimulation() {
     name: 'simulation',
     label: 'Paiement simulé (MODE TEST)',
     testMode: true,
-    methods: ['mobile', 'card'],
+    methods: ['mobile'],
     configProblem: null,
     async initiate(order) {
       return {

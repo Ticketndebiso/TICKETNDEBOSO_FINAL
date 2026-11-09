@@ -62,7 +62,10 @@ export interface ServerUser {
 
 export const TEAM_ROLES = ['ceo', 'commercial', 'finance'] as const;
 export const TEAM_LABEL: Record<'ceo' | 'commercial' | 'finance', string> = { ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial (région)', finance: 'Admin financier' };
-export interface BankAccount { bankName: string; accountName: string; accountNumber: string; currency?: 'USD' | 'CDF' }
+/** 2.11.0 : compte Mobile Money de l'entreprise (un par opérateur). */
+export interface MomoAccount { operator: string; accountNumber: string; accountName: string }
+export interface MomoStatus { configured: boolean; accounts: Array<{ operator: string; label: string }>; missing: string[]; collectionOperator: string; commissionOperator: string; updatedAt: string | null; updatedBy: string | null; pending?: { by: string; byRole: string; at: string; collectionOperator: string; commissionOperator: string; accounts: string[] } | null }
+export const MOMO_OPERATORS = ['M-Pesa', 'Orange Money', 'Airtel Money', 'Afrimoney'] as const;
 export interface TreasuryPart { tickets: number; collectedUSD: number; commissionUSD: number; organizersShareUSD: number }
 export interface Treasury {
   online: TreasuryPart; cash: TreasuryPart; test: TreasuryPart;
@@ -72,6 +75,7 @@ export interface Treasury {
   /** 2.10.0 : argent reçu pour des commandes sans billet, à rendre aux clients ; déjà remboursé. */
   refundDueUSD?: number; refundDue?: number; refundedUSD?: number;
   accounts: { collection: string; commission: string };
+  momo: MomoStatus;
 }
 export interface RefundRow { id: string; kind?: 'order' | 'guichet'; tickets?: number; reference: string; eventId: string; eventTitle: string; status: 'refund_required' | 'refunded'; totalUSD: number; amount: number; currency: string; method: string; userName?: string; userPhone?: string; payPhone?: string; failureReason?: string; paidAt?: string; refundedAt?: string; refundedBy?: string; refundReference?: string }
 export interface Transfer { id: string; kind: 'commission' | 'commission_return' | 'deposit'; eventId?: string; amountUSD: number; reference: string; fromAccount: string; toAccount: string; at: string; by: string; note?: string }
@@ -138,6 +142,8 @@ export interface ServerSettings extends Partial<Brand> {
   phone?: string;
   defaultCommissionPercent?: number;
   maxDiscountPercent?: number;
+  /** 2.13.0 : invitations gratuites autorisées aux organisateurs (% de la capacité). */
+  maxInvitationPercent?: number;
   promoCodes?: PromoCode[];
   gates?: string[];
   rates: { USD: number; CDF: number; XOF: number; EUR: number };
@@ -151,13 +157,22 @@ export interface ServerSettings extends Partial<Brand> {
   plans?: Plan[]; partnerLevels?: PartnerLevel[];
   /** Contrat, article 7.3 : part du solde reversable avant l'événement (organisateurs inscrits en ligne). */
   payoutBeforeEventPercent?: number;
-  /** Comptes bancaires de l'entreprise (équipe et administrateur seulement). */
-  bankAccounts?: { collection?: BankAccount | null; commission?: BankAccount | null };
+  /** Comptes Mobile Money de l'entreprise (équipe et administrateur seulement). */
+  momoAccounts?: MomoAccount[]; collectionOperator?: string; commissionOperator?: string;
   /** Service financier : demandes de reversement et demandes de modification. */
   financeEmail?: string;
 }
 
-export interface AuditEntry { id: string; at: string; userName: string; action: string; details: string }
+export interface AuditEntry {
+  id: string; at: string; userName: string; action: string; details: string;
+  /** 2.13.0 : journal chaîné (numéro d'ordre, adresse, requête, empreintes). */
+  seq?: number; role?: string; ip?: string; req?: string; hash?: string; prev?: string;
+}
+export interface AuditVerification {
+  ok: boolean; total: number; chained: number; legacy: number; masked: number; sealed: boolean;
+  firstSeq: number | null; lastSeq: number | null;
+  issues: Array<{ seq?: number; id?: string; at?: string; problem: string }>;
+}
 
 // ----- Vente en ligne -----
 export interface PublicTier { name: string; priceUSD: number; available: number }
@@ -167,8 +182,8 @@ export interface PublicEvent {
   /** Photo de l'événement (null : pas de photo). */
   imageUrl?: string | null;
 }
-export interface PaymentInfo { provider: 'simulation' | 'flexpay' | 'off'; label: string; testMode: boolean; methods: Array<'mobile' | 'card'>; available: boolean }
-export interface PublicCatalog { organizationName: string; phone: string; brand?: Brand; rates: { CDF: number }; payment: PaymentInfo; events: PublicEvent[] }
+export interface PaymentInfo { provider: 'simulation' | 'flexpay' | 'off'; label: string; testMode: boolean; methods: Array<'mobile'>; available: boolean }
+export interface PublicCatalog { organizationName: string; phone: string; brand?: Brand; googleClientId?: string; invitationPriceUSD?: number; rates: { CDF: number }; payment: PaymentInfo; events: PublicEvent[] }
 
 export type OrderStatus = 'pending' | 'paid' | 'failed' | 'expired' | 'refund_required' | 'refunded';
 export interface OnlineOrder {
@@ -277,6 +292,13 @@ export async function ensureConfirmed(): Promise<void> {
   await api('GET', '/api/auth/confirmed');
 }
 
+// 2.13.0 : organisateur d'invitations SANS compte : lien personnel (jeton) conservé dans ce navigateur.
+const HOST_TOKEN_KEY = 'tnb-host-token';
+let guestMode = false;
+export const setGuestMode = (on: boolean) => { guestMode = on; };
+export const getHostToken = (): string => { try { return localStorage.getItem(HOST_TOKEN_KEY) || ''; } catch { return ''; } };
+export const setHostToken = (t: string) => { try { if (t) localStorage.setItem(HOST_TOKEN_KEY, t); else localStorage.removeItem(HOST_TOKEN_KEY); } catch { /* stockage indisponible */ } };
+
 export async function api<T = any>(method: string, url: string, body?: unknown, retried = false): Promise<T> {
   let res: Response;
   try {
@@ -286,6 +308,7 @@ export async function api<T = any>(method: string, url: string, body?: unknown, 
       headers: {
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         'X-Requested-With': 'kolapass',
+        ...(guestMode && getHostToken() && /^\/api\/(host\/(?!kyc|phone|email)|orders\/)/.test(url) ? { 'X-Host-Token': getHostToken() } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });

@@ -33,7 +33,7 @@ export const PrivacyPolicy: React.FC = () => {
           <li><strong>Vos achats</strong> : commandes, montants, numéro utilisé pour le paiement Mobile Money, noms inscrits sur les billets.</li>
           <li><strong>Vos entrées</strong> : date, heure et porte du contrôle de chaque billet.</li>
           <li><strong>Formulaire « Nous contacter »</strong> : nom, e-mail ou téléphone et message, utilisés uniquement pour vous répondre, puis supprimés après la durée de conservation.</li>
-          <li><strong>Organisateurs</strong> : structure, coordonnées de transfert des reversements (opérateur ou banque, numéro, titulaire), date et version du contrat et de l'accord de partenariat acceptés.</li>
+          <li><strong>Organisateurs</strong> : structure, coordonnées de transfert des reversements (opérateur Mobile Money, numéro, titulaire), date et version du contrat et de l'accord de partenariat acceptés.</li>
         </ul>
         <p className="mt-2">Nous ne recevons <strong>jamais</strong> votre code PIN Mobile Money ni le numéro complet de votre carte : le paiement se fait chez notre prestataire de paiement (FlexPay) et chez votre opérateur.</p>
 

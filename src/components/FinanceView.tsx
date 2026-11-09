@@ -1,10 +1,10 @@
 // src/components/FinanceView.tsx — espace « Finance » : circuit de validation des reversements (2.8.0 : Chef
 // d'entreprise → Responsable commercial → administrateur, validation finale → Admin financier, transfert),
-// clôture des événements, trésorerie des deux comptes bancaires, virements des commissions.
+// clôture des événements, trésorerie des comptes Mobile Money, virements des commissions.
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRight, Printer, BadgeCheck, Banknote, CheckCircle2, CircleDot, KeyRound, Landmark, Mail, PencilLine, ShieldCheck, UserCheck, Users, Wallet, XCircle } from 'lucide-react';
 import { DuesSection } from './DuesSection';
-import { ApiError, PAYOUT_STATUS_LABEL, PAYOUT_STEPS, TEAM_LABEL, api, isPayoutOpen, op, payoutLabel, type ServerState, type ServerUser, type Treasury } from '../lib/api';
+import { ApiError, MOMO_OPERATORS, PAYOUT_STATUS_LABEL, PAYOUT_STEPS, TEAM_LABEL, api, isPayoutOpen, op, payoutLabel, type ServerState, type ServerUser, type Treasury } from '../lib/api';
 import type { OrganizerPayout } from '../types';
 import { printPayoutVoucher } from '../utils/reports';
 
@@ -57,6 +57,91 @@ const Kpi: React.FC<{ icon: React.ReactNode; label: string; value: string; sub?:
   </div>
 );
 
+/** 2.11.0 : les quatre comptes Mobile Money de l'entreprise (Chef d'entreprise ou Admin financier). */
+const MomoAccountsSection: React.FC<{ state: ServerState; canEdit: boolean; role: string; busy: boolean; run: (fn: () => Promise<unknown>, success: string) => Promise<void> }> = ({ state, canEdit, role, busy, run }) => {
+  const st = state.treasury?.momo;
+  const saved = state.settings.momoAccounts || [];
+  const local = (n?: string) => (n && n.startsWith('243') ? `0${n.slice(3)}` : n || '');
+  const [rows, setRows] = useState<Record<string, { accountNumber: string; accountName: string }>>(() => Object.fromEntries(MOMO_OPERATORS.map(o => { const a = saved.find(x => x.operator === o); return [o, { accountNumber: local(a?.accountNumber), accountName: a?.accountName || '' }]; })));
+  const [collection, setCollection] = useState(state.settings.collectionOperator || '');
+  const [commission, setCommission] = useState(state.settings.commissionOperator || '');
+  const [open, setOpen] = useState(!st?.configured);
+  const cfg = !!st?.configured;
+  return (
+    <section className={`${box} ${cfg ? '' : 'border-rose-300 bg-rose-50/40'}`}>
+      <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Wallet className="h-4 w-4 text-rose-700" /> Comptes Mobile Money de l'entreprise {cfg ? <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800">4 comptes configurés</span> : <span className="rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[11px] text-rose-800">à configurer</span>}</h2>
+      <p className="text-xs text-slate-600">L'entreprise encaisse et verse uniquement par Mobile Money : aucun compte bancaire. Les quatre opérateurs sont obligatoires. Un compte reçoit les achats en ligne (à déclarer chez FlexPay), un autre reçoit les commissions ; les deux autres servent de relais (plafond d'un opérateur atteint, opérateur indisponible).{!cfg && ' Tant que les quatre comptes ne sont pas configurés, aucun transfert, versement d\'espèces ni reversement ne peut être enregistré.'}</p>
+      {st?.pending && (
+        <div className="space-y-2 rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-xs text-amber-900" role="status">
+          <p className="font-black">Modification en attente de la seconde validation</p>
+          <p>Proposée par {st.pending.by} ({st.pending.byRole === 'ceo' ? 'Chef d\'entreprise' : 'Admin financier'}) le {when(st.pending.at)} : encaissement {st.pending.collectionOperator}, commissions {st.pending.commissionOperator}. L'ancienne configuration reste en vigueur jusqu'à la confirmation (72 h au plus).</p>
+          <ul className="grid gap-1 sm:grid-cols-2">{st.pending.accounts.map(a => <li key={a} className="rounded-lg border border-amber-200 bg-white px-2 py-1">{a}</li>)}</ul>
+          {canEdit && (st.pending.byRole !== role ? (
+            <div className="flex gap-2">
+              <button type="button" disabled={busy} onClick={() => run(() => op('POST', '/api/settings/momo/confirm', { at: st.pending!.at }), 'Modification confirmée : nouveaux comptes en vigueur.')} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}>Confirmer la modification</button>
+              <button type="button" disabled={busy} onClick={() => run(() => op('POST', '/api/settings/momo/reject', {}), 'Modification refusée.')} className={`${btn} border-rose-300 bg-white text-rose-800`}>Refuser</button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="font-bold">Vous en êtes l'auteur : l'autre responsable doit la confirmer.</span>
+              <button type="button" disabled={busy} onClick={() => run(() => op('POST', '/api/settings/momo/reject', {}), 'Proposition annulée.')} className={`${btn} border-slate-300 bg-white text-slate-700`}>Annuler ma proposition</button>
+            </div>
+          ))}
+        </div>
+      )}
+      {cfg && !open && (
+        <>
+          <ul className="grid gap-1 text-xs sm:grid-cols-2">{st!.accounts.map(a => <li key={a.operator} className="rounded-lg border border-slate-200 px-2 py-1.5"><strong>{a.operator}</strong>{a.operator === st!.collectionOperator ? ' — encaissement' : a.operator === st!.commissionOperator ? ' — commissions' : ' — relais'}<br /><span className="font-mono text-slate-600">{a.label}</span></li>)}</ul>
+          {st!.updatedAt && <p className="text-[11px] text-slate-500">Dernière modification : {when(st!.updatedAt)} par {st!.updatedBy}.</p>}
+          {canEdit && <button type="button" onClick={() => setOpen(true)} className={`${btn} border-slate-300 bg-white text-slate-700`}>Modifier les comptes</button>}
+        </>
+      )}
+      {(open || !cfg) && (canEdit ? (
+        <form className="grid gap-3 text-xs md:grid-cols-2" onSubmit={e => {
+          e.preventDefault();
+          run(() => op('PUT', '/api/settings/momo', { accounts: MOMO_OPERATORS.map(o => ({ operator: o, ...rows[o] })), collectionOperator: collection, commissionOperator: commission }), cfg ? 'Modification proposée : l\'autre responsable (Chef d\'entreprise ou Admin financier) doit la confirmer.' : 'Comptes Mobile Money enregistrés.').then(() => setOpen(false));
+        }}>
+          {MOMO_OPERATORS.map((o, i) => (
+            <fieldset key={o} className="space-y-2 rounded-xl border-2 border-slate-200 bg-white p-3">
+              <legend className="px-1 font-black text-slate-900">{i + 1}. {o}</legend>
+              <input aria-label={`Numéro ${o}`} required inputMode="tel" placeholder="Numéro (ex. 0812345678)" value={rows[o].accountNumber} onChange={e => setRows({ ...rows, [o]: { ...rows[o], accountNumber: e.target.value } })} className={`${input} w-full font-mono`} />
+              <input aria-label={`Titulaire ${o}`} required placeholder="Titulaire (ex. Ticket Nde Biso SARL)" value={rows[o].accountName} onChange={e => setRows({ ...rows, [o]: { ...rows[o], accountName: e.target.value } })} className={`${input} w-full`} />
+            </fieldset>
+          ))}
+          <label className="font-bold text-slate-700">Compte d'encaissement des achats en ligne
+            <select aria-label="Opérateur d'encaissement" required value={collection} onChange={e => setCollection(e.target.value)} className={`${input} w-full`}><option value="">Choisir…</option>{MOMO_OPERATORS.map(o => <option key={o}>{o}</option>)}</select>
+          </label>
+          <label className="font-bold text-slate-700">Compte des commissions Ticket Nde Biso
+            <select aria-label="Opérateur des commissions" required value={commission} onChange={e => setCommission(e.target.value)} className={`${input} w-full`}><option value="">Choisir…</option>{MOMO_OPERATORS.map(o => <option key={o}>{o}</option>)}</select>
+          </label>
+          <div className="flex gap-2 md:col-span-2">
+            <button disabled={busy} className={`${btn} border-slate-800 bg-slate-800 text-white`}>Enregistrer les quatre comptes</button>
+            {cfg && <button type="button" onClick={() => setOpen(false)} className={`${btn} border-slate-300 bg-white text-slate-700`}>Annuler</button>}
+          </div>
+        </form>
+      ) : <p className="text-xs font-bold text-rose-800">À configurer par le Chef d'entreprise ou l'Admin financier.</p>)}
+    </section>
+  );
+};
+
+/** 2.12.0 : fichier de rapprochement des paiements en ligne, à comparer avec le relevé FlexPay et les opérateurs. */
+const ReconciliationSection: React.FC = () => {
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const href = `/api/reconciliation?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()}`;
+  return (
+    <section className={box}>
+      <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Banknote className="h-4 w-4 text-rose-700" /> Rapprochement des paiements en ligne</h2>
+      <p className="text-xs text-slate-600">Chaque semaine (et chaque jour les semaines de gros événements), comparez ce fichier au relevé FlexPay et à l'historique de chaque opérateur : toute ligne « payé sans n° FlexPay », « à rembourser » ou absente du relevé est à examiner. Les paiements simulés (mode test) n'y figurent jamais ; le numéro du payeur est masqué.</p>
+      <div className="flex flex-wrap items-end gap-2 text-xs">
+        <label className="font-bold text-slate-700">Du<input type="date" value={from} onChange={e => setFrom(e.target.value)} className={`${input} block`} /></label>
+        <label className="font-bold text-slate-700">Au<input type="date" value={to} onChange={e => setTo(e.target.value)} className={`${input} block`} /></label>
+        <a href={href} className={`${btn} border-slate-800 bg-slate-800 text-white`}>Télécharger le rapprochement (CSV)</a>
+      </div>
+    </section>
+  );
+};
+
 export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify, money }) => {
   const usd = money || usdUSD;
   const [busy, setBusy] = useState(false);
@@ -105,7 +190,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
   };
   const complete = (p: OrganizerPayout) => {
     const reference = (refs[p.id] || '').trim();
-    if (!reference) return onNotify('error', 'Saisissez la référence du transfert (Mobile Money ou banque).');
+    if (!reference) return onNotify('error', 'Saisissez la référence du transfert Mobile Money.');
     run(() => op('PATCH', `/api/payouts/${p.id}`, { status: 'completed', reference }), `${p.reference} payé (référence ${reference}).`);
   };
 
@@ -222,13 +307,16 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
         </section>
       )}
 
+      <MomoAccountsSection state={state} canEdit={role === 'ceo' || role === 'finance'} role={role} busy={busy} run={run} />
+      {(role === 'ceo' || role === 'finance') && <ReconciliationSection />}
+
       {/* Trésorerie */}
       {t && (
         <section className={box}>
-          <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Landmark className="h-4 w-4 text-sky-700" /> Trésorerie et comptes bancaires</h2>
+          <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Landmark className="h-4 w-4 text-sky-700" /> Trésorerie et comptes Mobile Money</h2>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border-2 border-sky-100 p-3 text-xs"><p className="font-bold text-slate-800">1. Compte d'encaissement (achats en ligne)</p><p className="text-slate-600">{t.accounts.collection || 'À renseigner : Administration → Paramètres'}</p></div>
-            <div className="rounded-xl border-2 border-sky-100 p-3 text-xs"><p className="font-bold text-slate-800">2. Compte des commissions</p><p className="text-slate-600">{t.accounts.commission || 'À renseigner : Administration → Paramètres'}</p></div>
+            <div className="rounded-xl border-2 border-sky-100 p-3 text-xs"><p className="font-bold text-slate-800">1. Compte d'encaissement (achats en ligne)</p><p className="text-slate-600">{t.accounts.collection || 'À configurer ci-dessus (comptes Mobile Money)'}</p></div>
+            <div className="rounded-xl border-2 border-sky-100 p-3 text-xs"><p className="font-bold text-slate-800">2. Compte des commissions</p><p className="text-slate-600">{t.accounts.commission || 'À configurer ci-dessus (comptes Mobile Money)'}</p></div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Kpi icon={<Wallet className="h-3.5 w-3.5" />} label="Encaissé" value={usd(t.collectedUSD)} sub={`en ligne ${usd(t.online.collectedUSD)} · guichet admin ${usd(t.cash.collectedUSD)}`} />
@@ -247,7 +335,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
             }}>
               <p className="font-bold text-emerald-900 sm:col-span-4">{(t.commissionToReturnUSD || 0) > 0 ? 'Retour des commissions (annulation) : compte des commissions → compte d\'encaissement' : 'Virement des commissions : compte d\'encaissement → compte des commissions'}</p>
               <input aria-label="Montant viré" required inputMode="decimal" placeholder={`Montant (max ${usd((t.commissionToReturnUSD || 0) > 0 ? t.commissionToReturnUSD || 0 : t.commissionToTransferUSD)})`} value={transfer.amountUSD} onChange={e => setTransfer({ ...transfer, amountUSD: e.target.value })} className={input} />
-              <input aria-label="Référence bancaire du virement" required placeholder="Référence bancaire" value={transfer.reference} onChange={e => setTransfer({ ...transfer, reference: e.target.value })} className={input} />
+              <input aria-label="Référence du transfert Mobile Money" required placeholder="Référence du transfert Mobile Money" value={transfer.reference} onChange={e => setTransfer({ ...transfer, reference: e.target.value })} className={input} />
               <input aria-label="Note" placeholder="Note (facultatif)" value={transfer.note} onChange={e => setTransfer({ ...transfer, note: e.target.value })} className={input} />
               <button disabled={busy} className={`${btn} border-emerald-700 bg-emerald-700 text-white`}>Enregistrer</button>
             </form>

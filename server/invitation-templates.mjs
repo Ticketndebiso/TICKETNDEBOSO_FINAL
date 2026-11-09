@@ -1,0 +1,114 @@
+// server/invitation-templates.mjs — modèles d'invitation pré-établis (2.13.0).
+//
+// Une invitation Ticket Nde Biso est un billet GRATUIT et nominatif : un QR code personnel, contrôlé au portique
+// comme n'importe quel billet (une seule entrée, signature vérifiée). Le modèle ne change que l'habillage et le
+// message proposé ; les règles (une personne = un QR, quota, traçabilité) sont celles de la plateforme.
+//
+// TNB vend des billets et contrôle les entrées : il n'organise pas l'événement. Chaque modèle affiche donc
+// « Organisé par … » (l'organisateur) et le pied de page TNB « Entrée contrôlée par Ticket Nde Biso ».
+//
+// Variables du message : {invite} {evenement} {date} {heure} {lieu} {organisateur} {lien}
+export const INVITATION_TEMPLATE_VERSION = 1;
+
+export const INVITATION_TEMPLATES = [
+  {
+    id: 'concert', name: 'Concert et spectacle', category: 'concert', icon: '🎤',
+    title: 'Vous êtes invité(e) au concert',
+    colors: { from: '#4c1d95', to: '#be185d', accent: '#fde68a', text: '#ffffff' },
+    message: 'Bonjour {invite}, {organisateur} a le plaisir de vous inviter à « {evenement} », le {date} à {heure}, à {lieu}. Présentez votre QR code personnel à l\'entrée : {lien}',
+  },
+  {
+    id: 'soiree', name: 'Soirée et gala', category: 'soiree', icon: '🥂',
+    title: 'Soirée sur invitation',
+    colors: { from: '#0f172a', to: '#334155', accent: '#fbbf24', text: '#f8fafc' },
+    message: 'Bonjour {invite}, nous serions heureux de vous accueillir à « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien} (tenue de soirée souhaitée).',
+  },
+  {
+    id: 'conference', name: 'Conférence, séminaire, formation', category: 'conference', icon: '🎓',
+    title: 'Invitation à la rencontre',
+    colors: { from: '#075985', to: '#0e7490', accent: '#bae6fd', text: '#ffffff' },
+    message: 'Bonjour {invite}, {organisateur} vous invite à « {evenement} », le {date} à {heure}, à {lieu}. Votre accès personnel : {lien}. Merci d\'arriver 30 minutes avant le début.',
+  },
+  {
+    id: 'sport', name: 'Match et compétition', category: 'sport', icon: '⚽',
+    title: 'Vous avez une place pour le match',
+    colors: { from: '#14532d', to: '#15803d', accent: '#fef08a', text: '#ffffff' },
+    message: 'Bonjour {invite}, une place vous attend pour « {evenement} », le {date} à {heure}, à {lieu}. Votre QR code d\'entrée : {lien}. Une seule entrée par QR code.',
+  },
+  {
+    id: 'ceremonie', name: 'Mariage et cérémonie', category: 'ceremonie', icon: '💐',
+    title: 'Nous avons la joie de vous inviter',
+    colors: { from: '#fdf2f8', to: '#fce7f3', accent: '#9d174d', text: '#500724' },
+    message: 'Bonjour {invite}, {organisateur} a la joie de vous convier à « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
+  },
+  {
+    id: 'vip', name: 'Invité d\'honneur, VIP et presse', category: 'vip', icon: '⭐',
+    title: 'Invitation d\'honneur',
+    colors: { from: '#1c1917', to: '#44403c', accent: '#facc15', text: '#fafaf9' },
+    message: 'Bonjour {invite}, c\'est un honneur de vous compter parmi nos invités à « {evenement} », le {date} à {heure}, à {lieu}. Votre accès personnel : {lien}',
+  },
+  // ----- Modèles pour les hôtes (invitations numériques payantes) : utilisables tels quels, un par grande occasion. -----
+  // pattern : décor de la carte (frame, floral, confetti, lines, minimal, grid) ; font : serif, script ou sans ; host : proposé aux hôtes.
+  {
+    id: 'mariage-royal', host: true, name: 'Mariage royal', category: 'mariage', occasion: 'Mariage', icon: '💍', pattern: 'frame', font: 'serif',
+    title: 'Nous avons la joie de vous convier à notre mariage',
+    colors: { from: '#fffbeb', to: '#fef3c7', accent: '#b45309', text: '#451a03' },
+    message: 'Bonjour {invite}, {organisateur} a la joie de vous convier à « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
+  },
+  {
+    id: 'mariage-floral', host: true, name: 'Mariage floral', category: 'mariage', occasion: 'Mariage', icon: '🌸', pattern: 'floral', font: 'script',
+    title: 'Partagez avec nous le plus beau jour',
+    colors: { from: '#fdf2f8', to: '#fbcfe8', accent: '#be185d', text: '#500724' },
+    message: 'Bonjour {invite}, {organisateur} vous invite à célébrer « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
+  },
+  {
+    id: 'fete-confetti', host: true, name: 'Fête et anniversaire', category: 'fete', occasion: 'Fêtes', icon: '🎉', pattern: 'confetti', font: 'sans',
+    title: 'C\'est la fête, et vous êtes invité(e) !',
+    colors: { from: '#7c3aed', to: '#db2777', accent: '#fde047', text: '#ffffff' },
+    message: 'Bonjour {invite}, {organisateur} vous invite à « {evenement} », le {date} à {heure}, à {lieu}. Venez faire la fête avec nous : {lien}',
+  },
+  {
+    id: 'gala-prestige', host: true, name: 'Gala prestige', category: 'gala', occasion: 'Soirée de gala', icon: '🥂', pattern: 'lines', font: 'serif',
+    title: 'Soirée de gala sur invitation',
+    colors: { from: '#0b1220', to: '#1e293b', accent: '#e7c873', text: '#f8fafc' },
+    message: 'Bonjour {invite}, nous serions honorés de vous accueillir à « {evenement} », le {date} à {heure}, à {lieu}. Tenue de soirée exigée. Votre invitation : {lien}',
+  },
+  {
+    id: 'conference-pro', host: true, name: 'Conférence professionnelle', category: 'conference', occasion: 'Conférence', icon: '🎤', pattern: 'grid', font: 'sans',
+    title: 'Vous êtes invité(e) à la conférence',
+    colors: { from: '#0c4a6e', to: '#0369a1', accent: '#7dd3fc', text: '#f0f9ff' },
+    message: 'Bonjour {invite}, {organisateur} vous invite à « {evenement} », le {date} à {heure}, à {lieu}. Merci d\'arriver 30 minutes avant le début. Votre accès personnel : {lien}',
+  },
+  {
+    id: 'affaires-executif', host: true, name: 'Réunion d\'affaires', category: 'affaires', occasion: 'Réunion d\'affaires', icon: '💼', pattern: 'minimal', font: 'sans',
+    title: 'Invitation à une réunion d\'affaires',
+    colors: { from: '#f8fafc', to: '#e2e8f0', accent: '#0f766e', text: '#0f172a' },
+    message: 'Bonjour {invite}, {organisateur} vous convie à « {evenement} », le {date} à {heure}, à {lieu}. Ponctualité appréciée. Votre accès personnel : {lien}',
+  },
+];
+
+export const templateById = id => INVITATION_TEMPLATES.find(t => t.id === id) || null;
+/** Modèles proposés aux hôtes (six, un par grande occasion). */
+export const HOST_TEMPLATES = INVITATION_TEMPLATES.filter(t => t.host);
+/** Habillage envoyé à la carte (jamais le message interne). */
+export const templateView = t => ({ id: t.id, name: t.name, icon: t.icon, title: t.title, colors: t.colors, pattern: t.pattern || 'plain', font: t.font || 'sans', occasion: t.occasion || null });
+
+/** Remplace les variables {…} ; une variable inconnue est laissée telle quelle. */
+export function renderMessage(text, vars) {
+  return String(text || '').replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : m));
+}
+
+/** Variables d'un message d'invitation (date et heure en français, fuseau de Kinshasa). */
+export function messageVars(ev, guestName, link, hostName) {
+  const d = new Date(ev.eventDate);
+  const fmt = (o) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Africa/Kinshasa', ...o }).format(d);
+  return {
+    invite: guestName,
+    evenement: ev.title,
+    date: Number.isNaN(d.getTime()) ? '' : fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+    heure: Number.isNaN(d.getTime()) ? '' : fmt({ hour: '2-digit', minute: '2-digit' }).replace(':', ' h '),
+    lieu: [ev.venue, ev.city].filter(Boolean).join(', '),
+    organisateur: hostName || ev.organizerName || 'L\'organisateur',
+    lien: link || '{lien}',
+  };
+}

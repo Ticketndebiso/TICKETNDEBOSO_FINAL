@@ -13,21 +13,21 @@ services:
     container_name: kolapass
     restart: unless-stopped
     environment:
+      APP_ENV: production
       SETUP_CODE: ${SETUP_CODE:?Définissez SETUP_CODE dans deploy/.env}
-      # Clé de chiffrement des données (openssl rand -hex 32) — gardez-en une copie à part
-      TNB_DATA_KEY: ${TNB_DATA_KEY:-}
+      # Clé de chiffrement des données (openssl rand -hex 32) — obligatoire ; gardez-en une copie hors du serveur
+      TNB_DATA_KEY: ${TNB_DATA_KEY:?TNB_DATA_KEY manquant (openssl rand -hex 32)}
       REQUIRE_2FA: ${REQUIRE_2FA:-true}
       COOKIE_SECURE: "true"
       TRUST_PROXY: "true"
       PUBLIC_URL: https://${DOMAINE}
       # Paiement en ligne (voir docs/DEPLOIEMENT.md, section 6) — simulation tant que non configuré
-      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-simulation}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-flexpay}
       FLEXPAY_ENV: ${FLEXPAY_ENV:-sandbox}
       FLEXPAY_MERCHANT: ${FLEXPAY_MERCHANT:-}
       FLEXPAY_TOKEN: ${FLEXPAY_TOKEN:-}
       FLEXPAY_API_URL: ${FLEXPAY_API_URL:-}
       FLEXPAY_CHECK_URL: ${FLEXPAY_CHECK_URL:-}
-      FLEXPAY_CARD_URL: ${FLEXPAY_CARD_URL:-}
       VERIFICATION: ${VERIFICATION:-console}
       SMS_PROVIDER: ${SMS_PROVIDER:-}
       AT_USERNAME: ${AT_USERNAME:-}
