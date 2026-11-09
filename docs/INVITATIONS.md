@@ -86,3 +86,18 @@ Le menu **Tarifs** du site public comporte une section « Invitations numérique
 ## Payer avant l'émission (sans compte comme avec compte)
 
 Générer des invitations par groupe ou par individu exige de payer **0,62 $ par QR code** : la commande reste « en attente » tant que le paiement Mobile Money n'est pas confirmé par le serveur ; ni invitation ni SMS n'est émis avant. Le choix entre les 6 modèles de la plateforme ou un modèle personnalisé ne change pas le prix.
+
+## Sécurité du QR code de l'invité (2.13.0)
+
+| Mesure | Effet |
+| --- | --- |
+| QR signé par le serveur (HMAC-SHA256, 128 bits), sans donnée personnelle | impossible à fabriquer ou à modifier ; ne contient que le code et la signature |
+| Lien de confirmation à **signature distincte** (`rsvpSig`) | un lien SMS ne permet pas de fabriquer un QR ; la signature du QR n'ouvre pas la page de confirmation |
+| **Fenêtre d'entrée** : de 12 h avant à 48 h après l'événement | un QR n'est pas valable des mois à l'avance ; trop tôt ou trop tard : refus, invitation intacte |
+| Une seule entrée par invitation | un QR rejoué (capture, transfert) est détecté comme fraude et tracé |
+| **Régénérer le QR** (bouton de l'hôte, 3 fois au plus) | l'ancien QR et l'ancien lien cessent de fonctionner ; le nouveau lien part par SMS |
+| Invité qui avait décliné | l'entrée est possible mais la mention « avait DÉCLINÉ » est tracée au journal |
+| Export calendrier `.ics` signé | l'invité ajoute l'événement à son agenda sans exposer son QR |
+| Limitation de débit sur la page publique et l'export | une rafale de devinettes est bloquée (429) ; code inconnu et signature fausse donnent la même réponse |
+
+Test : `node server/tests/securite-invitations.test.mjs` (94 vérifications, 11 étapes : création, lien personnel, commande, paiement, émission, SMS, confirmation, portique, tableau de bord, transport, données).

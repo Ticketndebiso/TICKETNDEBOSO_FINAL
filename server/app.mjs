@@ -21,7 +21,7 @@ import { BackupError, validBackupData } from './backups.mjs';
 import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed } from './verification.mjs';
 import { createVisitCounter } from './visits.mjs';
-import { HOST_TEMPLATES, templateView, hostByToken, startGuestHost, pendingManageSms, markManageSms, requestManageLink, purgeAbandonedGuests } from './hotes.mjs';
+import { HOST_TEMPLATES, templateView, hostByToken, startGuestHost, regenerateQr, rsvpIcs, pendingManageSms, markManageSms, requestManageLink, purgeAbandonedGuests } from './hotes.mjs';
 import { withdrawKyc, revokeKyc, kycOwnView, kycDecisionSms, KYC_CHECKS, saveHostDesign, removeHostDesign, DESIGN_PATTERNS, DESIGN_FONTS, DESIGN_ICONS, updateHostEvent, cancelHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
 import { auditActions, auditCsv, searchAudit, verifyAudit, withAuditContext } from './audit.mjs';
 import { FilterError } from './filters.mjs';
@@ -771,7 +771,14 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       return send(res, existing ? 200 : 201, { user: selfView(store.read().users.find(x => x.id === user.id)) }, { 'Set-Cookie': cookie });
     }
 
+    if (p === '/api/public/rsvp/ics' && m === 'GET') {
+      if (rateLimited(req, 'sensitive')) throw new HttpError(429, 'Trop de requêtes.');
+      const ics = rsvpIcs(store.read(), String(url.searchParams.get('c') || '').trim().toUpperCase(), String(url.searchParams.get('s') || '').trim().toLowerCase());
+      res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': 'attachment; filename="invitation.ics"', 'Cache-Control': 'no-store' });
+      return res.end(ics);
+    }
     if (p === '/api/public/rsvp' && (m === 'GET' || m === 'POST')) {
+      if (m === 'GET' && rateLimited(req, 'sensitive')) throw new HttpError(429, 'Trop de requêtes.');
       const code = String(url.searchParams.get('c') || '').trim().toUpperCase();
       const sig = String(url.searchParams.get('s') || '').trim().toLowerCase();
       if (m === 'GET') {
@@ -894,11 +901,11 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       dispatchInviteSms().catch(() => {});
       return send(res, 200, r);
     }
-    const hostInvAct = /^\/api\/host\/invitations\/([\w-]+)(?:\/(resend))?$/.exec(p);
-    if (hostInvAct && ((hostInvAct[2] === 'resend' && m === 'POST') || (!hostInvAct[2] && m === 'PATCH'))) {
+    const hostInvAct = /^\/api\/host\/invitations\/([\w-]+)(?:\/(resend|regenerate))?$/.exec(p);
+    if (hostInvAct && ((hostInvAct[2] && m === 'POST') || (!hostInvAct[2] && m === 'PATCH'))) {
       const { user } = await hostAuth(req);
       const body = hostInvAct[2] ? {} : await readBody(req);
-      await store.write(d => (hostInvAct[2] ? resendInvitation : editInvitation)(d, d.users.find(x => x.id === user.id), hostInvAct[1], body));
+      await store.write(d => (hostInvAct[2] === 'regenerate' ? regenerateQr : hostInvAct[2] ? resendInvitation : editInvitation)(d, d.users.find(x => x.id === user.id), hostInvAct[1], body));
       dispatchInviteSms().catch(() => {});
       return send(res, 200, { ok: true });
     }

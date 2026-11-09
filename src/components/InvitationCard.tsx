@@ -31,6 +31,7 @@ export interface InvitationData {
   card: { template: CardTemplate; note?: string; confirmation: string };
   qrPayload: string | null;
   passCode: string;
+  entryWindow?: { from: string; to: string } | null;
 }
 
 const when = (iso: string) => new Date(iso).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kinshasa' });

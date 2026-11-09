@@ -182,8 +182,16 @@ const agentPw = (await admin('POST', '/api/users', { name: 'agent.hotes', login:
 const ag = client(B);
 await ag('POST', '/api/auth/login', { login: 'agent.hotes', password: agentPw });
 await ag('POST', '/api/auth/password', { currentPassword: agentPw, newPassword: 'Gombe-Porte-Hotes-2026x' });
-const s1 = await ag('POST', '/api/scan', { code: mine.qrPayload, gate: 'Entrée principale' });
-const s2 = await ag('POST', '/api/scan', { code: mine.qrPayload, gate: 'Entrée principale' });
+// Le QR d'une invitation n'ouvre qu'une fenêtre autour de l'événement : on rapproche l'événement le temps du scan.
+const doorsOpen = async (evId, f) => {
+  const old = db().events.find(e => e.id === evId).eventDate;
+  const set = iso => store.write(d => { d.events.find(e => e.id === evId).eventDate = iso; for (const q of d.passes) if (q.eventId === evId) q.eventDate = iso; });
+  await set(new Date(Date.now() + 3600_000).toISOString());
+  try { return await f(); } finally { await set(old); }
+};
+const early = await ag('POST', '/api/scan', { code: mine.qrPayload, gate: 'Entrée principale' });
+check(early.json.result.outcome === 'not_found' && early.json.result.tooEarly === true && db().passes.find(p => p.id === mine.id).status === 'valid', 'QR présenté plus de 12 h avant l\'événement : refusé, invitation intacte');
+const [s1, s2] = await doorsOpen(mine.eventId, async () => [await ag('POST', '/api/scan', { code: mine.qrPayload, gate: 'Entrée principale' }), await ag('POST', '/api/scan', { code: mine.qrPayload, gate: 'Entrée principale' })]);
 check(s1.json.result?.outcome === 'valid_entry' && s2.json.result?.outcome !== 'valid_entry', 'portique : une invitation n\'entre qu\'une fois', [s1.json, s2.json]);
 const d2 = (await hostC('GET', `/api/host/events/${ev.id}/dashboard`)).json;
 check(d2.totals.present === 1 && d2.totals.confirmedAndAbsent === 0 && d2.groups.find(z => z.name === 'Table Famille').present === 1, 'tableau de bord : présence mise à jour par le portique');
@@ -209,9 +217,9 @@ r = await hostC('POST', `/api/host/invitations/${ind[0].id}/cancel`, {});
 check(r.status === 200 && db().events.find(e => e.id === ev.id).tiers[0].sold === soldBefore - 1, 'l\'hôte retire une invitation non utilisée : place rendue');
 check((await hostC('POST', `/api/host/invitations/${mine.id}/cancel`, {})).status === 409, 'invitation déjà utilisée : annulation refusée');
 check((await (await stranger())('POST', `/api/host/invitations/${ind[1].id}/cancel`, {})).status === 404, 'autre compte (sans KYC) : annulation refusée');
-const cancelled = await fetch(`${B}/api/public/rsvp?c=${ind[0].passCode}&s=${JSON.parse(ind[0].qrPayload).sig}`).then(z => z.json());
+const cancelled = await fetch(`${B}/api/public/rsvp?c=${ind[0].passCode}&s=${ind[0].rsvpSig}`).then(z => z.json());
 check(cancelled.invitation.cancelled === true && cancelled.invitation.qrPayload === null, 'invitation annulée : plus de QR code montré');
-const sc = await ag('POST', '/api/scan', { code: ind[0].qrPayload, gate: 'Entrée principale' });
+const sc = await doorsOpen(ind[0].eventId, () => ag('POST', '/api/scan', { code: ind[0].qrPayload, gate: 'Entrée principale' }));
 check(sc.json.result?.outcome !== 'valid_entry', 'invitation annulée : refusée au portique');
 
 // ----- Rappel et échéance (J-3) -----
@@ -227,7 +235,7 @@ await wait(300);
 check(smsFor(gp).length === 2 && /rappel/i.test(smsFor(gp)[1].text), 'la veille de l\'échéance : un rappel est envoyé (une seule fois)', smsFor(gp).map(s => s.text));
 await hostC('GET', `/api/orders/${o3.id}`); await wait(300);
 check(smsFor(gp).length === 2, 'pas de second rappel');
-const gl = `/api/public/rsvp?c=${gp.passCode}&s=${JSON.parse(gp.qrPayload).sig}`;
+const gl = `/api/public/rsvp?c=${gp.passCode}&s=${gp.rsvpSig}`;
 const view = await fetch(`${B}${gl}`).then(z => z.json());
 check(view.invitation.late === false, 'à J-3,5 : réponse dans les temps');
 // Événement dans 2 jours : échéance dépassée, la réponse reste possible mais marquée tardive.
@@ -236,7 +244,7 @@ const o4 = await pay(hostC, (await hostC('POST', `/api/host/events/${late.json.e
 await wait(400);
 const lp = db().passes.find(p => p.orderId === o4.id);
 check(/des que possible/.test(smsFor(lp)[0].text), 'invitation émise après l\'échéance : « dès que possible »');
-const lr = await fetch(`${B}/api/public/rsvp?c=${lp.passCode}&s=${JSON.parse(lp.qrPayload).sig}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'kolapass', origin: B }, body: JSON.stringify({ answer: 'confirmed' }) }).then(z => z.json());
+const lr = await fetch(`${B}/api/public/rsvp?c=${lp.passCode}&s=${lp.rsvpSig}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'kolapass', origin: B }, body: JSON.stringify({ answer: 'confirmed' }) }).then(z => z.json());
 check(lr.rsvp.late === true, 'confirmation tardive signalée');
 const dl = (await hostC('GET', `/api/host/events/${late.json.event.id}/dashboard`)).json;
 check(dl.totals.confirmed === 1 && dl.totals.overdue === 0, 'tableau de bord : tardive comptée comme confirmée');
@@ -421,7 +429,7 @@ check(await rv('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' }) === 40
     check(o.status === 201 && o.json.order.template === x.id, `commande avec le modèle « ${x.name} »`, o.json);
     const paidO = await pay(hostC, o.json.order);
     const ps = db().passes.find(p => p.orderId === paidO.id);
-    const pv = await fetch(`${B}/api/public/rsvp?c=${ps.passCode}&s=${JSON.parse(ps.qrPayload).sig}`).then(z => z.json());
+    const pv = await fetch(`${B}/api/public/rsvp?c=${ps.passCode}&s=${ps.rsvpSig}`).then(z => z.json());
     seenTpl.push(pv.invitation.card.template.id === x.id && pv.invitation.card.template.pattern === x.pattern && pv.invitation.card.template.font === x.font);
   }
   check(seenTpl.length === 6 && seenTpl.every(Boolean), 'la carte de l\'invité reprend le modèle choisi (couleurs, décor, police)');
@@ -453,10 +461,10 @@ check(await rv('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' }) === 40
   check(x.status === 201 && x.json.order.template === 'custom', 'commande avec le modèle personnalisé');
   const po = await pay(hostC, x.json.order);
   const pp = db().passes.find(p => p.orderId === po.id);
-  let v = await fetch(`${B}/api/public/rsvp?c=${pp.passCode}&s=${JSON.parse(pp.qrPayload).sig}`).then(z => z.json());
+  let v = await fetch(`${B}/api/public/rsvp?c=${pp.passCode}&s=${pp.rsvpSig}`).then(z => z.json());
   check(v.invitation.card.template.id === 'custom' && v.invitation.card.template.colors.from === '#14532d' && v.invitation.card.template.title === 'Notre union, votre présence' && v.invitation.card.template.pattern === 'floral' && v.invitation.card.template.icon === '🕊️' && v.invitation.card.note === 'Venez nombreux, en tenue blanche.', 'la carte de l\'invité montre le titre, les couleurs, le décor, l\'icône et le mot de l\'hôte', v.invitation.card);
   x = await put({ ...good, from: '#7f1d1d', to: '#991b1b', heading: 'Titre modifié' });
-  v = await fetch(`${B}/api/public/rsvp?c=${pp.passCode}&s=${JSON.parse(pp.qrPayload).sig}`).then(z => z.json());
+  v = await fetch(`${B}/api/public/rsvp?c=${pp.passCode}&s=${pp.rsvpSig}`).then(z => z.json());
   check(x.status === 200 && v.invitation.card.template.title === 'Titre modifié' && v.invitation.card.template.colors.from === '#7f1d1d', 'modifier le modèle met à jour les cartes déjà émises');
   check((await hostC('DELETE', `/api/host/events/${evC.id}/design`)).status === 409, 'suppression refusée tant que des invitations l\'utilisent');
   check((await hostC('GET', `/api/host/events/${evC.id}/dashboard`)).json.design.heading === 'Titre modifié', 'tableau de bord : modèle personnalisé disponible');

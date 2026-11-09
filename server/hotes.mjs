@@ -15,7 +15,7 @@ import { registerClientPurge, HttpError, ORDER_TTL_MS, internals, newId, nextRef
 import { INVITATION_TEMPLATES, HOST_TEMPLATES, templateById, templateView } from './invitation-templates.mjs';
 import { amountIn, normalizePhone } from './payments.mjs';
 import { sealRecord } from './fieldcrypto.mjs';
-import { verifyPassSignature, openSecret } from './auth.mjs';
+import { verifyPassSignature, openSecret, signPass, signRsvp, verifyRsvpSignature } from './auth.mjs';
 import { unwrap } from './tracking.mjs';
 
 const { buildPass, findEvent, notArchived, usedPassCodes, gateNewPasses, attachEventImage, railForPhone, round2, nowIso, str } = internals;
@@ -455,6 +455,7 @@ function issueInviteOrder(db, order, note) {
       invitation: { template: order.template, templateVersion: 1, guestName: i.name, group: i.group || undefined, seat: 1, seats: 1, hostName, honorees: ev.honorees },
       rsvp: { status: 'pending' }, sms: { status: 'pending', tries: 0 },
     }, used);
+    sealLink(db, p);
     return p;
   });
   tier.sold += passes.length;
@@ -476,7 +477,17 @@ registerClientPurge((db, userId) => purgeHostKyc(db, userId));
 // Lien de confirmation, SMS
 // ---------------------------------------------------------------------------
 const sigOf = p => { try { return JSON.parse(p.qrPayload).sig; } catch { return ''; } };
-export const rsvpPath = p => `/rsvp?c=${encodeURIComponent(p.passCode)}&s=${encodeURIComponent(sigOf(p))}`;
+// 2.13.0 : le lien SMS porte sa PROPRE signature (rsvpSig), distincte de celle du QR. Les invitations émises avant ce
+// durcissement (sans rsvpSig) gardent l'ancien lien, qui reste accepté tant qu'elles n'ont pas été régénérées.
+export const rsvpPath = p => `/rsvp?c=${encodeURIComponent(p.passCode)}&s=${encodeURIComponent(p.rsvpSig || sigOf(p))}`;
+/** Fenêtre d'entrée d'une invitation : de 12 h avant le début à 48 h après (un QR n'est pas valable un an à l'avance). */
+export const ENTRY_OPENS_BEFORE_H = 12;
+export const ENTRY_CLOSES_AFTER_H = 48;
+export const MAX_QR_REGENERATIONS = 3;
+export const entryWindowOf = ev => { const t = Date.parse(ev?.eventDate); return Number.isFinite(t) ? { from: new Date(t - ENTRY_OPENS_BEFORE_H * 3600_000).toISOString(), to: new Date(t + ENTRY_CLOSES_AFTER_H * 3600_000).toISOString() } : null; };
+const sealLink = (db, p) => { p.rsvpSig = signRsvp(db.secret, p); };
+const icsText = t => String(t ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const icsDate = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 
 const fmtDate = (iso, o) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Africa/Kinshasa', ...o }).format(new Date(iso));
 export function inviteSmsText(ev, p, baseUrl, kind = 'invite') {
@@ -535,8 +546,20 @@ export function markInviteSms(db, passId, kind, ok, now = nowIso()) {
 // ---------------------------------------------------------------------------
 function passBySig(db, code, sig) {
   const p = db.passes.find(x => x.passCode === String(code || ''));
-  if (!p || !p.hostInvitation || !verifyPassSignature(db.secret, p, String(sig || ''))) throw new HttpError(404, 'Invitation introuvable ou lien invalide.');
+  const s = String(sig || '');
+  const ok = p?.hostInvitation && (p.rsvpSig ? verifyRsvpSignature(db.secret, p, s) : verifyPassSignature(db.secret, p, s));
+  if (!ok) throw new HttpError(404, 'Invitation introuvable ou lien invalide.');
   return p;
+}
+/** Fichier calendrier (.ics) de l'événement, pour que l'invité l'ajoute à son agenda. */
+export function rsvpIcs(db, code, sig) {
+  const p = passBySig(db, code, sig);
+  const ev = db.events.find(e => e.id === p.eventId);
+  const t = Date.parse(ev.eventDate);
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Ticket Nde Biso//Invitations//FR', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
+    `UID:${p.passCode}@ticket-nde-biso`, `DTSTAMP:${icsDate(Date.now())}`, `DTSTART:${icsDate(t)}`, `DTEND:${icsDate(t + 4 * 3600_000)}`,
+    `SUMMARY:${icsText(ev.title)}`, `LOCATION:${icsText([ev.venue, ev.city].filter(Boolean).join(', '))}`,
+    `DESCRIPTION:${icsText(`Invitation de ${ev.organizerName}. Présentez votre QR code à l'entrée.`)}`, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
 }
 export function rsvpView(db, code, sig) {
   const p = passBySig(db, code, sig);
@@ -548,7 +571,7 @@ export function rsvpView(db, code, sig) {
     cancelled: p.status === 'cancelled' || !!ev.cancelled,
     event: { title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, organizerName: ev.organizerName, honorees: ev.honorees || [], imageId: ev.imageId || null, admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0 },
     card: { template: cardTemplateOf(ev, p.invitation?.template), note: p.invitation?.template === 'custom' ? (ev.design?.note || '') : '', confirmation: `Vous êtes invité(e), ${p.invitation.guestName}` },
-    qrPayload: p.status === 'cancelled' ? null : p.qrPayload, passCode: p.passCode,
+    qrPayload: p.status === 'cancelled' ? null : p.qrPayload, passCode: p.passCode, entryWindow: entryWindowOf(ev),
   };
 }
 export function rsvpAnswer(db, code, sig, answer) {
@@ -740,6 +763,22 @@ export function resendInvitation(db, u, passId) {
   if (p.status !== 'valid' || ev.cancelled) throw new HttpError(409, 'Invitation inactive.');
   queueResend(p, Date.now());
   audit(db, u, 'SMS renvoyé', `${p.passCode} — ${ev.code}`);
+  return p;
+}
+/** Régénère le QR code d'une invitation (QR transféré, capturé ou publié) : l'ancien QR et l'ancien lien cessent de fonctionner. */
+export function regenerateQr(db, u, passId) {
+  const { p, ev } = myPass(db, u, passId);
+  if (p.status === 'used') throw new HttpError(409, 'Invitation déjà utilisée à l\'entrée.');
+  if (p.status !== 'valid' || ev.cancelled) throw new HttpError(409, 'Invitation inactive.');
+  if ((p.qrRev || 0) >= MAX_QR_REGENERATIONS) throw new HttpError(429, `${MAX_QR_REGENERATIONS} régénérations au plus par invitation : contactez le support.`);
+  p.qrRev = (p.qrRev || 0) + 1;
+  const sig = signPass(db.secret, p);
+  p.qrSignature = `HMAC-SHA256:${sig}`;
+  p.qrPayload = JSON.stringify({ v: 2, code: p.passCode, sig });
+  sealLink(db, p);
+  p.sms ||= { status: 'pending', tries: 0 };
+  p.sms.resend = true; p.sms.regenerated = true; // nouveau lien envoyé tout de suite (hors limite de renvois)
+  audit(db, u, 'QR régénéré (ancien QR invalidé)', `${p.passCode} — ${ev.code}`);
   return p;
 }
 /** Relance tous les invités sans réponse (au plus un renvoi par invité toutes les 10 minutes). */

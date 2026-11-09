@@ -1006,6 +1006,12 @@ export function scan(db, u, body, opts = {}) {
     log('invalid_unknown', `Mauvais portique : ce billet passe par « ${where} »`, pass);
     return { outcome: 'not_found', pass, wrongGate: true, expectedGate: where, gateMessage: `Veuillez vous présenter au portique : ${where} pour un scan sécurisé.`, offlineUnauthorized: offlineUnauthorized || undefined };
   }
+  // 2.13.0 : un QR d'invitation n'ouvre qu'une fenêtre autour de l'événement (12 h avant, 48 h après).
+  if (pass.hostInvitation && pass.status === 'valid' && passEvent?.eventDate) {
+    const t = Date.parse(passEvent.eventDate), now = Date.parse(at);
+    if (now < t - 12 * 3600_000) { log('invalid_unknown', `Invitation présentée trop tôt (entrée ouverte 12 h avant ${new Date(t).toLocaleString('fr-FR', { timeZone: 'Africa/Kinshasa' })})`, pass); return { outcome: 'not_found', pass, tooEarly: true }; }
+    if (now > t + 48 * 3600_000) { log('invalid_unknown', 'Invitation présentée trop tard (événement terminé depuis plus de 48 h)', pass); return { outcome: 'not_found', pass, tooLate: true }; }
+  }
   pass.scanAttempts = (pass.scanAttempts || 0) + 1;
   if (pass.status === 'blacklisted' || pass.status === 'cancelled') {
     log('blacklisted_denied', `Billet bloqué : ${pass.blacklistReason || pass.status}`, pass);
@@ -1024,7 +1030,7 @@ export function scan(db, u, body, opts = {}) {
     const b = db.batches.find(x => x.id === pass.batchId);
     if (b) b.scannedCount = (b.scannedCount || 0) + 1;
   }
-  log('granted', `Entrée autorisée — ${pass.tierName}${pass.rangeIndex ? ` (N° ${pass.rangeIndex})` : ''}`, pass);
+  log('granted', `Entrée autorisée — ${pass.tierName}${pass.rangeIndex ? ` (N° ${pass.rangeIndex})` : ''}${pass.hostInvitation && pass.rsvp?.status === 'declined' ? ' — avait DÉCLINÉ sa présence' : ''}`, pass);
   return { outcome: 'valid_entry', pass, offlineUnauthorized: offlineUnauthorized || undefined };
 }
 

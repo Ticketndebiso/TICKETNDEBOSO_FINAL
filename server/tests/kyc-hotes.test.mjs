@@ -109,7 +109,7 @@ const pass = db().passes.find(p => p.eventId === evId && p.hostInvitation);
 r = await admin('POST', `/api/admin/kyc/${Aid}/revoke`, { reason: 'Pièce contestée par les autorités' });
 check(r.status === 200 && (await status(A)).status === 'rejected', 'validation retirée : l\'hôte repasse en « refusé » avec le motif');
 check((await A('POST', '/api/host/events', eventBody())).status === 201, 'validation retirée : l\'organisateur peut continuer (KYC facultatif, simple badge)');
-const view = await fetch(`${B}/api/public/rsvp?c=${pass.passCode}&s=${JSON.parse(pass.qrPayload).sig}`);
+const view = await fetch(`${B}/api/public/rsvp?c=${pass.passCode}&s=${pass.rsvpSig}`);
 check(view.status === 200, 'les invitations déjà émises restent consultables par les invités');
 check((await admin('POST', `/api/admin/kyc/${Aid}/revoke`, { reason: 'bis' })).status === 409, 'retrait sur un dossier non validé : refusé');
 

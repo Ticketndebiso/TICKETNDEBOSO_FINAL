@@ -29,3 +29,6 @@ SMTP_SECURE=starttls
 SMTP_USER=
 SMTP_PASSWORD=
 MAIL_FROM=Ticket Nde Biso <no-reply@exemple.cd>
+
+# Invitations numériques (facultatif) : « Continuer avec Google » (forme xxxx.apps.googleusercontent.com)
+GOOGLE_CLIENT_ID=

@@ -450,6 +450,24 @@ noms piégés, liens symboliques, fausses images, SVG avec script, fichiers trop
 mots de passe, coffre) : sans elle, ni la base ni les sauvegardes ne se relisent. Ne jamais la changer une fois
 le site en service. Limiter l'accès à phpMyAdmin / DSM / SSH aux seuls administrateurs.
 
+## 3 quater. Invitations numériques sans compte (2.13.0)
+
+Parcours évalué étape par étape par `securite-invitations.test.mjs` (94 vérifications, 0 échec) :
+
+1. **Création publique** : consentement obligatoire, validation stricte, image contrôlée (contenu réel), pollution de prototype impossible, corps limité, en-tête anti-CSRF exigé, limitation par adresse.
+2. **Lien personnel** : jeton signé (HMAC), jamais stocké en clair, comparaison à temps constant ; un autre organisateur ne voit, ne modifie ni ne supprime rien (IDOR) ; il n'ouvre aucune route d'administration ; le compte invité ne se connecte pas.
+3. **Commande** : prix, montant, quantité et statut envoyés par le client ignorés (0,62 $ × quantité calculée par le serveur) ; plafonds 100 par groupe et 300 par commande ; modèle personnalisé validé (contraste, couleurs, polices en liste fermée).
+4. **Paiement** : faux rappel sans jeton sans effet ; rejouer un paiement ne crée aucun doublon ; seul le propriétaire confirme.
+5. **Émission et QR** : un QR distinct par invité, 128 bits, sans donnée personnelle.
+6. **SMS** : le lien d'invitation ne contient pas la signature du QR ; le lien de gestion n'est envoyé qu'au numéro de l'organisateur.
+7. **Confirmation** : pas d'énumération, pas de téléphone ni d'autre invité exposé, page jamais mise en cache.
+8. **Portique** : code ou signature modifiés, signature d'un autre billet ou du lien, signature tronquée : refusés ; fenêtre d'entrée ; rejeu détecté ; organisateur étranger refusé ; QR régénéré (ancien refusé) ; annulation ; saisie manuelle tracée.
+9. **Tableau de bord** : isolation, export CSV sans injection de formule.
+10. **Transport** : en-têtes de sécurité, CSP sans eval ni script en ligne.
+11. **Données** : journal d'audit sans nom ni numéro d'invité, aucun mot de passe en clair, pièces d'identité jamais servies publiquement.
+
+**Risque résiduel assumé** : sans compte ni KYC, le garde-fou est le paiement avant émission (0,62 $ par QR), le plafond par commande, la limitation par adresse et par numéro (3 événements non payés au plus) et la suppression des événements non payés après 24 h. Si des abus apparaissent : code SMS de vérification du téléphone avant le paiement.
+
 ## 4. Vie privée : nouveaux droits des utilisateurs
 
 | Droit | Comment |
