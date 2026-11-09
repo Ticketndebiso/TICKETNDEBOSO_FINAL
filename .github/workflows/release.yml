@@ -43,6 +43,7 @@ jobs:
           node server/tests/attaques.test.mjs
           node server/tests/archives.test.mjs
           node server/tests/verification.test.mjs
+          node server/tests/capacite.test.mjs
           node server/tests/visites.test.mjs
           node server/tests/filtres.test.mjs
           TNB_VERIFY_TRACKING=1 node server/tests/chiffrement.test.mjs

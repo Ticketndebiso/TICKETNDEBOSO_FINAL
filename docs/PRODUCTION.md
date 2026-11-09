@@ -281,6 +281,21 @@ docker compose --env-file .env.production -f docker-compose.production.yml start
 
 ---
 
+### 7 bis. Capacité et dimensionnement (mesures 3.0.1)
+
+Mesuré sur 2 cœurs et 8 Go (stockage fichier, FlexPay simulé, sans HTTPS ni MySQL réels : à refaire sur votre machine avec `node server/tests/capacite.test.mjs`) :
+
+| Besoin | Capacité mesurée | Conseil |
+|---|---|---|
+| Pages et catalogue publics | environ 1 500 requêtes/s | largement suffisant |
+| Connexions et inscriptions | environ 23/s (hachage volontairement lent) | pic de vente annoncé : 4 cœurs, file d'attente côté proxy |
+| Création de commandes | 600 à 870/s | suffisant |
+| Confirmations de paiement | file traitée 3 par 3 ; test : 100 commandes en moins de 10 s | la vitesse réelle dépend de FlexPay |
+| Scan à l'entrée | environ 600/s (12 portiques) | un stade de 50 000 places : quelques scans/s en moyenne |
+| Données | 50 000 billets : 15 à 28 Mo, rechargement 0,3 s, environ 550 Mo de mémoire | 2 Go de mémoire libres pour l'application suffisent |
+
+Recommandation : **2 cœurs et 4 Go** pour le pilote ; **4 cœurs et 8 Go** pour un événement de plusieurs milliers de personnes avec vente en ligne à heure fixe. Faites un essai de charge sur la vraie machine avant l'événement.
+
 ## 8. Modifier les titres et les textes
 
 **Sans toucher au code (recommandé)** :

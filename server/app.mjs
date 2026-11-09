@@ -109,6 +109,23 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
    * Interroge la passerelle et applique le résultat (billets émis si payé). Jamais sur la foi d'un callback.
    * `force` : retour de FlexPay (délai réduit à 1 s) ; `manual` : vérification demandée par le personnel (sans limite d'âge).
    */
+  // 3.0.1 : file d'attente des rappels FlexPay. Avant, un rappel arrivé alors que les 3 créneaux étaient occupés était
+  // abandonné (rattrapé seulement par le balayage de fond, 30 s plus tard) : lors d'un pic de paiements, des clients
+  // attendaient leur billet. Désormais chaque rappel valide est mis en file et traité 3 par 3.
+  const callbackQueue = new Set();
+  let callbackDraining = false;
+  async function drainCallbacks() {
+    if (callbackDraining) return;
+    callbackDraining = true;
+    try {
+      while (callbackQueue.size) {
+        const batch = [...callbackQueue].slice(0, 3);
+        for (const id of batch) callbackQueue.delete(id);
+        await Promise.all(batch.map(id => refreshOrder(id, { force: true }).catch(() => {})));
+        await new Promise(r => setTimeout(r, 0));
+      }
+    } finally { callbackDraining = false; }
+  }
   async function refreshOrder(id, { force = false, manual = false } = {}) {
     const o = store.read().orders?.find(x => x.id === id);
     // 2.10.0 : une commande d'abord déclarée « échouée » peut être payée ensuite (opérateur en retard) : revérifiée
@@ -227,8 +244,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         // 2.9.0 : par roulement, les commandes vérifiées il y a le plus longtemps d'abord (avant, seules les 20 plus
         // récentes l'étaient : au-delà de 20 paniers en attente, un client qui avait payé pouvait rester sans billet).
         .sort((a, b) => (lastChecked.get(a.id) || 0) - (lastChecked.get(b.id) || 0))
-        .slice(0, 20);
-      for (const o of toCheck) { lastChecked.set(o.id, now); await refreshOrder(o.id); }
+        .slice(0, 60); // 3.0.1 : 60 commandes par passage (avant : 20), vérifiées deux par deux
+      for (let i = 0; i < toCheck.length; i += 2) await Promise.all(toCheck.slice(i, i + 2).map(o => { lastChecked.set(o.id, now); return refreshOrder(o.id); }));
       await dispatchInviteSms();
       if (lastChecked.size > 50_000) lastChecked.clear();
     } catch (e) { console.error('Tâche des paiements :', e); } finally { sweeping = false; }
@@ -674,7 +691,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
             return x;
           });
         }
-        refreshOrder(o.id, { force: true }).catch(() => {});
+        if (callbackQueue.size < 5000) { callbackQueue.add(o.id); drainCallbacks(); }
       }
       return send(res, 200, { ok: true });
     }

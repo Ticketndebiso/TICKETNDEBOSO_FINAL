@@ -534,3 +534,31 @@ La réponse au scan indique maintenant s'il s'agit d'une invitation, si l'invit�
 **Risques résiduels** : SMS et messagerie sont tous deux indispensables en exploitation (le serveur refuse de démarrer sans eux) ; un crédit SMS épuisé bloque les nouvelles inscriptions (vérification manuelle par l'administrateur possible).
 
 Test : `node server/tests/verification.test.mjs` (73 vérifications).
+
+## 3 septies. Audit final 3.0.1 : sécurité des données et mise en production (9 novembre 2026)
+
+**Méthode** : relecture du code serveur et des nouveaux parcours de vérification, recherche de secrets et de fonctions dangereuses (`eval`, `new Function`, exécution de commandes, `innerHTML`) : aucune dans le code applicatif ; 43 suites rejouées (dont attaques, sécurité avancée, durcissement, vie privée, chiffrement, volatilité) ; test de capacité. Aucune attaque offensive externe n'a été menée.
+
+| Domaine | Constat |
+|---|---|
+| Mots de passe | PBKDF2-SHA256, 600 000 tours, blocage de 15 min après 5 erreurs, hachage limité en parallèle (anti-saturation) |
+| Données sensibles | AES-256-GCM au niveau des champs (numéros Mobile Money, secrets 2FA) et des sauvegardes, clé `TNB_DATA_KEY` hors base ; perte de la clé = données illisibles |
+| Sessions | cookie `HttpOnly`, `SameSite=Strict`, `Secure` en HTTPS ; en-tête anti-CSRF ; HSTS ; CSP ; `X-Frame-Options: DENY` ; `Referrer-Policy: no-referrer` |
+| Code SMS et lien e-mail | haché, usage unique, 5 essais, 60 s entre deux envois, 5 par heure : au plus 25 essais par heure et par compte pour 1 000 000 de combinaisons |
+| Paiement | jamais sur la foi d'un rappel : vérification auprès de FlexPay ; jeton propre à chaque commande ; billet émis une seule fois |
+| Journal d'audit | chaîné par empreintes (toute modification est détectable) |
+| Démarrage | `APP_ENV=production` refuse un réglage dangereux (HTTPS, 2FA, FlexPay, SMS, e-mail, clé) |
+
+**Défaut corrigé** : rappels FlexPay abandonnés lors d'un pic (voir le rapport de mise en production, section 2 ter).
+
+**Risques résiduels acceptés**
+
+1. **Énumération** : l'inscription répond qu'un numéro ou une adresse e-mail est déjà utilisé (nécessaire pour que le client comprenne). Limite : 20 inscriptions par heure et par adresse IP, 40 actions sensibles par minute.
+2. **Message à un tiers** : une inscription malveillante avec le numéro ou l'adresse d'un autre envoie un SMS et un e-mail à cette personne (1 de chaque par inscription, 5 par heure et par canal pour un même compte, jamais pour un numéro déjà vérifié). Surveiller les plaintes et le crédit SMS.
+3. **Dépendances sans fichier de verrouillage** (`package-lock.json` absent : `npm install` prend la dernière version compatible) : une dépendance compromise pourrait entrer à la prochaine construction. Atténuation : surveillance automatique ajoutée (`.github/dependabot.yml`) ; **à faire** : générer et publier le fichier de verrouillage depuis une machine avec accès au registre, puis utiliser `npm ci`.
+4. **Pas d'audit externe** ni de test d'intrusion : recommandé avant le grand public.
+5. **Style en ligne** (`'unsafe-inline'` pour les styles dans la CSP) : risque faible (pas de script en ligne).
+
+**Mise en production** : les prérequis sont inchangés (voir le rapport, section 5). Points de vigilance de cette version : SMS **et** e-mail obligatoires, crédit SMS à surveiller, copie hors serveur de `TNB_DATA_KEY` et des sauvegardes, exercice de restauration avant l'ouverture.
+
+Test : `node server/tests/capacite.test.mjs` (8 vérifications).

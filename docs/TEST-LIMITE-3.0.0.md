@@ -2,7 +2,7 @@
 
 Ce guide décrit comment ouvrir Ticket Nde Biso au public **à petite échelle** avant un lancement général : un seul événement réel, quelques dizaines de personnes, de petits montants. Le but est de vérifier, avec de vrais téléphones, de vrais SMS et de vrais paiements Mobile Money, ce que les tests automatiques ne peuvent pas prouver.
 
-Les contrôles automatiques de la version 3.0.0 sont passés (42 suites, voir README). Restent à valider en réel : FlexPay, SMS, MySQL, Docker, l'interface sur écran et le scan avec la caméra de l'application Android.
+Les contrôles automatiques de la version 3.0.0 sont passés (43 suites, 1 933 vérifications, voir README ; version 3.0.1). Restent à valider en réel : FlexPay, SMS, MySQL, Docker, l'interface sur écran et le scan avec la caméra de l'application Android.
 
 ## 1. Cadre du test (à fixer avant de commencer)
 
@@ -137,6 +137,7 @@ Si un paiement réel n'est pas confirmé ou n'émet pas le billet, **arrêtez** 
 | SMS d'invitation reçus dans les 2 minutes | 95 % ou plus |
 | Incidents bloquants non résolus | 0 |
 | Agents capables de scanner sans aide après la répétition | tous |
+| Ouverture de la vente : temps de connexion et d'achat constaté par le test (essai à plusieurs téléphones en même temps) | moins de 5 s |
 
 Si un seuil n'est pas atteint : corrigez, répétez un 2e pilote plus court, puis seulement lancez.
 

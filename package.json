@@ -10,6 +10,7 @@
     "test:api": "node server/tests/api.test.mjs",
     "preflight": "node server/preflight.mjs",
     "test:charge": "node server/tests/charge.test.mjs",
+    "test:capacite": "node server/tests/capacite.test.mjs",
     "test:android": "node server/tests/android.test.mjs",
     "test:online": "node server/tests/online.test.mjs",
     "test:backup": "node server/tests/backup.test.mjs",
