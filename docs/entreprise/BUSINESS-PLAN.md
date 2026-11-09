@@ -37,7 +37,7 @@ La technologie n'est plus un risque : tout ce qu'il faut pour vendre et contrôl
 | Fait (version 3.0.0) | Reste à faire avant l'ouverture au grand public |
 | --- | --- |
 | Site public, comptes clients et organisateurs, vente en ligne, guichet, plages revendeurs, portique Android hors ligne, tableaux de bord, reversements | contrat marchand **FlexPay** au nom de la société, puis un vrai paiement de 1 $ testé |
-| Vérification des comptes : téléphone des clients par SMS, téléphone **et** e-mail des organisateurs | compte **SMS** (Africa's Talking ou agrégateur local) avec nom d'expéditeur validé, et messagerie d'envoi des e-mails |
+| Vérification des comptes : téléphone par code OTP (SMS) et adresse e-mail par lien (ou « Vérifier avec Google ») | compte **SMS** (Africa's Talking ou agrégateur local) avec nom d'expéditeur validé, et messagerie d'envoi des e-mails |
 | Contrat et accord de partenariat remis aux seuls organisateurs, lecture et acceptation obligatoires | contrat et accord complétés et **relus par un avocat** inscrit au barreau en RDC |
 | Sécurité : 5 audits, plus de 40 failles corrigées, 2FA obligatoire, chiffrement des secrets et des sauvegardes | dépôt GitHub passé en **privé** ; clé `TNB_DATA_KEY` rangée hors du serveur |
 | Données durables : écritures confirmées sur disque, journal, sauvegardes automatiques, archives des événements terminés | hébergement sur NAS Synology ou VPS sur onduleur ; Hyper Backup vers un second support |
