@@ -105,7 +105,7 @@ nano .env.production
 | `FLEXPAY_MERCHANT`, `FLEXPAY_TOKEN` | **fournis par FlexPay** | — |
 | `FLEXPAY_API_URL`, `FLEXPAY_CHECK_URL` | seulement si FlexPay vous donne d'autres adresses | (vide) |
 
-### 3.3 bis Contrôler la configuration (2.13.0)
+### 3.3 bis Contrôler la configuration (2.13.0, inchangé en 3.0.0)
 
 Avant de démarrer, lancez le contrôle : il lit le fichier sans rien démarrer ni afficher de secret.
 

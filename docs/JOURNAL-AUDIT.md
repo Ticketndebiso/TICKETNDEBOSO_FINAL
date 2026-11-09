@@ -1,4 +1,4 @@
-# Journal d'audit (version 2.13.0)
+# Journal d'audit (version 3.0.0)
 
 Objectif : pouvoir reconstituer, après un incident (erreur, fraude, panne), **qui a fait quoi, quand et depuis où**, avec la certitude que l'historique n'a pas été retouché.
 

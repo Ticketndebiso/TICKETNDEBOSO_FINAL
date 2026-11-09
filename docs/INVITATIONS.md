@@ -1,4 +1,4 @@
-# Invitations numériques des hôtes (version 2.13.0)
+# Invitations numériques des hôtes (version 3.0.0)
 
 Un **hôte** (mariage, fêtes, soirée de gala, conférence, réunion d'affaires) crée son compte en ligne, fait vérifier son identité, crée son événement, puis commande des **invitations numériques à 0,62 $ pièce**, payées en Mobile Money **avant** l'émission. TNB vend l'invitation et contrôle l'entrée au portique ; l'organisateur de la fête reste l'hôte.
 
@@ -101,3 +101,15 @@ Générer des invitations par groupe ou par individu exige de payer **0,62 $ par
 | Limitation de débit sur la page publique et l'export | une rafale de devinettes est bloquée (429) ; code inconnu et signature fausse donnent la même réponse |
 
 Test : `node server/tests/securite-invitations.test.mjs` (96 vérifications, 11 étapes : création, lien personnel, commande, paiement, émission, SMS, confirmation, portique, tableau de bord, transport, données).
+
+## Contrôle à l'entrée avec l'application Android (3.0.0)
+
+| Ce que l'agent voit | Signification |
+|---|---|
+| **INVITATION OK** | QR valide, dans la fenêtre d'entrée : l'invité peut entrer |
+| **TROP TÔT** | Plus de 12 h avant l'événement : l'heure d'ouverture est affichée ; ne pas laisser entrer |
+| **INVITATION EXPIRÉE** | Plus de 48 h après l'événement : refusée |
+| **Mention « avait DÉCLINÉ »** | L'invité avait répondu qu'il ne viendrait pas : entrée autorisée mais vérifiez son identité |
+| **DÉJÀ ENTRÉ** | QR déjà utilisé (ou ancien QR après régénération) |
+
+La fenêtre d'entrée est aussi contrôlée quand le téléphone n'a pas de réseau (si l'événement autorise le contrôle hors ligne). Le serveur la revérifie à la synchronisation.

@@ -1,14 +1,14 @@
 # Ticket Nde Biso — Business plan
 
-Chris Kamanda · 13 octobre 2026 · application en version 2.13.0
+Chris Kamanda · mis à jour le 9 novembre 2026 · application en version 3.0.0
 
 ## 1. Résumé
 
 Ticket Nde Biso vise **236 événements et 118 000 billets par an en troisième année**, pour environ **94 000 $ de chiffre d'affaires et 28 000 $ de résultat d'exploitation**, avec un besoin de financement de départ d'environ **30 000 $**, porté à **40 000 $** pour couvrir aussi un démarrage plus lent (section 7.3). Ces chiffres tiennent compte des nouveaux taux de commission (8 %, 12 % et 22 %).
 
 - **L'opportunité** : la RDC compte environ 34 millions de comptes Mobile Money actifs (M-Pesa, Airtel Money, Orange Money, fin 2025), mais la plupart des billets d'événements se vendent encore en espèces, sur papier facile à copier.
-- **L'offre** : une billetterie complète, déjà construite (version 2.13.0, plus de 1 300 vérifications automatiques, cinq audits de sécurité) et prête à héberger, qui vend au guichet et en ligne, émet des billets à QR code signé et les contrôle au portique, même sans réseau, avec un tableau de bord en direct pour l'organisateur.
-- **Le revenu** : une commission sur les billets vendus, selon trois formules déjà réglées dans l'application (8 %, 12 % ou 22 %, frais de paiement inclus), plus des services facturés par événement (contrôle d'accès, matériel, promotion).
+- **L'offre** : une billetterie complète, déjà construite (version 3.0.0, plus de 1 800 vérifications automatiques, cinq audits de sécurité, plus un test de sécurité de bout en bout du parcours des invitations) et prête à héberger, qui vend au guichet et en ligne, émet des billets à QR code signé et les contrôle au portique, même sans réseau, avec un tableau de bord en direct pour l'organisateur.
+- **Le revenu** : une commission sur les billets vendus, selon trois formules déjà réglées dans l'application (8 %, 12 % ou 22 %, frais de paiement inclus), plus des services facturés par événement (contrôle d'accès, matériel, promotion). Depuis la 2.13.0, un second produit s'ajoute : les **invitations numériques payantes** pour les hôtes (mariage, fête, gala, conférence, réunion d'affaires), à **0,62 $ par invitation**, payées avant émission, sans compte obligatoire. Ce revenu **n'est pas inclus** dans les projections chiffrées de ce document : il sera mesuré pendant le pilote.
 - **La rentabilité** : les recettes couvrent les coûts fixes dès le 7e trimestre, et la trésorerie redevient positive au 12e trimestre (section 7).
 - **L'état du projet** : l'application est prête pour un **pilote contrôlé** ; trois contrats restent à signer avant l'ouverture au grand public : FlexPay (paiement), un fournisseur SMS et la relecture juridique des contrats (section 2.1).
 - **La priorité des 12 premiers mois** : signer 5 organisateurs de référence à Kinshasa, réussir 50 événements sans incident de fraude, puis étendre à Lubumbashi et Goma.
@@ -34,14 +34,15 @@ Pour le public, l'achat se fait en quelques minutes sur téléphone, sans se dé
 
 La technologie n'est plus un risque : tout ce qu'il faut pour vendre et contrôler existe et est testé. Ce qui reste à faire est commercial et juridique.
 
-| Fait (version 2.13.0) | Reste à faire avant l'ouverture au grand public |
+| Fait (version 3.0.0) | Reste à faire avant l'ouverture au grand public |
 | --- | --- |
 | Site public, comptes clients et organisateurs, vente en ligne, guichet, plages revendeurs, portique Android hors ligne, tableaux de bord, reversements | contrat marchand **FlexPay** au nom de la société, puis un vrai paiement de 1 $ testé |
 | Vérification des comptes : téléphone des clients par SMS, téléphone **et** e-mail des organisateurs | compte **SMS** (Africa's Talking ou agrégateur local) avec nom d'expéditeur validé, et messagerie d'envoi des e-mails |
 | Contrat et accord de partenariat remis aux seuls organisateurs, lecture et acceptation obligatoires | contrat et accord complétés et **relus par un avocat** inscrit au barreau en RDC |
 | Sécurité : 5 audits, plus de 40 failles corrigées, 2FA obligatoire, chiffrement des secrets et des sauvegardes | dépôt GitHub passé en **privé** ; clé `TNB_DATA_KEY` rangée hors du serveur |
 | Données durables : écritures confirmées sur disque, journal, sauvegardes automatiques, archives des événements terminés | hébergement sur NAS Synology ou VPS sur onduleur ; Hyper Backup vers un second support |
-| Guides : déploiement Synology, guide utilisateur illustré, procédures de secours | un pilote de 2 à 3 événements réels avant d'ouvrir largement |
+| Guides : déploiement Synology, guide utilisateur illustré, procédures de secours | un pilote de 2 à 3 événements réels avant d'ouvrir largement (procédure : `docs/TEST-LIMITE-3.0.0.md`) |
+| Invitations numériques sans compte, QR sécurisés, scan Android des invitations (version 3.0.0) | confirmer la règle de remboursement des invitations émises ; faire relire les conditions par un avocat |
 
 ## 3. Marché
 
