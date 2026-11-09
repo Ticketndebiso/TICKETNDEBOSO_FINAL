@@ -39,7 +39,7 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 - **Modèles d'invitation perfectionnés** : cadre à double filet et coins ornés, fleurs d'angle, séparateurs, billet détachable pour le QR code, logo TNB discret dans la carte ; contrastes des 12 modèles portés à 4,5:1 au moins.
 - **Revenus des invitations** : le Chef d'entreprise et l'administrateur ont un onglet « Revenus invitations » (total, par événement associé, par créateur avec nom et téléphone, par jour, export CSV) ; paiements simulés comptés à part ; consultation tracée au journal d'audit.
 - **Procédure de test limité** : [docs/TEST-LIMITE-3.0.0.md](docs/TEST-LIMITE-3.0.0.md) (cadre, prérequis, pas à pas, 12 scénarios réels, conseils, retour arrière, critères go / no-go).
-- **Documents** (Word, PowerPoint, Excel) mis à jour en 3.0.0 ; Word dans [docs/word/](docs/word/) : cartographie de l'application, rapport de sécurité et d'analyse, procédure de test limité.
+- **Documents** (Word, PowerPoint, Excel) mis à jour en 3.0.0 ; Word dans [docs/word/](docs/word/) : cartographie de l'application, rapport de sécurité et d'analyse, procédure de test limité. PowerPoint et Excel (commissions et invitations) dans [docs/presentation/](docs/presentation/).
 - Contrôle final du code : toutes les suites autonomes passent ; le test de sécurité des invitations compte maintenant 96 vérifications.
 
 ## Nouveautés 2.13.0 — version finale : contrôle avant production et test de charge
