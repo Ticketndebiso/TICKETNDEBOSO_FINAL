@@ -66,7 +66,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "TicketNdeBiso-Scan-$VERSION_NAME.apk"
           ls -la *.apk
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: TicketNdeBiso-Scan-${{ env.VERSION_NAME }}
           path: android/TicketNdeBiso-Scan-*.apk
