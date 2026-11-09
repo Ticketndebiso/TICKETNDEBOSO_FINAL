@@ -138,7 +138,7 @@ check(r.status === 429 && /assistance/.test(r.json.error) && (await status(C)).a
 
 // ----- Suppression du compte : dossier et images effacés -----
 const D = client(B);
-await D('POST', '/api/public/register', { name: 'Hôte Supprimé', phone: '0993099777', password: 'Supprime-Moi-2026x', acceptPrivacy: true });
+await D('POST', '/api/public/register', { name: 'Hôte Supprimé', phone: '0993099777', email: 'supprime@example.cd', password: 'Supprime-Moi-2026x', acceptPrivacy: true });
 await verifyAll();
 const Did = db().users.find(u => u.name === 'Hôte Supprimé').id;
 check((await D('POST', '/api/host/kyc', body({ idNumber: 'DEL123456' }))).status === 201 && db().media.filter(m => m.userId === Did).length === 2, 'dossier avant suppression : 2 images');

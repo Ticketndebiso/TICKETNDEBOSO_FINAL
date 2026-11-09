@@ -325,7 +325,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
 
       {user?.mustVerify?.length ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-label="Vérifiez votre compte">
-          <VerifyAccount user={user} onUserChange={onAuthenticated} onLogout={onLogout} />
+          <VerifyAccount user={user} onUserChange={onAuthenticated} onLogout={onLogout} googleClientId={catalog?.googleClientId} />
         </div>
       ) : null}
       {checkout && catalog && user && !user.mustVerify?.length && (
@@ -464,8 +464,8 @@ const AuthModal: React.FC<{ mode: 'login' | 'register'; reason?: string; account
           <label className="block text-xs font-bold text-slate-700">{organizer ? 'Téléphone' : 'Téléphone (sert d\'identifiant)'}
             <input id="reg-phone" required inputMode="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} className={`${input} font-mono`} placeholder="0812345678" />
           </label>
-          <label className="block text-xs font-bold text-slate-700">{organizer ? 'E-mail (sert d\'identifiant)' : 'E-mail (facultatif)'}
-            <input id="reg-email" type="email" required={organizer} autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} className={input} />
+          <label className="block text-xs font-bold text-slate-700">{organizer ? 'E-mail (sert d\'identifiant)' : 'E-mail (Gmail de préférence) : un lien de confirmation vous y sera envoyé'}
+            <input id="reg-email" type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} className={input} />
           </label>
           <label className="block text-xs font-bold text-slate-700">Mot de passe
             <input id="reg-password" type="password" required autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} className={input} />

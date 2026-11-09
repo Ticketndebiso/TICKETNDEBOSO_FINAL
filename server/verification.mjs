@@ -1,15 +1,17 @@
 // server/verification.mjs — vérification des comptes inscrits en ligne.
-//   Client       : numéro de téléphone (code à 6 chiffres par SMS).
-//   Organisateur : téléphone (SMS) ET adresse e-mail (code par e-mail).
+//   3.0.0 : la vérification par SMS est REMPLACÉE par un lien de vérification envoyé par e-mail (Gmail compris),
+//   ou par « Vérifier avec Google » (le compte Google doit avoir la même adresse e-mail).
+//   Client et organisateur : adresse e-mail seulement. Le numéro de téléphone reste une coordonnée (Mobile Money,
+//   SMS d'invitations) mais n'est plus vérifié par SMS.
 // Tant qu'il reste une vérification à faire, le compte peut se connecter mais rien d'autre (ni achat, ni contrat,
 // ni événement). Les comptes créés avant cette fonction, et le personnel créé par l'administrateur, ne sont pas
 // concernés (pas de champ verifyRequired).
 //
-// Codes : 6 chiffres tirés au hasard, conservés sous forme d'empreinte (jamais en clair), valables 10 minutes,
-// 5 essais par code ; un renvoi toutes les 60 s au plus, 5 envois par heure et par canal.
+// Lien : jeton aléatoire de 256 bits, conservé sous forme d'empreinte (jamais en clair), à usage unique, valable
+// 24 heures ; un renvoi toutes les 60 s au plus, 5 envois par heure.
 import crypto from 'node:crypto';
 
-export const CODE_TTL_MS = 10 * 60_000;
+export const CODE_TTL_MS = 24 * 3600_000; // durée de validité du lien (24 h)
 export const MAX_TRIES = 5;
 export const RESEND_COOLDOWN_MS = 60_000;
 export const MAX_SENDS_PER_HOUR = 5;
@@ -18,9 +20,10 @@ export const UNVERIFIED_TAKEOVER_MS = 30 * 60_000;
 
 const digest = (userId, channel, code) => crypto.createHash('sha256').update(`${userId}|${channel}|${code}`).digest('hex');
 
-/** Vérifications encore à faire (« phone », « email »). */
+/** Vérifications encore à faire. Seul « email » existe depuis la 3.0.0 : une ancienne exigence « phone » devient « email ». */
 export function pendingChannels(u) {
-  return (u?.verifyRequired || []).filter(c => !(c === 'phone' ? u.phoneVerifiedAt : u.emailVerifiedAt));
+  const need = new Set((u?.verifyRequired || []).map(c => (c === 'phone' ? 'email' : c)));
+  return need.has('email') && !u.emailVerifiedAt ? ['email'] : [];
 }
 
 /** Destination masquée affichée à l'utilisateur (« +243 81•••••78 », « p•••@kinevents.cd »). */
@@ -39,14 +42,14 @@ export function maskedDestination(u, channel) {
  */
 export function issueCode(d, userId, channel, now = Date.now()) {
   const u = d.users.find(x => x.id === userId);
-  if (!u || !pendingChannels(u).includes(channel)) return { error: 'Rien à vérifier sur ce canal.', status: 400 };
+  if (!u || channel !== 'email' || !pendingChannels(u).includes(channel)) return { error: 'Rien à vérifier : ce compte est déjà vérifié.', status: 400 };
   const v = (u.verifyCodes && u.verifyCodes[channel]) || {};
   const sends = (v.sends || []).filter(t => now - t < 3600_000);
   if (v.lastSent && now - v.lastSent < RESEND_COOLDOWN_MS) {
-    return { error: 'Un code vient d\'être envoyé : patientez avant d\'en demander un autre.', status: 429, retryInS: Math.ceil((RESEND_COOLDOWN_MS - (now - v.lastSent)) / 1000) };
+    return { error: 'Un lien vient d\'être envoyé : patientez avant d\'en demander un autre.', status: 429, retryInS: Math.ceil((RESEND_COOLDOWN_MS - (now - v.lastSent)) / 1000) };
   }
-  if (sends.length >= MAX_SENDS_PER_HOUR) return { error: `${MAX_SENDS_PER_HOUR} codes envoyés en une heure : réessayez plus tard.`, status: 429, retryInS: Math.ceil((3600_000 - (now - sends[0])) / 1000) };
-  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+  if (sends.length >= MAX_SENDS_PER_HOUR) return { error: `${MAX_SENDS_PER_HOUR} liens envoyés en une heure : réessayez plus tard.`, status: 429, retryInS: Math.ceil((3600_000 - (now - sends[0])) / 1000) };
+  const code = crypto.randomBytes(32).toString('base64url'); // jeton du lien (256 bits)
   u.verifyCodes = { ...(u.verifyCodes || {}), [channel]: { hash: digest(u.id, channel, code), exp: now + CODE_TTL_MS, tries: 0, lastSent: now, sends: [...sends, now] } };
   return { code };
 }
@@ -58,26 +61,40 @@ export function sendFailed(d, userId, channel) {
   if (v) u.verifyCodes = { ...u.verifyCodes, [channel]: { ...v, lastSent: 0, hash: null } };
 }
 
-/** Vérifie un code (dans une transaction) : renvoie { ok } ou { error, status } ; les essais ratés sont comptés. */
-export function checkCode(d, userId, channel, code, now = Date.now()) {
+/** Vérifie le lien (jeton reçu par e-mail) dans une transaction : { ok } ou { error, status }. À usage unique. */
+export function checkCode(d, userId, channel, token, now = Date.now()) {
   const u = d.users.find(x => x.id === userId);
-  if (!u || !pendingChannels(u).includes(channel)) return { error: 'Rien à vérifier sur ce canal.', status: 400 };
-  const v = u.verifyCodes?.[channel];
-  if (!v?.hash) return { error: 'Demandez d\'abord un code.', status: 400 };
-  if (now > v.exp) return { error: 'Code expiré : demandez-en un nouveau.', status: 400 };
-  if (v.tries >= MAX_TRIES) return { error: 'Trop d\'essais : demandez un nouveau code.', status: 429 };
-  const given = String(code ?? '').replace(/\D/g, '');
-  const ok = given.length === 6 && crypto.timingSafeEqual(Buffer.from(digest(u.id, channel, given)), Buffer.from(v.hash));
+  if (!u || channel !== 'email' || !pendingChannels(u).includes('email')) return { error: 'Ce lien n\'est plus valable : le compte est peut-être déjà vérifié.', status: 400 };
+  const v = u.verifyCodes?.email;
+  if (!v?.hash) return { error: 'Ce lien n\'est plus valable : demandez-en un nouveau.', status: 400 };
+  if (now > v.exp) return { error: 'Lien expiré : demandez-en un nouveau.', status: 400 };
+  if (v.tries >= MAX_TRIES) return { error: 'Trop d\'essais : demandez un nouveau lien.', status: 429 };
+  const given = String(token ?? '');
+  const ok = /^[A-Za-z0-9_-]{43}$/.test(given) && crypto.timingSafeEqual(Buffer.from(digest(u.id, 'email', given)), Buffer.from(v.hash));
   if (!ok) {
-    u.verifyCodes = { ...u.verifyCodes, [channel]: { ...v, tries: v.tries + 1 } };
-    const left = MAX_TRIES - v.tries - 1;
-    return { error: left > 0 ? `Code incorrect (${left} essai${left > 1 ? 's' : ''} restant${left > 1 ? 's' : ''}).` : 'Code incorrect : demandez un nouveau code.', status: 400 };
+    u.verifyCodes = { ...u.verifyCodes, email: { ...v, tries: v.tries + 1 } };
+    const left = MAX_TRIES - (v.tries + 1);
+    return { error: `Lien invalide : utilisez le dernier lien reçu ou demandez-en un nouveau (${left} essai${left > 1 ? 's' : ''} restant${left > 1 ? 's' : ''}).`, status: 400 };
   }
-  const at = new Date(now).toISOString();
-  if (channel === 'phone') u.phoneVerifiedAt = at; else u.emailVerifiedAt = at;
-  const rest = { ...u.verifyCodes };
-  delete rest[channel];
-  u.verifyCodes = Object.keys(rest).length ? rest : undefined;
+  u.emailVerifiedAt = new Date(now).toISOString();
+  u.emailVerifiedBy = 'lien';
+  u.verifyCodes = undefined; // jeton consommé : à usage unique
+  return { ok: true };
+}
+
+/** Vérification par Google : le compte Google doit avoir la MÊME adresse e-mail (déjà vérifiée par Google). */
+export function verifyWithGoogle(d, userId, google, now = Date.now()) {
+  const u = d.users.find(x => x.id === userId);
+  if (!u) return { error: 'Compte introuvable.', status: 404 };
+  if (!pendingChannels(u).includes('email')) return { error: 'Ce compte est déjà vérifié.', status: 400 };
+  const mine = String(u.email || '').trim().toLowerCase();
+  if (!mine) return { error: 'Ajoutez d\'abord votre adresse e-mail.', status: 400 };
+  if (String(google.email || '').toLowerCase() !== mine) return { error: 'Ce compte Google n\'a pas la même adresse e-mail que votre compte Ticket Nde Biso. Utilisez le lien reçu par e-mail ou changez d\'adresse.', status: 409 };
+  if (d.users.some(x => x.id !== u.id && x.googleSub && x.googleSub === google.sub)) return { error: 'Ce compte Google est déjà lié à un autre compte.', status: 409 };
+  u.emailVerifiedAt = new Date(now).toISOString();
+  u.emailVerifiedBy = 'google';
+  u.googleSub = google.sub;
+  u.verifyCodes = undefined;
   return { ok: true };
 }
 
@@ -86,8 +103,9 @@ export function markVerified(d, userId, channel, by, now = Date.now()) {
   const u = d.users.find(x => x.id === userId);
   if (!u) return false;
   const at = new Date(now).toISOString();
-  if (channel === 'phone') u.phoneVerifiedAt = at; else u.emailVerifiedAt = at;
-  if (u.verifyCodes?.[channel]) { const rest = { ...u.verifyCodes }; delete rest[channel]; u.verifyCodes = Object.keys(rest).length ? rest : undefined; }
+  if (channel === 'phone') u.phoneVerifiedAt = at;
+  u.emailVerifiedAt = at; // une ancienne exigence « téléphone » devient « e-mail » : la vérification manuelle lève les deux
+  u.verifyCodes = undefined;
   u.verifiedManuallyBy = by;
   return true;
 }
@@ -102,11 +120,10 @@ export function canTakeOver(d, u, now = Date.now()) {
   return true;
 }
 
-/** Textes des messages. */
-export function messageFor(channel, code, brand = 'Ticket Nde Biso') {
-  if (channel === 'phone') return `${brand} : votre code de vérification est ${code} (valable 10 min). Ne le communiquez à personne.`;
+/** Texte de l'e-mail de vérification : un lien à ouvrir (le jeton n'est jamais affiché seul). */
+export function messageFor(channel, link, brand = 'Ticket Nde Biso') {
   return {
-    subject: `${brand} — votre code de vérification`,
-    text: `Bonjour,\n\nVotre code de vérification ${brand} est : ${code}\n\nIl est valable 10 minutes. Saisissez-le sur le site pour confirmer votre adresse e-mail.\nSi vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n\n${brand}`,
+    subject: `${brand} — confirmez votre adresse e-mail`,
+    text: `Bonjour,\n\nPour valider votre compte ${brand}, ouvrez ce lien puis appuyez sur « Confirmer » :\n\n${link}\n\nLe lien est valable 24 heures et ne sert qu'une fois.\nSi vous n'êtes pas à l'origine de cette demande, ignorez ce message : aucun compte ne sera validé.\n\n${brand}`,
   };
 }

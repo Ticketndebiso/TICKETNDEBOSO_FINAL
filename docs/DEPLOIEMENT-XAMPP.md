@@ -67,7 +67,7 @@ Adresses pendant le test :
 | Téléphone sur le même Wi-Fi | http://ADRESSE-IP-DU-PC:3000 (commande `ipconfig`) ; autorisez Node.js dans le pare-feu Windows si Windows le demande (réseau **privé** seulement) |
 | Données dans phpMyAdmin | base `ticketndebiso`, tables `tnb_…` (ne les modifiez pas à la main) |
 
-En mode test, les **codes SMS et e-mail** de vérification s'affichent dans la fenêtre noire du serveur, et les paiements sont **simulés** (signalé à l’étape du paiement).
+En mode test, les **liens de vérification** (e-mail) s'affichent dans la fenêtre noire du serveur, et les paiements sont **simulés** (signalé à l’étape du paiement).
 
 ### 5. Ce qu'il faut tester
 

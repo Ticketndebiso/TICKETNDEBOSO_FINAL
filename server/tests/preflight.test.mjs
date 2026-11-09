@@ -5,9 +5,9 @@ import { check, finish } from './qa-outils.mjs';
 
 const good = { APP_ENV: 'production', NODE_ENV: 'production', SETUP_CODE: 'Kinshasa-Gombe-2026-code', COOKIE_SECURE: 'true', PUBLIC_URL: 'https://billets.exemple.cd', TRUST_PROXY: 'true', REQUIRE_2FA: 'true', PAYMENT_PROVIDER: 'flexpay', FLEXPAY_ENV: 'live', FLEXPAY_MERCHANT: 'm', FLEXPAY_TOKEN: 't', VERIFICATION: 'off', MYSQL_URL: 'mysql://tnb:UnMotDePasseLongEtUnique1@db:3306/tnb', TNB_DATA_KEY: 'a3f9c1d27b8e4f60915ac2e7d4b8f013a3f9c1d27b8e4f60915ac2e7d4b8f013', BACKUP_DIR: '/b', BACKUP_MIRROR_DIR: '/m' };
 let r = preflight(good);
-check(r.blocking.length === 0 && r.warnings.length === 2, 'configuration saine (avertissements attendus : VERIFICATION=off et pas de SMS) : prête', r);
+check(r.blocking.length === 0 && r.warnings.length === 3, 'configuration saine (avertissements attendus : VERIFICATION=off, pas de SMS, pas de Google) : prête', r);
 r = preflight({ ...good, SMS_PROVIDER: 'webhook', SMS_WEBHOOK_URL: 'https://sms.exemple.cd/send' });
-check(r.blocking.length === 0 && r.warnings.length === 1, 'avec un service SMS configuré : l\'avertissement SMS disparaît');
+check(r.blocking.length === 0 && r.warnings.length === 2, 'avec un service SMS configuré : l\'avertissement SMS disparaît');
 check(preflight({ ...good, PUBLIC_URL: 'https://192.168.1.5' }).warnings.some(w => /adresse privée/.test(w)), 'PUBLIC_URL privée : avertie (les liens SMS ne s\'ouvriraient pas)');
 check(preflight({ ...good, GOOGLE_CLIENT_ID: 'faux' }).warnings.some(w => /GOOGLE_CLIENT_ID/.test(w)) && !preflight({ ...good, GOOGLE_CLIENT_ID: '123-abc.apps.googleusercontent.com' }).warnings.some(w => /GOOGLE_CLIENT_ID/.test(w)), 'GOOGLE_CLIENT_ID : forme contrôlée');
 const broken = (k, v) => preflight({ ...good, [k]: v }).blocking.length > 0;

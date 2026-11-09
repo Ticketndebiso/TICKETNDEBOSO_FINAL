@@ -71,7 +71,7 @@ export async function newClient(B) {
   cliSeq++;
   const c = client(B);
   const n = String(cliSeq).padStart(4, '0');
-  const r = await c('POST', '/api/public/register', { name: `Client QA ${n}`, phone: `09930${n.padStart(5, '0')}`, password: `Client-QA-${n}-x`, acceptPrivacy: true });
+  const r = await c('POST', '/api/public/register', { name: `Client QA ${n}`, phone: `09930${n.padStart(5, '0')}`, email: `qa${n}@example.cd`, password: `Client-QA-${n}-x`, acceptPrivacy: true });
   if (r.status !== 201) throw new Error(`register ${r.status} ${JSON.stringify(r.json)}`);
   return c;
 }

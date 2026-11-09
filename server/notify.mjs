@@ -138,13 +138,13 @@ export function createNotifier(env = process.env, { strict = false, log = consol
     : env.SMS_PROVIDER === 'webhook' ? /^https:\/\//.test(env.SMS_WEBHOOK_URL || '') || (!strict && /^http:\/\//.test(env.SMS_WEBHOOK_URL || '')) : false;
   const mailConfigured = !!(env.SMTP_HOST && env.MAIL_FROM);
   let mode = String(env.VERIFICATION || '').toLowerCase();
-  if (!['on', 'console', 'off'].includes(mode)) mode = strict || (smsConfigured && mailConfigured) ? 'on' : 'console';
+  if (!['on', 'console', 'off'].includes(mode)) mode = strict || mailConfigured ? 'on' : 'console';
   const problems = [];
   if (mode === 'on') {
-    if (!smsConfigured) problems.push('SMS : choisissez SMS_PROVIDER=africastalking (AT_USERNAME, AT_API_KEY) ou SMS_PROVIDER=webhook (SMS_WEBHOOK_URL en https).');
+    // 3.0.0 : la vérification des comptes se fait par lien e-mail ou Google ; le SMS reste utile aux invitations (avertissement du contrôle préalable).
     if (!mailConfigured) problems.push('E-mail : SMTP_HOST et MAIL_FROM obligatoires (SMTP_USER, SMTP_PASSWORD selon votre messagerie).');
   }
-  if (strict && mode === 'console') problems.push('VERIFICATION=console est interdit en exploitation (les codes s\'afficheraient dans le journal).');
+  if (strict && mode === 'console') problems.push('VERIFICATION=console est interdit en exploitation (les liens s\'afficheraient dans le journal).');
   const sms = async (to, text) => {
     if (mode === 'console') { log.log?.(`[VÉRIFICATION — MODE TEST] SMS pour ${to} : ${text}`); return; }
     if (env.SMS_PROVIDER === 'africastalking') return africasTalking(env, to, text);
@@ -159,7 +159,7 @@ export function createNotifier(env = process.env, { strict = false, log = consol
       user: env.SMTP_USER, pass: env.SMTP_PASSWORD, from: env.MAIL_FROM, to, subject, text,
     });
   };
-  const describe = mode === 'off' ? 'désactivée' : mode === 'console' ? 'MODE TEST (codes affichés dans ce journal)' : `SMS ${env.SMS_PROVIDER}, e-mail ${env.SMTP_HOST}`;
+  const describe = mode === 'off' ? 'désactivée' : mode === 'console' ? 'MODE TEST (liens affichés dans ce journal)' : `e-mail ${env.SMTP_HOST}${smsConfigured ? `, SMS ${env.SMS_PROVIDER}` : ''}`;
   // E-mails de service (demandes de reversement au service financier) : possibles dès que SMTP est configuré,
   // même si la vérification des comptes est désactivée.
   const mailReady = mode === 'console' || mailConfigured;
