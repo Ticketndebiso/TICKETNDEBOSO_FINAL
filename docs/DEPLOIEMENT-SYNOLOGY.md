@@ -2,6 +2,9 @@
 
 Version 2.4.1 · 13 octobre 2026
 
+> **Note (3.0.0)** : ce guide a été écrit pour la version 2.4.1. Les étapes d'installation restent valables ; pour les nouveautés (contrôle de configuration, `mettre-a-jour.sh`, `verifier-deploiement.sh`, invitations) et le test limité, voir [DEPLOIEMENT.md](DEPLOIEMENT.md) et [TEST-LIMITE-3.0.0.md](TEST-LIMITE-3.0.0.md).
+
+
 Ce guide met Ticket Nde Biso en ligne, en HTTPS, sur un Synology DS923+ sous DSM 7.4.1, avec MySQL et des sauvegardes automatiques, uniquement depuis l'interface DSM (sans ligne de commande).
 
 ## 1. Vue d'ensemble

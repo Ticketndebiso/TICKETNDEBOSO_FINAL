@@ -2,6 +2,9 @@
 
 Version 2.4.4 · 13 octobre 2026
 
+> **Note (3.0.0)** : ce guide a été écrit pour la version 2.4.4. Les étapes d'installation restent valables ; pour les nouveautés (contrôle de configuration, `mettre-a-jour.sh`, `verifier-deploiement.sh`, invitations) et le test limité, voir [DEPLOIEMENT.md](DEPLOIEMENT.md) et [TEST-LIMITE-3.0.0.md](TEST-LIMITE-3.0.0.md).
+
+
 XAMPP fournit la base de données (MariaDB) et, pour la mise en ligne, le serveur web Apache. L'application elle-même tourne avec **Node.js**, que XAMPP ne contient pas. Le même dossier sert aux deux usages : `demarrer-xampp.bat` pour le test en local, `demarrer-xampp.bat en-ligne` et la tâche planifiée pour la mise en ligne.
 
 | | Test en local | En ligne |

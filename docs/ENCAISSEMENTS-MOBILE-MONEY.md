@@ -1,6 +1,6 @@
 # Encaisser par Mobile Money : choix, normes et contrôles
 
-Version 2.13.0 · 29 octobre 2026
+Version 3.0.0 · 9 novembre 2026
 
 Ticket Nde Biso encaisse **uniquement par Mobile Money**, par l'intermédiaire d'un agrégateur agréé (FlexPay). Ce document dit pourquoi c'est le bon choix pour la RDC, ce que l'application contrôle déjà, ce qui reste à obtenir de l'agrégateur, et ce que vous devez faire chaque jour.
 
