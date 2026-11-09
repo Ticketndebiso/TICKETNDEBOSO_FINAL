@@ -452,7 +452,7 @@ le site en service. Limiter l'accès à phpMyAdmin / DSM / SSH aux seuls adminis
 
 ## 3 quater. Invitations numériques sans compte (2.13.0)
 
-Parcours évalué étape par étape par `securite-invitations.test.mjs` (94 vérifications, 0 échec) :
+Parcours évalué étape par étape par `securite-invitations.test.mjs` (96 vérifications, 0 échec) :
 
 1. **Création publique** : consentement obligatoire, validation stricte, image contrôlée (contenu réel), pollution de prototype impossible, corps limité, en-tête anti-CSRF exigé, limitation par adresse.
 2. **Lien personnel** : jeton signé (HMAC), jamais stocké en clair, comparaison à temps constant ; un autre organisateur ne voit, ne modifie ni ne supprime rien (IDOR) ; il n'ouvre aucune route d'administration ; le compte invité ne se connecte pas.

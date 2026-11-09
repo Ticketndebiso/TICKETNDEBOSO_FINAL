@@ -234,12 +234,15 @@ class ScanActivity : AppCompatActivity() {
         val name = pass?.optString("holderName").orEmpty()
         val tier = listOfNotNull(pass?.optString("tierName")?.ifBlank { null }, pass?.optString("passCode")?.ifBlank { null }).joinToString(" · ")
         when (r.optString("outcome")) {
-            "valid_entry" -> showResult(Tone.OK, "ENTRÉE OK", name, tier)
+            "valid_entry" -> showResult(Tone.OK, if (r.optBoolean("invitation")) "INVITATION OK" else "ENTRÉE OK", name,
+                tier + if (r.optBoolean("declined")) "\nCet invité avait DÉCLINÉ sa présence : vérifiez son identité." else "")
             "fraud_duplicate" -> showResult(Tone.WARN, "DÉJÀ ENTRÉ", name,
                 "Billet déjà scanné le ${formatDate(r.optString("previousCheckIn"))}" +
                     (pass?.optString("checkedInGate")?.ifBlank { null }?.let { " — $it" } ?: "") + "\n$tier")
             "blacklisted" -> showResult(Tone.KO, "BILLET BLOQUÉ", name, "Annulé ou bloqué par l'organisateur.\n$tier")
             else -> when {
+                r.optBoolean("tooEarly") -> showResult(Tone.WARN, "TROP TÔT", name, "Invitation : l'entrée ouvre 12 h avant l'événement${r.optString("entryOpensAt").ifBlank { null }?.let { " (à partir du ${formatDate(it)})" } ?: ""}.\nNe laissez pas entrer pour l'instant.")
+                r.optBoolean("tooLate") -> showResult(Tone.KO, "INVITATION EXPIRÉE", name, "L'événement est terminé depuis plus de 48 h : entrée refusée.")
                 r.optBoolean("wrongGate") -> showResult(Tone.KO, "MAUVAIS PORTIQUE", name, r.optString("gateMessage").ifBlank { "Veuillez vous présenter au portique : ${r.optString("expectedGate")} pour un scan sécurisé." })
                 r.optBoolean("testPass") -> showResult(Tone.KO, "BILLET DE TEST", name, "Acheté en mode test (paiement simulé) : non valable.")
                 r.optBoolean("eventCancelled") -> showResult(Tone.KO, "ÉVÉNEMENT ANNULÉ", name, "Billet annulé et remboursable : entrée refusée.\n${pass?.optString("eventTitle")}")
@@ -279,13 +282,27 @@ class ScanActivity : AppCompatActivity() {
             pass.status == "valid" && pass.uid !in store.usedLocally() && store.expectedGates(pass).let { ex -> ex.isNotEmpty() && ex.none { it.equals(gate, ignoreCase = true) } } ->
                 showResult(Tone.KO, "MAUVAIS PORTIQUE", pass.holderName, "Veuillez vous présenter au portique : ${store.expectedGates(pass).joinToString(" ou ")} pour un scan sécurisé.")
             pass.status == "blacklisted" || pass.status == "cancelled" -> showResult(Tone.KO, "BILLET BLOQUÉ", pass.holderName, pass.tierName)
+            // 3.0.0 : fenêtre d'entrée des invitations (12 h avant, 48 h après), vérifiée aussi hors ligne.
+            pass.invitation && pass.status == "valid" && windowState(pass.eventDate) < 0 -> showResult(Tone.WARN, "TROP TÔT", pass.holderName, "Invitation : l'entrée ouvre 12 h avant l'événement.\nNe laissez pas entrer pour l'instant.\n(hors ligne)")
+            pass.invitation && pass.status == "valid" && windowState(pass.eventDate) > 0 -> showResult(Tone.KO, "INVITATION EXPIRÉE", pass.holderName, "L'événement est terminé depuis plus de 48 h.\n(hors ligne)")
             pass.status == "used" || pass.uid in store.usedLocally() -> showResult(Tone.WARN, "DÉJÀ ENTRÉ", pass.holderName, "${pass.tierName} · ${pass.code}\n(hors ligne)")
             else -> {
                 store.enqueue(pass, code, if (sig != null) raw.trim() else null, gate, isoNow())
-                showResult(Tone.OK, "ENTRÉE OK", pass.holderName, "${pass.tierName} · ${pass.code}$suffix")
+                showResult(Tone.OK, if (pass.invitation) "INVITATION OK" else "ENTRÉE OK", pass.holderName,
+                    "${pass.tierName} · ${pass.code}$suffix" + if (pass.declined) "\nCet invité avait DÉCLINÉ sa présence : vérifiez son identité." else "")
             }
         }
         updateStatus()
+    }
+
+    /** -1 : avant l'ouverture (12 h avant), 1 : après la fermeture (48 h après), 0 : dans la fenêtre ou date inconnue. */
+    private fun windowState(eventDate: String): Int {
+        if (eventDate.isBlank()) return 0
+        val t = runCatching {
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.parse(eventDate.take(19))?.time
+        }.getOrNull() ?: return 0
+        val now = System.currentTimeMillis()
+        return when { now < t - 12 * 3600_000L -> -1; now > t + 48 * 3600_000L -> 1; else -> 0 }
     }
 
     /** Signature contenue dans le QR (null pour un code tapé à la main). */

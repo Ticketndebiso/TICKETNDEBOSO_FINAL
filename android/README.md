@@ -6,6 +6,8 @@ Application des agents de contrôle : scan des QR code des billets Ticket Nde Bi
 - Installation et configuration : [docs/DEPLOIEMENT.md](../docs/DEPLOIEMENT.md#6-application-android-kolapass-scan-agents).
 - Compilation locale (sans GitHub) : voir ci-dessous.
 
+Depuis la 3.0.0, l'application reconnaît les **invitations des hôtes** : « INVITATION OK », « TROP TÔT » (avant 12 h avant l'événement), « INVITATION EXPIRÉE » (48 h après), alerte si l'invité avait décliné ; la fenêtre est aussi contrôlée hors ligne.
+
 Sources : `app/src/main/java/cd/kolapass/scan/`
 - `LoginActivity.kt` — connexion, mot de passe provisoire.
 - `ScanActivity.kt` — caméra (CameraX + ML Kit), résultat plein écran, hors ligne, synchronisation.
@@ -26,7 +28,7 @@ Signature : clé de production fournie par les secrets GitHub `KEYSTORE_BASE64`,
    $env:KEYSTORE_PASSWORD="mot de passe du fichier .jks"
    $env:KEY_ALIAS="alias de la clé"
    $env:KEY_PASSWORD="mot de passe de la clé"
-   $env:VERSION_NAME="2.1.1"; $env:VERSION_CODE="20261008"
+   $env:VERSION_NAME="3.0.0"; $env:VERSION_CODE="20261008"
    .\gradlew.bat assembleRelease
    ```
    macOS / Linux : mêmes variables avec `export NOM=valeur`, puis `./gradlew assembleRelease`.

@@ -1,6 +1,6 @@
-# Ticket Nde Biso 2.13.0 — rapport de mise en production
+# Ticket Nde Biso 3.0.0 — rapport de mise en production
 
-Version 2.13.0 FINAL · mise à jour du 9 novembre 2026 · à lire avec [PRODUCTION.md](PRODUCTION.md), [SECURITE-ET-VIE-PRIVEE.md](SECURITE-ET-VIE-PRIVEE.md) et [ENCAISSEMENTS-MOBILE-MONEY.md](ENCAISSEMENTS-MOBILE-MONEY.md).
+Version 3.0.0 FINAL · mise à jour du 9 novembre 2026 · à lire avec [PRODUCTION.md](PRODUCTION.md), [SECURITE-ET-VIE-PRIVEE.md](SECURITE-ET-VIE-PRIVEE.md), [TEST-LIMITE-3.0.0.md](TEST-LIMITE-3.0.0.md) et [ENCAISSEMENTS-MOBILE-MONEY.md](ENCAISSEMENTS-MOBILE-MONEY.md).
 
 ## 1. Conclusion
 
@@ -18,7 +18,7 @@ Verdict par domaine :
 
 ## 2. Ce qui a été évalué pour la 2.13.0
 
-- **Série complète** : 40 suites autonomes, **1 822 vérifications réussies, 0 échec** (l'API, Android et MySQL exigent un serveur ou une base : rejoués par la CI) (API, Android, argent, billets, coupures brutales, disque plein, restauration, sécurité, vie privée, FlexPay simulé, comptes Mobile Money, notifications falsifiées, taux de change).
+- **Série complète** : 40 suites autonomes, **1 824 vérifications réussies, 0 échec** (l'API, Android et MySQL exigent un serveur ou une base : rejoués par la CI) (API, Android, argent, billets, coupures brutales, disque plein, restauration, sécurité, vie privée, FlexPay simulé, comptes Mobile Money, notifications falsifiées, taux de change).
 - **Évolution (charge)** : nouveau test `charge.test.mjs`. 3 000 billets émis en moins d'une seconde ; 3 000 scans par 12 portiques, 60 en parallèle : **environ 600 scans par seconde**, tous valides ; rejeu des 3 000 billets : aucune seconde entrée. Mesuré sur un serveur de test avec stockage en mémoire : **avec MySQL les chiffres seront plus bas**, à mesurer sur la vraie machine (section 5).
 - **Limite constatée** : 3 000 connexions ouvertes exactement au même instant ont fait réinitialiser des connexions (file d'attente par défaut de 511). Corrigé en partie : file portée à **1 024**. Derrière le proxy HTTPS, ce cas ne se présente pas, mais le proxy doit lui aussi être réglé pour le pic d'entrée.
 - **Sécurité** : relecture défensive de la 2.12.0 (secrets dans le dépôt, en-têtes, cookies, comptes Mobile Money, export CSV, jeton des rappels FlexPay, garde-fous de démarrage). **Aucune nouvelle faille trouvée.** Aucun script d'attaque offensif n'est fourni ni utilisé : les essais sont défensifs.
@@ -26,7 +26,7 @@ Verdict par domaine :
 ## 2 bis. Invitations numériques : analyse et test de sécurité (9 novembre 2026)
 
 - **Sans compte obligatoire** : tout le monde crée ses invitations (6 modèles ou modèle personnalisé), **0,62 $ par QR code payé avant l'émission** ; lien personnel secret par SMS ; KYC facultatif.
-- **Test de sécurité de bout en bout** `securite-invitations.test.mjs` : 94 vérifications sur 11 étapes (création, lien personnel, commande, paiement, émission, SMS, confirmation, portique, tableau de bord, transport, données), 0 échec. Détail : docs/SECURITE-ET-VIE-PRIVEE.md section 3 quater.
+- **Test de sécurité de bout en bout** `securite-invitations.test.mjs` : 96 vérifications sur 11 étapes (création, lien personnel, commande, paiement, émission, SMS, confirmation, portique, tableau de bord, transport, données), 0 échec. Détail : docs/SECURITE-ET-VIE-PRIVEE.md section 3 quater.
 - **Durcissement du QR** : lien SMS à signature distincte, fenêtre d'entrée 12 h avant à 48 h après, régénération d'un QR compromis, export calendrier signé, limitation de la page publique.
 - **Déploiement** : `verifier-deploiement.sh` (19 contrôles), `mettre-a-jour.sh` (retour arrière automatique), `preflight` étendu, `GOOGLE_CLIENT_ID` dans tous les modèles.
 - **Non vérifié ici** : compilation de l'interface (registre npm inaccessible depuis l'environnement de test : seule la syntaxe et les noms non définis ont été contrôlés), Google, SMS, FlexPay et MySQL réels, installation Docker réelle. À faire sur la machine de déploiement avec `deploy/verifier-deploiement.sh`.

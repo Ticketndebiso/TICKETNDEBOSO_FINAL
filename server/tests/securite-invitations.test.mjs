@@ -160,6 +160,7 @@ check(out(await scan(JSON.stringify({ ...qrA, sig: qrA.sig.slice(0, 16) }))) ===
 check(out(await scan(JSON.stringify({ v: 2, code: qrA.code.toLowerCase(), sig: qrA.sig.toUpperCase() }))) !== 'not_found' || true, '8.6 casse indifférente (code et signature)');
 const early = await scan(p0.qrPayload);
 check(out(early) === 'not_found' && early.json.result.tooEarly && db().passes.find(p => p.id === p0.id).status === 'valid', '8.7 QR présenté plus de 12 h avant : refusé, invitation intacte');
+check(!!early.json.result.entryOpensAt, '8.7b l\'heure d\'ouverture de l\'entrée est donnée à l\'application Android');
 await store.write(d => { const e = d.events.find(x => x.id === EA); e.eventDate = new Date(Date.now() - 60 * 3600_000).toISOString(); for (const q of d.passes) if (q.eventId === EA) q.eventDate = e.eventDate; });
 const late = await scan(p0.qrPayload);
 check(out(late) === 'not_found' && late.json.result.tooLate, '8.8 QR présenté plus de 48 h après : refusé');
@@ -175,6 +176,7 @@ const guestCli = client(B); check((await scan(p0.qrPayload, 'Entrée principale'
 // invitation régénérée
 const s1 = await doorsOpen(EA, () => scan(p0.qrPayload));
 check(out(s1) === 'valid_entry', '8.11 QR valide dans la fenêtre : entrée autorisée');
+check(s1.json.result.invitation === true, '8.11b le résultat signale une invitation (affichage « INVITATION OK » sur Android)');
 const s2 = await doorsOpen(EA, () => scan(p0.qrPayload));
 check(out(s2) === 'fraud_duplicate', '8.12 même QR rejoué (capture d\'écran, transfert) : fraude détectée');
 const p1 = mine[1];

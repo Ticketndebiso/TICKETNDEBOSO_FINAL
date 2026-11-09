@@ -305,7 +305,7 @@ export function agentPassView(p, offlineAllowed = true, fullName = true) {
     eventId: p.eventId, eventTitle: p.eventTitle, eventDate: p.eventDate, venue: p.venue,
     tierName: p.tierName, holderName: fullName ? p.holderName : initialsOf(p.holderName), status: p.status, checkedInAt: p.checkedInAt, checkedInGate: p.checkedInGate,
     checkedInBy: p.checkedInBy, blacklistReason: p.blacklistReason, rangeIndex: p.rangeIndex, batchNumber: p.batchNumber,
-    isBatchTicket: p.isBatchTicket, isInvitation: p.isInvitation, testPayment: p.testPayment, scanAttempts: p.scanAttempts,
+    isBatchTicket: p.isBatchTicket, isInvitation: p.isInvitation, hostInvitation: p.hostInvitation || undefined, rsvpStatus: p.hostInvitation ? (p.rsvp?.status || '') : undefined, testPayment: p.testPayment, scanAttempts: p.scanAttempts,
     offlineGate: p.offlineGate,
     qrSignature: '', holderPhone: '', pricePaidUSD: 0,
   };
@@ -1009,7 +1009,7 @@ export function scan(db, u, body, opts = {}) {
   // 2.13.0 : un QR d'invitation n'ouvre qu'une fenêtre autour de l'événement (12 h avant, 48 h après).
   if (pass.hostInvitation && pass.status === 'valid' && passEvent?.eventDate) {
     const t = Date.parse(passEvent.eventDate), now = Date.parse(at);
-    if (now < t - 12 * 3600_000) { log('invalid_unknown', `Invitation présentée trop tôt (entrée ouverte 12 h avant ${new Date(t).toLocaleString('fr-FR', { timeZone: 'Africa/Kinshasa' })})`, pass); return { outcome: 'not_found', pass, tooEarly: true }; }
+    if (now < t - 12 * 3600_000) { log('invalid_unknown', `Invitation présentée trop tôt (entrée ouverte 12 h avant ${new Date(t).toLocaleString('fr-FR', { timeZone: 'Africa/Kinshasa' })})`, pass); return { outcome: 'not_found', pass, tooEarly: true, entryOpensAt: new Date(t - 12 * 3600_000).toISOString() }; }
     if (now > t + 48 * 3600_000) { log('invalid_unknown', 'Invitation présentée trop tard (événement terminé depuis plus de 48 h)', pass); return { outcome: 'not_found', pass, tooLate: true }; }
   }
   pass.scanAttempts = (pass.scanAttempts || 0) + 1;
@@ -1031,7 +1031,7 @@ export function scan(db, u, body, opts = {}) {
     if (b) b.scannedCount = (b.scannedCount || 0) + 1;
   }
   log('granted', `Entrée autorisée — ${pass.tierName}${pass.rangeIndex ? ` (N° ${pass.rangeIndex})` : ''}${pass.hostInvitation && pass.rsvp?.status === 'declined' ? ' — avait DÉCLINÉ sa présence' : ''}`, pass);
-  return { outcome: 'valid_entry', pass, offlineUnauthorized: offlineUnauthorized || undefined };
+  return { outcome: 'valid_entry', pass, invitation: pass.hostInvitation || undefined, declined: (pass.hostInvitation && pass.rsvp?.status === 'declined') || undefined, offlineUnauthorized: offlineUnauthorized || undefined };
 }
 
 /** Scans faits hors connexion, rejoués dans l'ordre chronologique. */
