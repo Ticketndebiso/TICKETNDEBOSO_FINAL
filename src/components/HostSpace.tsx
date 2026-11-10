@@ -81,7 +81,7 @@ const GuestStart: React.FC<{ onStarted: (token: string) => void }> = ({ onStarte
         <p className="mt-2 text-sm font-black text-slate-950">{cfg ? `${usd(cfg.priceUSD)} par invitation (par QR code), payés en Mobile Money avant l'émission.` : ''}</p>
         <ol className="mx-auto mt-3 max-w-xl space-y-1 text-left text-xs text-slate-700">
           <li>1. Décrivez votre événement (gratuit ou payant à l'entrée).</li>
-          <li>2. Choisissez un des 6 modèles de la plateforme, ou créez le vôtre.</li>
+          <li>2. Choisissez un des 10 modèles de la plateforme, ou créez le vôtre.</li>
           <li>3. Ajoutez vos invités, par groupe (table) ou un par un.</li>
           <li>4. Payez : les invitations sont émises et envoyées par SMS. Vous suivez les réponses et la présence avec votre lien personnel.</li>
         </ol>

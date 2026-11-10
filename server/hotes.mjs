@@ -299,7 +299,7 @@ export function hostEventsView(db, u) {
 // ---------------------------------------------------------------------------
 // Modèle PERSONNALISÉ : l'hôte compose lui-même la carte de son événement (couleurs, décor, police, icône, titre, mot)
 // ---------------------------------------------------------------------------
-export const DESIGN_PATTERNS = ['plain', 'frame', 'floral', 'confetti', 'lines', 'grid', 'minimal'];
+export const DESIGN_PATTERNS = ['plain', 'frame', 'floral', 'confetti', 'lines', 'grid', 'minimal', 'sparkles'];
 export const DESIGN_FONTS = ['sans', 'serif', 'script'];
 export const DESIGN_ICONS = ['💍', '💐', '🌸', '🕊️', '❤️', '🎉', '🎂', '🎈', '🥂', '✨', '👑', '🎤', '🎓', '💼', '🤝', '🏆', '🌍', '🌟', '🎶', '🪩', '🍾', '📅', '🏛️', '☀️'];
 const HEX = /^#[0-9a-fA-F]{6}$/;

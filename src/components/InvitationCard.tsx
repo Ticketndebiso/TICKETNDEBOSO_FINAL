@@ -14,6 +14,7 @@ export function patternStyle(pattern: string | undefined, accent: string): React
     case 'lines': return { backgroundImage: `repeating-linear-gradient(135deg, ${accent}18 0 2px, transparent 2px 14px)` };
     case 'confetti': return { backgroundImage: `radial-gradient(${accent} 3px, transparent 3.5px), radial-gradient(#ffffffaa 2px, transparent 2.5px), radial-gradient(#34d399 2.5px, transparent 3px)`, backgroundSize: '58px 58px, 41px 41px, 73px 73px', backgroundPosition: '0 0, 20px 30px, 40px 10px' };
     case 'floral': return { backgroundImage: `radial-gradient(circle at 12% 8%, ${accent}33 0 38px, transparent 39px), radial-gradient(circle at 92% 14%, ${accent}2a 0 30px, transparent 31px), radial-gradient(circle at 88% 92%, ${accent}33 0 44px, transparent 45px), radial-gradient(circle at 6% 88%, ${accent}2a 0 28px, transparent 29px)` };
+    case 'sparkles': return { backgroundImage: `radial-gradient(${accent} 1.6px, transparent 2px), radial-gradient(#ffffffcc 1.2px, transparent 1.6px), radial-gradient(${accent}99 2.4px, transparent 3px)`, backgroundSize: '64px 64px, 47px 47px, 91px 91px', backgroundPosition: '0 0, 22px 31px, 40px 12px', opacity: 0.55 };
     default: return {};
   }
 }
