@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 3.0.6 — modèles d'invitation sophistiqués
+
+Trois nouveaux modèles : **Art Déco Or** (treillis doré sur vert profond), **Damas Bordeaux** (motif damassé) et **Or et Noir** (feuille d'or pour les galas). Double cadre, coins ornés et titre doré dégradé. Treize modèles au total (cinq pour le mariage). Contrastes de couleurs vérifiés par les tests (4,5:1 au moins).
+
 ## Nouveautés 3.0.5 — faire-part plus vivant
 
 Apparition en douceur des sections, ornements d'angle, titre « Invitation » scintillant, cœur du calendrier qui bat, tracé animé, compte à rebours (« Dans N jours »), jour de la semaine, bouton **Ajouter à mon agenda** (.ics) et bouton **Appeler** pour le contact. Toutes les animations respectent le réglage « réduire les animations » de l'appareil.

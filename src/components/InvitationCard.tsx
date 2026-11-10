@@ -16,9 +16,15 @@ export function patternStyle(pattern: string | undefined, accent: string): React
     case 'confetti': return { backgroundImage: `radial-gradient(${accent} 3px, transparent 3.5px), radial-gradient(#ffffffaa 2px, transparent 2.5px), radial-gradient(#34d399 2.5px, transparent 3px)`, backgroundSize: '58px 58px, 41px 41px, 73px 73px', backgroundPosition: '0 0, 20px 30px, 40px 10px' };
     case 'floral': return { backgroundImage: `radial-gradient(circle at 12% 8%, ${accent}33 0 38px, transparent 39px), radial-gradient(circle at 92% 14%, ${accent}2a 0 30px, transparent 31px), radial-gradient(circle at 88% 92%, ${accent}33 0 44px, transparent 45px), radial-gradient(circle at 6% 88%, ${accent}2a 0 28px, transparent 29px)` };
     case 'sparkles': return { backgroundImage: `radial-gradient(${accent} 1.6px, transparent 2px), radial-gradient(#ffffffcc 1.2px, transparent 1.6px), radial-gradient(${accent}99 2.4px, transparent 3px)`, backgroundSize: '64px 64px, 47px 47px, 91px 91px', backgroundPosition: '0 0, 22px 31px, 40px 12px', opacity: 0.55 };
+    case 'deco': return { backgroundImage: `repeating-linear-gradient(45deg, ${accent}1f 0 1px, transparent 1px 22px), repeating-linear-gradient(-45deg, ${accent}1f 0 1px, transparent 1px 22px), radial-gradient(ellipse at 50% 0%, ${accent}30, transparent 55%)` };
+    case 'damask': return { backgroundImage: `radial-gradient(ellipse 9px 15px at 50% 50%, ${accent}2e 0 70%, transparent 74%), radial-gradient(circle at 50% 50%, ${accent}22 0 3px, transparent 4px), radial-gradient(ellipse 9px 15px at 50% 50%, ${accent}2e 0 70%, transparent 74%)`, backgroundSize: '44px 64px, 44px 64px, 44px 64px', backgroundPosition: '0 0, 22px 32px, 22px 32px' };
+    case 'foil': return { backgroundImage: `linear-gradient(115deg, transparent 28%, ${accent}22 42%, #ffffff1c 50%, ${accent}22 58%, transparent 72%), radial-gradient(${accent}55 1px, transparent 1.6px)`, backgroundSize: '100% 100%, 26px 26px' };
     default: return {};
   }
 }
+/** Décors encadrés d'un double filet et de coins ornés. */
+const FRAMED = ['frame', 'deco', 'damask', 'foil'];
+const GOLD_TITLE = ['deco', 'damask', 'foil'];
 export const fontOf = (f?: string) => FONT[f || 'sans'] || FONT.sans;
 
 export interface InvitationData {
@@ -94,7 +100,7 @@ export const InvitationCard: React.FC<{ inv: Pick<InvitationData, 'guestName' | 
         {/* Filigrane discret du logo Ticket Nde Biso dans la carte */}
         <img aria-hidden alt="" src="/logo-tnb.svg" className="pointer-events-none absolute left-1/3 top-1/2 h-64 w-64 -translate-x-1/2 -translate-y-1/2 opacity-[0.035]" />
         {pattern === 'minimal' && <div aria-hidden className="absolute inset-x-0 top-0 h-2" style={{ background: c.accent }} />}
-        {pattern === 'frame' && (
+        {FRAMED.includes(pattern) && (
           <>
             <div aria-hidden className="pointer-events-none absolute inset-2.5 rounded-lg" style={{ border: `1.5px solid ${c.accent}` }} />
             <div aria-hidden className="pointer-events-none absolute inset-4 rounded-md" style={{ border: `1px solid ${c.accent}66` }} />
@@ -111,7 +117,7 @@ export const InvitationCard: React.FC<{ inv: Pick<InvitationData, 'guestName' | 
               <span className="text-[11px] font-bold uppercase tracking-[0.28em]" style={{ color: c.accent }}>{event.category}</span></p>
             <Ornament color={c.accent} className="mt-2 @xl:mx-0" />
             {/* 1. Intitulé de l'invitation */}
-            <h2 className="mt-3 break-words" style={display}>{event.title}</h2>
+            <h2 className="mt-3 break-words" style={GOLD_TITLE.includes(pattern) ? { ...display, color: 'transparent', backgroundImage: `linear-gradient(100deg, ${c.accent} 0%, #ffffff 45%, ${c.accent} 100%)`, WebkitBackgroundClip: 'text', backgroundClip: 'text', textShadow: 'none' } : display}>{event.title}</h2>
             {/* 2. Organisateur */}
             <p className="mt-1.5 text-sm opacity-90">Organisé par <strong>{event.organizerName}</strong></p>
           </div>

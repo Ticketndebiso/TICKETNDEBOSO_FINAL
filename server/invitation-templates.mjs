@@ -8,7 +8,7 @@
 // « Organisé par … » (l'organisateur) et le pied de page TNB « Entrée contrôlée par Ticket Nde Biso ».
 //
 // Variables du message : {invite} {evenement} {date} {heure} {lieu} {organisateur} {lien}
-export const INVITATION_TEMPLATE_VERSION = 3; // 2 (3.0.0) : couleurs au contraste conforme (4,5:1 au moins), décor et filigrane TNB
+export const INVITATION_TEMPLATE_VERSION = 4; // 2 (3.0.0) : couleurs au contraste conforme (4,5:1 au moins), décor et filigrane TNB
 
 export const INVITATION_TEMPLATES = [
   {
@@ -48,7 +48,7 @@ export const INVITATION_TEMPLATES = [
     message: 'Bonjour {invite}, c\'est un honneur de vous compter parmi nos invités à « {evenement} », le {date} à {heure}, à {lieu}. Votre accès personnel : {lien}',
   },
   // ----- Modèles pour les hôtes (invitations numériques payantes) : utilisables tels quels, un par grande occasion. -----
-  // pattern : décor de la carte (frame, floral, confetti, lines, minimal, grid, sparkles) ; font : serif, script ou sans ; host : proposé aux hôtes.
+  // pattern : décor de la carte (frame, floral, confetti, lines, minimal, grid, sparkles, deco, damask, foil) ; font : serif, script ou sans ; host : proposé aux hôtes.
   {
     id: 'mariage-royal', host: true, name: 'Élégance Classique', category: 'mariage', occasion: 'Mariage', icon: '💍', pattern: 'frame', font: 'serif',
     title: 'Nous avons la joie de vous convier à notre mariage',
@@ -110,10 +110,29 @@ export const INVITATION_TEMPLATES = [
     colors: { from: '#ffffff', to: '#f1f5f9', accent: '#1d4ed8', text: '#0f172a' },
     message: 'Bonjour {invite}, {organisateur} vous invite à « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
   },
+  // ----- 3.0.6 : modèles sophistiqués (décors Art déco, damas et feuille d'or ; doubles cadres, titre doré) -----
+  {
+    id: 'mariage-art-deco', host: true, name: 'Art Déco Or', category: 'mariage', occasion: 'Mariage', icon: '🪞', pattern: 'deco', font: 'serif',
+    title: 'Le plaisir de vous convier à notre mariage',
+    colors: { from: '#0b1d1a', to: '#133530', accent: '#e8c872', text: '#fdf8ea' },
+    message: 'Bonjour {invite}, {organisateur} a l\'honneur de vous convier à son mariage « {evenement} », le {date} à {heure}, à {lieu}. Tenue de cérémonie souhaitée. Votre invitation personnelle : {lien}',
+  },
+  {
+    id: 'mariage-damas-bordeaux', host: true, name: 'Damas Bordeaux', category: 'mariage', occasion: 'Mariage', icon: '🌹', pattern: 'damask', font: 'serif',
+    title: 'Deux familles, une seule fête',
+    colors: { from: '#4a0e1e', to: '#7a1b34', accent: '#f3d9a4', text: '#fff7ee' },
+    message: 'Bonjour {invite}, {organisateur} vous convie à son mariage « {evenement} », le {date} à {heure}, à {lieu}. Votre présence nous honorera. Votre invitation personnelle : {lien}',
+  },
+  {
+    id: 'gala-or-noir', host: true, name: 'Or et Noir', category: 'soiree', occasion: 'Soirée de gala', icon: '🥇', pattern: 'foil', font: 'serif',
+    title: 'Soirée de gala sur invitation',
+    colors: { from: '#0a0a0a', to: '#1c1917', accent: '#f5d77a', text: '#fafaf9' },
+    message: 'Bonjour {invite}, {organisateur} vous convie à la soirée « {evenement} », le {date} à {heure}, à {lieu}. Tenue de gala exigée. Votre invitation personnelle : {lien}',
+  },
 ];
 
 export const templateById = id => INVITATION_TEMPLATES.find(t => t.id === id) || null;
-/** Modèles proposés aux hôtes (dix : trois pour le mariage, deux pour les fêtes, deux pour le gala et la soirée, conférence, affaires, standard). */
+/** Modèles proposés aux hôtes (treize : cinq pour le mariage, deux pour les fêtes, trois pour le gala et la soirée, conférence, affaires, standard). */
 export const HOST_TEMPLATES = INVITATION_TEMPLATES.filter(t => t.host);
 /** Habillage envoyé à la carte (jamais le message interne). */
 export const templateView = t => ({ id: t.id, name: t.name, icon: t.icon, title: t.title, colors: t.colors, pattern: t.pattern || 'plain', font: t.font || 'sans', occasion: t.occasion || null });

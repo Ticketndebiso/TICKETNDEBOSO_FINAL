@@ -412,9 +412,9 @@ check(await rv('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' }) === 40
 // ============ Dix modèles prêts à l'emploi ============
 {
   const tpls = (await hostC('GET', '/api/host/me')).json.templates;
-  check(tpls.length === 10 && new Set(tpls.map(x => x.id)).size === 10, 'dix modèles proposés aux hôtes, identifiants distincts', tpls.map(x => x.id));
+  check(tpls.length === 13 && new Set(tpls.map(x => x.id)).size === 13, 'treize modèles proposés aux hôtes, identifiants distincts', tpls.map(x => x.id));
   check(tpls.every(x => x.name && x.icon && x.title && x.pattern && x.font && x.colors.from && x.colors.to && x.colors.accent && x.colors.text && !('message' in x)), 'chaque modèle : nom, icône, titre, couleurs, décor, police (sans message interne)');
-  check(['Mariage', 'Fêtes', 'Soirée de gala', 'Conférence', 'Réunion d\'affaires'].every(c => tpls.some(x => x.occasion === c)) && tpls.filter(x => x.occasion === 'Mariage').length === 3, 'un modèle au moins par catégorie (trois pour le mariage)');
+  check(['Mariage', 'Fêtes', 'Soirée de gala', 'Conférence', 'Réunion d\'affaires'].every(c => tpls.some(x => x.occasion === c)) && tpls.filter(x => x.occasion === 'Mariage').length === 5, 'un modèle au moins par catégorie (cinq pour le mariage)');
   const contrast = c => { const L = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0); }; const a = L(c.text), b = L(c.from); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
   check(tpls.every(x => contrast(x.colors) >= 4.5), 'lisibilité : texte et fond de chaque modèle contrastés (≥ 4,5)', tpls.map(x => [x.id, contrast(x.colors).toFixed(1)]));
   const ev3 = (await hostC('POST', '/api/host/events', eventBody({ title: 'Test modèles', imageDataUrl: undefined }))).json.event;
@@ -432,7 +432,7 @@ check(await rv('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' }) === 40
     const pv = await fetch(`${B}/api/public/rsvp?c=${ps.passCode}&s=${ps.rsvpSig}`).then(z => z.json());
     seenTpl.push(pv.invitation.card.template.id === x.id && pv.invitation.card.template.pattern === x.pattern && pv.invitation.card.template.font === x.font);
   }
-  check(seenTpl.length === 10 && seenTpl.every(Boolean), 'la carte de l\'invité reprend le modèle choisi (couleurs, décor, police)');
+  check(seenTpl.length === 13 && seenTpl.every(Boolean), 'la carte de l\'invité reprend le modèle choisi (couleurs, décor, police)');
   rr = await hostC('POST', `/api/host/events/${ev3.id}/orders`, { mode: 'individual', guests: [{ name: 'Par Défaut', phone: '0811000003' }] });
   const pd = await pay(hostC, rr.json.order);
   check(rr.json.order.template === 'mariage-royal', 'sans choix : modèle par défaut de la catégorie (Mariage → Mariage royal)');
@@ -441,6 +441,8 @@ check(await rv('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' }) === 40
 }
 
 // ============ Modèle personnalisé ============
+// Treize modèles commandés un à un ont épuisé la limite d'actions sensibles (40 par minute et par adresse) : on attend la fenêtre suivante.
+await new Promise(r => setTimeout(r, 61_000));
 {
   const evC = (await hostC('POST', '/api/host/events', eventBody({ title: 'Mon mariage sur mesure', imageDataUrl: undefined }))).json.event;
   const me2 = (await hostC('GET', '/api/host/me')).json;
@@ -458,7 +460,7 @@ check(await rv('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' }) === 40
   x = await put(good);
   check(x.status === 200 && x.json.design.colors.from === '#14532d' && x.json.design.heading === 'Notre union, votre présence', 'modèle personnalisé enregistré');
   x = await hostC('POST', `/api/host/events/${evC.id}/orders`, { mode: 'individual', template: 'custom', guests: [{ name: 'Invité Sur Mesure', phone: '0812000002' }] });
-  check(x.status === 201 && x.json.order.template === 'custom', 'commande avec le modèle personnalisé');
+  check(x.status === 201 && x.json.order.template === 'custom', 'commande avec le modèle personnalisé', x.json);
   const po = await pay(hostC, x.json.order);
   const pp = db().passes.find(p => p.orderId === po.id);
   let v = await fetch(`${B}/api/public/rsvp?c=${pp.passCode}&s=${pp.rsvpSig}`).then(z => z.json());

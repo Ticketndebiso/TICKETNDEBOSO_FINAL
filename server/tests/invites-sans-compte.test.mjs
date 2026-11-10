@@ -46,7 +46,7 @@ check((await call('GET', '/api/host/me', undefined, 'n.importe')).status === 401
 check((await call('GET', '/api/host/me', undefined, `${gu.id}.${'a'.repeat(32)}`)).status === 401, 'bonne identité, mauvaise signature : refusé');
 check((await call('GET', '/api/host/me', undefined, `${T}x`)).status === 401, 'signature altérée : refusé');
 const me = await call('GET', '/api/host/me', undefined, T);
-check(me.status === 200 && me.json.guest === true && me.json.events.length === 1 && me.json.templates.length === 10 && me.json.priceUSD === 0.62, 'lien valide : espace de l\'organisateur (6 modèles, 0,62 $)', me.json);
+check(me.status === 200 && me.json.guest === true && me.json.events.length === 1 && me.json.templates.length === 13 && me.json.priceUSD === 0.62, 'lien valide : espace de l\'organisateur (6 modèles, 0,62 $)', me.json);
 const noCsrf = await fetch(`${B}/api/host/events/${EID}/cancel`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-host-token': T }, body: '{}' });
 check(noCsrf.status === 403, 'écriture sans en-tête anti-CSRF : refusée');
 
