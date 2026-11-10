@@ -22,7 +22,7 @@ import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed, verifyWithGoogle } from './verification.mjs';
 import { createVisitCounter } from './visits.mjs';
 import { HOST_TEMPLATES, templateView, hostByToken, startGuestHost, regenerateQr, rsvpIcs, pendingManageSms, markManageSms, requestManageLink, purgeAbandonedGuests, invitationRevenue, invitationRevenueCsv } from './hotes.mjs';
-import { withdrawKyc, revokeKyc, kycOwnView, kycDecisionSms, KYC_CHECKS, saveHostDesign, removeHostDesign, DESIGN_PATTERNS, DESIGN_FONTS, DESIGN_ICONS, updateHostEvent, cancelHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
+import { withdrawKyc, revokeKyc, kycOwnView, kycDecisionSms, KYC_CHECKS, saveHostDesign, removeHostDesign, DESIGN_PATTERNS, DESIGN_FONTS, DESIGN_ICONS, updateHostEvent, cancelHostEvent, closeHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
 import { auditActions, auditCsv, searchAudit, verifyAudit, withAuditContext } from './audit.mjs';
 import { FilterError } from './filters.mjs';
 import { archiveOverview, buildArchive, commitArchive, readArchiveFile, restoreArchive, writeArchiveFile } from './archives.mjs';
@@ -926,13 +926,14 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (r.notified) dispatchInviteSms().catch(() => {});
       return send(res, 200, { ...r, event: hostEventsView(store.read(), user).find(e => e.id === hostEvOne[1]) });
     }
-    const hostEvAct = /^\/api\/host\/events\/([\w-]+)\/(cancel|remind)$/.exec(p);
+    const hostEvAct = /^\/api\/host\/events\/([\w-]+)\/(cancel|remind|close)$/.exec(p);
     if (hostEvAct && m === 'POST') {
       const { user } = await hostAuth(req);
       const body = await readBody(req);
       const r = await store.write(d => {
         const u = d.users.find(x => x.id === user.id);
         if (hostEvAct[2] === 'cancel') { const x = cancelHostEvent(d, u, hostEvAct[1], body); return { cancelledInvitations: x.cancelledInvitations, abandonedOrders: x.abandonedOrders }; }
+        if (hostEvAct[2] === 'close') { const ev = closeHostEvent(d, u)(hostEvAct[1]); return { closed: true, status: ev.status }; }
         return remindPending(d, u, hostEvAct[1]);
       });
       dispatchInviteSms().catch(() => {});
