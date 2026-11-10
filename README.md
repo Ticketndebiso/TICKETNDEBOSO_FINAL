@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 3.0.5 — faire-part plus vivant
+
+Apparition en douceur des sections, ornements d'angle, titre « Invitation » scintillant, cœur du calendrier qui bat, tracé animé, compte à rebours (« Dans N jours »), jour de la semaine, bouton **Ajouter à mon agenda** (.ics) et bouton **Appeler** pour le contact. Toutes les animations respectent le réglage « réduire les animations » de l'appareil.
+
 ## Nouveautés 3.0.4 — éditeur de faire-part détaillé
 
 L'hôte peut désormais composer, en plus de la carte QR, une **page d'invitation complète** (mariage surtout) : filtre et contraste de la photo, ambiance de couleurs (9), mot des familles, texte d'accueil, thème/dress code, lieu et heure de la **cérémonie** et de la **réception** (avec bouton « Ouvrir dans Maps »), **programme** (12 étapes max), note de confirmation et contact, avec **aperçu en direct**. La page s'affiche sous la carte de l'invité (`/rsvp`). Non repris volontairement : musique, livre d'or, galerie photo supplémentaire. Tests : `server/tests/faire-part.test.mjs` (26 contrôles).

@@ -75,4 +75,8 @@ const filt = /FAIRE_FILTERS = \[([^\]]+)\]/.exec(hot)[1].match(/'(\w+)'/g).map(s
 check(filt.every(id => new RegExp(`\\b${id}\\b`).test(src)), 'filtres photo interface = serveur', filt);
 check(/https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/.test(src) && /encodeURIComponent/.test(src), 'lien Maps construit à partir de texte seulement (encodé)');
 check(!/dangerouslySetInnerHTML/.test(readFileSync(new URL('../../src/components/FairePart.tsx', import.meta.url), 'utf8')), 'faire-part : aucun HTML injecté');
+const fp = readFileSync(new URL('../../src/components/FairePart.tsx', import.meta.url), 'utf8');
+check(/prefers-reduced-motion:reduce/.test(fp), 'animations désactivées si l\'appareil demande moins de mouvement');
+check(/replace\(\/\[\^\\d\+\]\/g, ''\)/.test(fp), 'lien d\'appel : seuls chiffres et + conservés');
+check(/data:text\/calendar/.test(fp) && /encodeURIComponent\(ics\)/.test(fp), 'agenda .ics encodé, construit depuis le texte');
 finish();
