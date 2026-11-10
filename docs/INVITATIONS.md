@@ -131,6 +131,10 @@ L'onglet **Revenus invitations** (visible du Chef d'entreprise et de l'administr
 
 Règles : seules les commandes **payées** comptent ; les paiements simulés (mode test) sont comptés à part ; le Responsable commercial et l'Admin financier n'ont pas accès ; chaque consultation est inscrite au journal d'audit (les noms et téléphones sont des données personnelles). Routes : `GET /api/invitations/revenue` et `/api/invitations/revenue.csv`. Test : `npm run test:revenus-invitations` (28 vérifications).
 
+## Clôturer un événement (3.0.7)
+
+`POST /api/host/events/:id/close` : réservé au propriétaire, refusé avant la date de l'événement (on peut alors l'annuler), refusé pour un événement annulé ou déjà clôturé. L'événement passe à « terminé » (libère le quota d'événements actifs), plus aucune commande d'invitations n'est acceptée ; invitations, paiements et suivi restent consultables. L'action est écrite au journal d'audit. Pour les événements de billetterie, la clôture reste en deux temps (fin signalée par l'organisateur, déclarée par l'administrateur).
+
 ## Faire-part détaillé (3.0.4)
 
 Champ optionnel `faire` de l'événement (création et modification, `PATCH /api/host/events/:id`, `faire: null` pour effacer). Validation serveur (`cleanFaire`) : ambiance et filtre dans une liste fermée (défaut sinon), contraste 50–150, textes bornés (80 à 160 caractères) sans caractères de contrôle ni début `=`, `@`, `+`, heures `HH:MM`, programme trié, 12 étapes au plus. Le champ est renvoyé dans l'espace hôte et dans la page publique `/rsvp`. Le lien « Ouvrir dans Maps » est construit côté navigateur à partir du texte (encodé), jamais d'une URL fournie. Seul l'organisateur propriétaire peut modifier.

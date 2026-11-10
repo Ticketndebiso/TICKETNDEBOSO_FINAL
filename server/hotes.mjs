@@ -337,7 +337,7 @@ export const rsvpDeadlineOf = ev => new Date(Date.parse(ev.eventDate) - RSVP_DEA
 export function hostEventsView(db, u) {
   return db.events.filter(e => e.hostEvent && e.ownerId === u.id).map(e => {
     const ps = unwrap(db.passes).filter(p => p.eventId === e.id && p.status !== 'cancelled');
-    return { id: e.id, code: e.code, faire: e.faire || null, title: e.title, category: e.category, eventDate: e.eventDate, venue: e.venue, city: e.city, honorees: e.honorees, imageId: e.imageId, organizerName: e.organizerName, admission: e.admission || 'free', entryPriceUSD: e.entryPriceUSD || 0, invitationsAllowed: e.invitationsAllowed !== false, invitations: ps.length, rsvpDeadline: rsvpDeadlineOf(e), cancelled: !!e.cancelled };
+    return { id: e.id, code: e.code, faire: e.faire || null, title: e.title, category: e.category, eventDate: e.eventDate, venue: e.venue, city: e.city, honorees: e.honorees, imageId: e.imageId, organizerName: e.organizerName, admission: e.admission || 'free', entryPriceUSD: e.entryPriceUSD || 0, invitationsAllowed: e.invitationsAllowed !== false, invitations: ps.length, rsvpDeadline: rsvpDeadlineOf(e), cancelled: !!e.cancelled, closed: !!e.hostClosed, eventOver: Date.parse(e.eventDate) <= Date.now() };
   });
 }
 
@@ -756,6 +756,25 @@ export function updateHostEvent(db, u, id, body = {}) {
   if (changes.includes('eventDate')) for (const p of db.passes) if (p.eventId === ev.id && p.hostInvitation && p.sms) p.sms.reminderAt = undefined;
   audit(db, u, 'Événement d\'hôte modifié', `${ev.code} : ${changes.join(', ')}${notified ? ` — ${notified} invité(s) prévenu(s)` : ''}`);
   return { event: ev, changes, notified };
+}
+
+/**
+ * Clôture l'événement APRÈS sa date (3.0.7) : il passe à « terminé », ne compte plus parmi les événements actifs de l'hôte
+ * et n'accepte plus de nouvelles invitations. Les invitations existantes, les paiements et le suivi sont conservés
+ * (contrairement à l'annulation, qui invalide tout et prévient les invités).
+ */
+export function closeHostEvent(db, u) {
+  return (id) => {
+    requireHost(db, u);
+    const ev = myEvent(db, u, id);
+    if (ev.cancelled) throw new HttpError(409, 'Événement annulé : il ne se clôture pas.');
+    if (ev.hostClosed) throw new HttpError(409, 'Événement déjà clôturé.');
+    if (Date.parse(ev.eventDate) > Date.now()) throw new HttpError(409, 'L\'événement n\'a pas encore eu lieu : clôturez-le après sa date (avant, vous pouvez l\'annuler).');
+    ev.hostClosed = { at: nowIso(), by: u.id };
+    ev.status = 'completed';
+    audit(db, u, 'Événement d\'hôte clôturé', `${ev.code} ${ev.title}`);
+    return ev;
+  };
 }
 
 /** Annule l'événement : toutes les invitations deviennent invalides, les invités sont prévenus par SMS. Les invitations déjà payées ne sont pas remboursées. */

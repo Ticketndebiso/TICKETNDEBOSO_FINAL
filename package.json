@@ -24,6 +24,7 @@
     "test:kyc-hotes": "node server/tests/kyc-hotes.test.mjs",
     "test:invites-sans-compte": "node server/tests/invites-sans-compte.test.mjs",
     "test:faire-part": "node server/tests/faire-part.test.mjs",
+    "test:cloture-hote": "node server/tests/cloture-hote.test.mjs",
     "test:securite-invitations": "node server/tests/securite-invitations.test.mjs",
     "test:rendu": "node server/tests/rendu.test.mjs",
     "test:revenus-invitations": "node server/tests/revenus-invitations.test.mjs",

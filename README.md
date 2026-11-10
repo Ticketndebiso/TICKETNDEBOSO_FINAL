@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 3.0.7 — clôture d'un événement d'hôte
+
+Après la date, l'hôte peut **clôturer** son événement (bouton « Clôturer l'événement » dans le suivi) : il passe à « terminé », ne compte plus parmi ses événements actifs et n'accepte plus de nouvelles invitations ; le suivi, les invitations et les paiements sont conservés. Différent de l'annulation, qui invalide tout et prévient les invités. Test : `server/tests/cloture-hote.test.mjs`.
+
 ## Nouveautés 3.0.6 — modèles d'invitation sophistiqués
 
 Trois nouveaux modèles : **Art Déco Or** (treillis doré sur vert profond), **Damas Bordeaux** (motif damassé) et **Or et Noir** (feuille d'or pour les galas). Double cadre, coins ornés et titre doré dégradé. Treize modèles au total (cinq pour le mariage). Contrastes de couleurs vérifiés par les tests (4,5:1 au moins).
