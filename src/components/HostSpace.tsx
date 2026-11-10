@@ -5,10 +5,19 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, getHostToken, setGuestMode, setHostToken, type ServerUser } from '../lib/api';
 import { InvitationCard, fontOf, patternStyle, type CardTemplate } from './InvitationCard';
+import { FaireEditor } from './FaireEditor';
+import { emptyFaire, type Faire } from '../lib/faire';
+
+/** Faire-part à envoyer : étapes incomplètes retirées ; rien si l'hôte n'a rien changé aux valeurs par défaut. */
+const faireBody = (f: Faire, force = false): Faire | undefined => {
+  const out: Faire = { ...f, program: (f.program || []).filter(s => s.time && s.label) };
+  if (!out.program!.length) delete out.program;
+  return force || JSON.stringify(out) !== JSON.stringify(emptyFaire()) ? out : undefined;
+};
 
 type Kyc = { status: 'none' | 'pending' | 'approved' | 'rejected' | 'expired'; reason?: string; submittedAt?: string; decidedAt?: string; idExpiry?: string; attemptsLeft?: number; minAge?: number };
 interface Verif { enabled: boolean; mailReady: boolean; google: boolean; phone: { value: string; verified: boolean; pending: boolean }; email: { value: string; verified: boolean; pending: boolean }; kyc: string }
-interface HostEvent { id: string; cancelled?: boolean; code: string; title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string; organizerName: string; invitations: number; rsvpDeadline: string; admission?: 'free' | 'paid'; entryPriceUSD?: number; invitationsAllowed?: boolean }
+interface HostEvent { faire?: Faire | null; id: string; cancelled?: boolean; code: string; title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string; organizerName: string; invitations: number; rsvpDeadline: string; admission?: 'free' | 'paid'; entryPriceUSD?: number; invitationsAllowed?: boolean }
 type Template = CardTemplate;
 interface Design { colors: { from: string; to: string; accent: string; text: string }; pattern: string; font: string; icon: string; heading: string; note: string }
 interface Me { guest?: boolean; designOptions: { patterns: string[]; fonts: string[]; icons: string[] }; verification: Verif; kyc: Kyc; categories: string[]; idTypes: string[]; templates: Template[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; events: HostEvent[]; payment: { label: string; testMode: boolean; available: boolean } }
@@ -251,6 +260,7 @@ const EditEvent: React.FC<{ priceUSD: number; d: Dashboard; onDone: () => void; 
   const [acc, setAcc] = useState<Access>({ admission: e.admission || 'free', entryPriceUSD: e.entryPriceUSD ? String(e.entryPriceUSD) : '', invitationsAllowed: e.invitationsAllowed !== false });
   const local = (iso: string) => { const x = new Date(iso); const p = (n: number) => String(n).padStart(2, '0'); return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(x.getHours())}:${p(x.getMinutes())}`; };
   const [f, setF] = useState({ title: e.title, organizerName: e.organizerName, venue: e.venue, city: e.city, eventDate: local(e.eventDate), h1: e.honorees[0] || '', h2: e.honorees[1] || '', notify: true });
+  const [faire, setFaire] = useState<Faire>({ ...emptyFaire(), ...(e.faire || {}) });
   const [img, setImg] = useState('');
   const [rm, setRm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -265,6 +275,8 @@ const EditEvent: React.FC<{ priceUSD: number; d: Dashboard; onDone: () => void; 
         if (f.eventDate !== initialDate) body.eventDate = new Date(f.eventDate).toISOString();
         if (img) body.imageDataUrl = img;
         if (rm) body.removeImage = true;
+        const fb = faireBody(faire, !!e.faire);
+        if (fb && JSON.stringify(fb) !== JSON.stringify(e.faire || undefined)) body.faire = fb;
         const r = await api<{ changes: string[]; notified: number }>('PATCH', `/api/host/events/${e.id}`, body);
         setRes(`Modifié (${r.changes.join(', ')}).${r.notified ? ` ${r.notified} invité(s) prévenu(s) par SMS.` : ''}`); setTimeout(onDone, 1200);
       } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
@@ -280,6 +292,7 @@ const EditEvent: React.FC<{ priceUSD: number; d: Dashboard; onDone: () => void; 
         <label className="text-xs font-bold text-slate-700">À l'honneur (2)<input className={field} value={f.h2} onChange={x => setF({ ...f, h2: x.target.value })} /></label>
       </div>
       <AccessFields value={acc} onChange={setAcc} priceUSD={priceUSD} />
+      <FaireEditor value={faire} onChange={setFaire} event={{ ...e, honorees: [f.h1, f.h2].filter(Boolean), title: f.title, eventDate: new Date(f.eventDate || e.eventDate).toISOString(), venue: f.venue, city: f.city, organizerName: f.organizerName }} imageSrc={img || (rm ? undefined : (e.imageId ? `/api/public/media/${e.imageId}` : undefined))} note={d.design?.note} />
       <label className="block text-xs font-bold text-slate-700">Nouvelle photo (facultatif)<input type="file" accept="image/*" className="mt-1 block text-xs" onChange={async x => { const file = x.target.files?.[0]; if (file) { try { setImg(await readImage(file)); setRm(false); } catch (z: any) { setErr(z.message); } } }} /></label>
       {e.imageId && <label className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" checked={rm} onChange={x => setRm(x.target.checked)} /> Retirer la photo actuelle</label>}
       {d.totals.invitations > 0 && <label className="flex items-start gap-2 text-xs text-slate-700"><input type="checkbox" className="mt-0.5" checked={f.notify} onChange={x => setF({ ...f, notify: x.target.checked })} /> Prévenir les {d.totals.invitations} invité(s) par SMS si la date, le lieu ou l'intitulé change. Les QR codes restent valables.</label>}
@@ -357,6 +370,7 @@ const EventForm: React.FC<{ categories: string[]; priceUSD: number; hasEvents: b
   const [who, setWho] = useState({ name: '', phone: '', accept: false });
   const [f, setF] = useState({ category: categories[0], title: '', organizerName: '', venue: '', city: 'Kinshasa', eventDate: '', h1: '', h2: '' });
   const [acc, setAcc] = useState<Access>({ admission: 'free', entryPriceUSD: '', invitationsAllowed: true });
+  const [faire, setFaire] = useState<Faire>(emptyFaire());
   const [img, setImg] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -366,7 +380,7 @@ const EventForm: React.FC<{ categories: string[]; priceUSD: number; hasEvents: b
     <form className="space-y-3 rounded-2xl border-2 border-slate-200 bg-white p-4" onSubmit={async e => {
       e.preventDefault(); setBusy(true); setErr(null);
       try {
-        const ev = { category: f.category, title: f.title, organizerName: f.organizerName || undefined, venue: f.venue, city: f.city, eventDate: new Date(f.eventDate).toISOString(), honorees: [f.h1, two ? f.h2 : ''].filter(Boolean), imageDataUrl: img || undefined, ...accessBody(acc) };
+        const ev = { category: f.category, title: f.title, organizerName: f.organizerName || undefined, venue: f.venue, city: f.city, eventDate: new Date(f.eventDate).toISOString(), honorees: [f.h1, two ? f.h2 : ''].filter(Boolean), imageDataUrl: img || undefined, faire: faireBody(faire), ...accessBody(acc) };
         if (guest) { const r = await api<{ token: string }>('POST', '/api/public/invitations/start', { name: who.name, phone: who.phone, acceptPrivacy: who.accept, event: ev }); onStarted?.(r.token); return; }
         const r = await api<{ event: HostEvent }>('POST', '/api/host/events', ev);
         onCreated?.(r.event.id);
@@ -395,6 +409,7 @@ const EventForm: React.FC<{ categories: string[]; priceUSD: number; hasEvents: b
         <input type="file" accept="image/*" className="mt-1 block text-xs" onChange={async e => { const file = e.target.files?.[0]; if (file) { try { setImg(await readImage(file)); } catch (x: any) { setErr(x.message); } } }} />
       </label>
       {img && <img src={img} alt="Aperçu de la photo" className="h-28 rounded-xl object-cover" />}
+      <FaireEditor open={two} value={faire} onChange={setFaire} event={{ title: f.title || 'Mon événement', category: f.category, eventDate: f.eventDate ? new Date(f.eventDate).toISOString() : new Date(Date.now() + 30 * 86400_000).toISOString(), venue: f.venue, city: f.city, honorees: [f.h1, two ? f.h2 : ''].filter(Boolean), organizerName: f.organizerName || 'Organisateur' }} imageSrc={img || undefined} />
       <Err msg={err} />
       <div className="flex gap-2"><button disabled={busy || (!!guest && !who.accept)} className={btn}>{busy ? 'Création…' : guest ? 'Continuer' : 'Créer l\'événement'}</button>{hasEvents && <button type="button" className={btn2} onClick={() => setShow(false)}>Annuler</button>}</div>
     </form>
