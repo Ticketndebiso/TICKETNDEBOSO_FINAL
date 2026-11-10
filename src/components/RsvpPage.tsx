@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { InvitationCard, type InvitationData } from './InvitationCard';
+import { FairePart } from './FairePart';
+import { hasFaire } from '../lib/faire';
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Kinshasa' });
 
@@ -33,6 +35,7 @@ export const RsvpPage: React.FC = () => {
   return (
     <main className="min-h-screen bg-slate-100 px-4 py-6">
       <InvitationCard inv={inv} />
+      {hasFaire(inv.event.faire) && <div className="mt-6"><FairePart event={inv.event} guestName={inv.guestName} note={inv.card.note} /></div>}
       {!inv.cancelled && inv.entryWindow && <p className="mx-auto mt-3 max-w-md text-center text-[11px] text-slate-600">Ce QR code est personnel et valable une seule fois, de {new Date(inv.entryWindow.from).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kinshasa' })} à {new Date(inv.entryWindow.to).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Kinshasa' })}. Ne le publiez pas et ne le transférez pas.</p>}
       {!inv.cancelled && <p className="mt-2 text-center"><a className="text-xs font-bold text-emerald-800 underline" href={`/api/public/rsvp/ics?c=${encodeURIComponent(inv.passCode)}&s=${encodeURIComponent(q.get('s') || '')}`}>Ajouter à mon calendrier</a></p>}
       <section className="mx-auto mt-5 w-full max-w-md rounded-2xl bg-white p-4 text-center shadow" aria-live="polite">

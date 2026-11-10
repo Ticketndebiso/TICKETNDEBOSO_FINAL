@@ -3,6 +3,7 @@
 //   4. photo de la ou des personnes à l'honneur  5. QR code et date de l'événement
 import React from 'react';
 import { SvgQrCode } from './SvgQrCode';
+import { imageFilter, type Faire } from '../lib/faire';
 
 export interface CardTemplate { id: string; name: string; icon: string; title: string; colors: { from: string; to: string; accent: string; text: string }; pattern?: string; font?: string; occasion?: string | null }
 
@@ -28,7 +29,7 @@ export interface InvitationData {
   deadline: string;
   late: boolean;
   cancelled: boolean;
-  event: { title: string; category: string; eventDate: string; venue: string; city: string; organizerName: string; honorees: string[]; imageId: string | null; admission?: 'free' | 'paid'; entryPriceUSD?: number };
+  event: { title: string; category: string; eventDate: string; venue: string; city: string; organizerName: string; honorees: string[]; imageId: string | null; admission?: 'free' | 'paid'; entryPriceUSD?: number; faire?: Faire | null };
   card: { template: CardTemplate; note?: string; confirmation: string };
   qrPayload: string | null;
   passCode: string;
@@ -119,7 +120,7 @@ export const InvitationCard: React.FC<{ inv: Pick<InvitationData, 'guestName' | 
             {/* 4. Photo de la ou des personnes à l'honneur */}
             {event.imageId && (
               <img src={`/api/public/media/${event.imageId}`} alt={event.honorees.length ? `À l'honneur : ${event.honorees.join(' et ')}` : 'Photo de l\'événement'}
-                className="h-44 w-full rounded-md border-4 object-cover shadow-lg @xl:h-36 @xl:w-40 @xl:shrink-0" style={{ borderColor: c.accent }} />
+                className="h-44 w-full rounded-md border-4 object-cover shadow-lg @xl:h-36 @xl:w-40 @xl:shrink-0" style={{ borderColor: c.accent, filter: imageFilter(event.faire) }} />
             )}
             <div className="min-w-0 flex-1">
               {event.honorees.length > 0 && <p className="mb-2 text-lg font-black" style={{ color: c.accent, ...(tpl.font === 'script' ? { fontSize: '1.8rem', fontWeight: 700 } : {}) }}>{event.honorees.join(' & ')}</p>}

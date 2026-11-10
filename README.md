@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 3.0.4 — éditeur de faire-part détaillé
+
+L'hôte peut désormais composer, en plus de la carte QR, une **page d'invitation complète** (mariage surtout) : filtre et contraste de la photo, ambiance de couleurs (9), mot des familles, texte d'accueil, thème/dress code, lieu et heure de la **cérémonie** et de la **réception** (avec bouton « Ouvrir dans Maps »), **programme** (12 étapes max), note de confirmation et contact, avec **aperçu en direct**. La page s'affiche sous la carte de l'invité (`/rsvp`). Non repris volontairement : musique, livre d'or, galerie photo supplémentaire. Tests : `server/tests/faire-part.test.mjs` (26 contrôles).
+
 ## Nouveautés 3.0.3 — galerie de dix modèles d'invitation
 
 - Quatre nouveaux modèles (**Bleu Prestige**, **Anniversaire Prestige**, **Éclat du Soir** avec décor d'étincelles, **Essentiel Moderne**) et deux renommés (**Élégance Classique**, **Célébration Joyeuse**) : la galerie des hôtes passe de 6 à 10 modèles, tous au contraste conforme. Les invitations déjà créées gardent leur modèle (identifiants inchangés).

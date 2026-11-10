@@ -236,6 +236,50 @@ function requireHost(db, u) {
 // ---------------------------------------------------------------------------
 export const MAX_ENTRY_PRICE_USD = 10000;
 /** Accès de l'événement : entrée gratuite (« free ») ou payante (« paid », prix d'entrée réglé sur place) ; les invitations numériques, elles, restent payantes (0,62 $). */
+// ---------------------------------------------------------------------------
+// Faire-part détaillé (3.0.4) : page d'invitation riche de l'événement (inspirée d'un éditeur de faire-part) :
+// ambiance de couleurs, rendu des photos, lieux de la cérémonie et de la réception, programme, thème, contact.
+// Tout est du texte court nettoyé (jamais du HTML) ; les liens « Ouvrir dans Maps » sont construits par l'écran
+// à partir de l'adresse, sans adresse web saisie par l'utilisateur.
+export const FAIRE_AMBIANCES = ['classique', 'africain', 'tradition', 'moderne', 'religieux', 'minimal', 'boheme', 'royal', 'champetre'];
+export const FAIRE_FILTERS = ['natural', 'bright', 'warm', 'bw'];
+export const FAIRE_MAX_STEPS = 12;
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+function cleanPlace(x, field) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return undefined;
+  const time = String(x.time ?? '').trim();
+  if (time && !HHMM.test(time)) throw new HttpError(400, `${field} : heure au format HH:MM (ex. 15:30).`);
+  const o = { label: clean(x.label, `${field} (intitulé)`, { max: 60 }), time, place: clean(x.place, `${field} (lieu)`, { max: 120 }), address: clean(x.address, `${field} (adresse)`, { max: 200 }) };
+  return Object.values(o).some(Boolean) ? Object.fromEntries(Object.entries(o).filter(([, v]) => v)) : undefined;
+}
+export function cleanFaire(input) {
+  if (input === null) return undefined;
+  if (typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, 'Faire-part : format invalide.');
+  const contrast = Math.round(Number(input.contrast ?? 100));
+  if (!Number.isFinite(contrast)) throw new HttpError(400, 'Faire-part : contraste invalide.');
+  if (input.program !== undefined && !Array.isArray(input.program)) throw new HttpError(400, 'Faire-part : programme invalide.');
+  if ((input.program || []).length > FAIRE_MAX_STEPS) throw new HttpError(400, `Programme : ${FAIRE_MAX_STEPS} étapes au plus.`);
+  const program = (input.program || []).map(st => {
+    const time = String(st?.time ?? '').trim();
+    if (!HHMM.test(time)) throw new HttpError(400, 'Programme : chaque étape a une heure au format HH:MM.');
+    return { time, label: clean(st?.label, 'Programme (étape)', { max: 80, required: true }) };
+  }).sort((a, b) => a.time.localeCompare(b.time));
+  const f = {
+    ambiance: FAIRE_AMBIANCES.includes(input.ambiance) ? input.ambiance : 'classique',
+    photoFilter: FAIRE_FILTERS.includes(input.photoFilter) ? input.photoFilter : 'natural',
+    contrast: Math.min(150, Math.max(50, contrast)),
+    families: clean(input.families, 'Familles', { max: 100 }),
+    intro: clean(input.intro, 'Texte d\'invitation', { max: 160 }),
+    ceremony: cleanPlace(input.ceremony, 'Cérémonie'),
+    reception: cleanPlace(input.reception, 'Réception'),
+    theme: clean(input.theme, 'Thème', { max: 80 }),
+    program: program.length ? program : undefined,
+    contact: clean(input.contact, 'Contact', { max: 80 }),
+    rsvpNote: clean(input.rsvpNote, 'Mot de confirmation', { max: 160 }),
+  };
+  return Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined && v !== ''));
+}
+
 function cleanAccess(body, prev = {}) {
   const admission = body.admission !== undefined ? body.admission : (prev.admission || 'free');
   if (!['free', 'paid'].includes(admission)) throw new HttpError(400, 'Entrée : « free » (gratuite) ou « paid » (payante).');
@@ -261,6 +305,7 @@ export function createHostEvent(db, u, body = {}) {
   const honorees = (Array.isArray(body.honorees) ? body.honorees : []).map(h => clean(h, 'Personne à l\'honneur', { max: 80 })).filter(Boolean).slice(0, 2);
   if (category === 'Mariage' && !honorees.length) throw new HttpError(400, 'Indiquez le nom des mariés (une ou deux personnes à l\'honneur).');
   const access = cleanAccess(body);
+  const faire = body.faire !== undefined ? cleanFaire(body.faire) : undefined;
   const image = body.imageDataUrl ? parseEventImage(body.imageDataUrl) : null;
   if (db.events.filter(e => e.ownerId === u.id && e.hostEvent && e.status !== 'completed' && !e.cancelled).length >= MAX_HOST_EVENTS) throw new HttpError(429, `${MAX_HOST_EVENTS} événements actifs au plus.`);
   const ev = {
@@ -273,7 +318,7 @@ export function createHostEvent(db, u, body = {}) {
     gates: [{ name: 'Entrée principale', kind: 'Standard' }],
     commissionRatePercent: 0, status: 'upcoming',
     description: clean(body.description, 'Description', { max: 600 }),
-    onlineSale: false, admission: access.admission, entryPriceUSD: access.entryPriceUSD, invitationsAllowed: access.invitationsAllowed, ownerId: u.id, approval: 'approved', createdAt: nowIso(),
+    onlineSale: false, ...(faire ? { faire } : {}), admission: access.admission, entryPriceUSD: access.entryPriceUSD, invitationsAllowed: access.invitationsAllowed, ownerId: u.id, approval: 'approved', createdAt: nowIso(),
   };
   db.events.unshift(ev);
   if (image) attachEventImage(db, ev, image);
@@ -292,7 +337,7 @@ export const rsvpDeadlineOf = ev => new Date(Date.parse(ev.eventDate) - RSVP_DEA
 export function hostEventsView(db, u) {
   return db.events.filter(e => e.hostEvent && e.ownerId === u.id).map(e => {
     const ps = unwrap(db.passes).filter(p => p.eventId === e.id && p.status !== 'cancelled');
-    return { id: e.id, code: e.code, title: e.title, category: e.category, eventDate: e.eventDate, venue: e.venue, city: e.city, honorees: e.honorees, imageId: e.imageId, organizerName: e.organizerName, admission: e.admission || 'free', entryPriceUSD: e.entryPriceUSD || 0, invitationsAllowed: e.invitationsAllowed !== false, invitations: ps.length, rsvpDeadline: rsvpDeadlineOf(e), cancelled: !!e.cancelled };
+    return { id: e.id, code: e.code, faire: e.faire || null, title: e.title, category: e.category, eventDate: e.eventDate, venue: e.venue, city: e.city, honorees: e.honorees, imageId: e.imageId, organizerName: e.organizerName, admission: e.admission || 'free', entryPriceUSD: e.entryPriceUSD || 0, invitationsAllowed: e.invitationsAllowed !== false, invitations: ps.length, rsvpDeadline: rsvpDeadlineOf(e), cancelled: !!e.cancelled };
   });
 }
 
@@ -569,7 +614,7 @@ export function rsvpView(db, code, sig) {
     guestName: p.invitation.guestName, group: p.invitation.group || null, status: p.status,
     rsvp: p.rsvp || { status: 'pending' }, deadline, late: Date.parse(deadline) <= Date.now(),
     cancelled: p.status === 'cancelled' || !!ev.cancelled,
-    event: { title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, organizerName: ev.organizerName, honorees: ev.honorees || [], imageId: ev.imageId || null, admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0 },
+    event: { title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, organizerName: ev.organizerName, honorees: ev.honorees || [], imageId: ev.imageId || null, admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0, faire: ev.faire || null },
     card: { template: cardTemplateOf(ev, p.invitation?.template), note: p.invitation?.template === 'custom' ? (ev.design?.note || '') : '', confirmation: `Vous êtes invité(e), ${p.invitation.guestName}` },
     qrPayload: p.status === 'cancelled' ? null : p.qrPayload, passCode: p.passCode, entryWindow: entryWindowOf(ev),
   };
@@ -617,7 +662,7 @@ export function hostDashboard(db, u, eventId) {
   }
   const orders = unwrap(db.orders).filter(o => o.kind === 'invitations' && o.eventId === ev.id).map(o => ({ id: o.id, reference: o.reference, status: o.status, quantity: o.quantity, totalUSD: o.totalUSD, mode: o.mode, createdAt: o.createdAt, failureReason: o.failureReason }));
   return {
-    event: { id: ev.id, code: ev.code, title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, honorees: ev.honorees, imageId: ev.imageId || null, admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0, invitationsAllowed: ev.invitationsAllowed !== false, organizerName: ev.organizerName },
+    event: { id: ev.id, code: ev.code, title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, honorees: ev.honorees, imageId: ev.imageId || null, admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0, invitationsAllowed: ev.invitationsAllowed !== false, organizerName: ev.organizerName, faire: ev.faire || null },
     rsvpDeadline: deadline, priceUSD: INVITATION_PRICE_USD, design: ev.design || null, totals, groups: [...tables.values()], individuals: rows.filter(r => !r.group), orders,
   };
 }
@@ -679,6 +724,7 @@ export function updateHostEvent(db, u, id, body = {}) {
     next.honorees = (Array.isArray(body.honorees) ? body.honorees : []).map(h => clean(h, 'Personne à l\'honneur', { max: 80 })).filter(Boolean).slice(0, 2);
     if (ev.category === 'Mariage' && !next.honorees.length) throw new HttpError(400, 'Indiquez le nom des mariés.');
   }
+  if (body.faire !== undefined) next.faire = cleanFaire(body.faire);
   if (body.admission !== undefined || body.entryPriceUSD !== undefined || body.invitationsAllowed !== undefined) {
     const a = cleanAccess(body, ev);
     const was = { admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0, invitationsAllowed: ev.invitationsAllowed !== false };
