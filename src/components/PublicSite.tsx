@@ -322,7 +322,7 @@ export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () =>
                 {[
                   'Une invitation nominative par personne, avec un QR code distinct et unique, signé par le serveur',
                   'Invitation par groupe (nom de la table, autant de personnes que vous voulez) ou par individu',
-                  'Six modèles prêts à l\'emploi (deux pour le mariage) ou votre propre modèle : titre, couleurs, décor, police, icône, mot de l\'organisateur',
+                  'Dix modèles prêts à l\'emploi (trois pour le mariage, Bleu Prestige, Éclat du Soir, Essentiel Moderne…) ou votre propre modèle : titre, couleurs, décor, police, icône, mot de l\'organisateur',
                   'Photo de la ou des personnes à l\'honneur, organisateur, date et QR code sur chaque carte',
                   'SMS à chaque invité avec son lien pour confirmer sa présence, et un rappel avant la date limite (3 jours avant l\'événement)',
                   'Tableau de bord : réponses, présence à l\'entrée, suivi par table, export CSV, impression des cartes',
@@ -343,7 +343,7 @@ export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () =>
               <h3 className="mb-1 mt-4 text-sm font-black text-slate-950">À savoir</h3>
               <ul className="list-disc space-y-1 pl-5 text-xs text-slate-600">
                 <li>Paiement en Mobile Money <strong>avant</strong> l'émission : rien n'est envoyé tant que le paiement n'est pas confirmé.</li>
-                <li>Aucun compte à créer : tout le monde peut créer ses invitations (6 modèles de la plateforme, ou votre propre modèle).</li>
+                <li>Aucun compte à créer : tout le monde peut créer ses invitations (10 modèles de la plateforme, ou votre propre modèle).</li>
                 <li>Une invitation émise n'est pas remboursée, même si l'événement est annulé ; un paiement reçu sans pouvoir émettre les invitations est remboursé.</li>
                 <li>Vous pouvez ajouter des invités à tout moment : chaque nouvelle commande est facturée au même prix.</li>
               </ul>

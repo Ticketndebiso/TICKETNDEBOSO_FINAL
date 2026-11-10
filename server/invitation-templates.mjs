@@ -8,7 +8,7 @@
 // « Organisé par … » (l'organisateur) et le pied de page TNB « Entrée contrôlée par Ticket Nde Biso ».
 //
 // Variables du message : {invite} {evenement} {date} {heure} {lieu} {organisateur} {lien}
-export const INVITATION_TEMPLATE_VERSION = 2; // 2 (3.0.0) : couleurs au contraste conforme (4,5:1 au moins), décor et filigrane TNB
+export const INVITATION_TEMPLATE_VERSION = 3; // 2 (3.0.0) : couleurs au contraste conforme (4,5:1 au moins), décor et filigrane TNB
 
 export const INVITATION_TEMPLATES = [
   {
@@ -48,9 +48,9 @@ export const INVITATION_TEMPLATES = [
     message: 'Bonjour {invite}, c\'est un honneur de vous compter parmi nos invités à « {evenement} », le {date} à {heure}, à {lieu}. Votre accès personnel : {lien}',
   },
   // ----- Modèles pour les hôtes (invitations numériques payantes) : utilisables tels quels, un par grande occasion. -----
-  // pattern : décor de la carte (frame, floral, confetti, lines, minimal, grid) ; font : serif, script ou sans ; host : proposé aux hôtes.
+  // pattern : décor de la carte (frame, floral, confetti, lines, minimal, grid, sparkles) ; font : serif, script ou sans ; host : proposé aux hôtes.
   {
-    id: 'mariage-royal', host: true, name: 'Mariage royal', category: 'mariage', occasion: 'Mariage', icon: '💍', pattern: 'frame', font: 'serif',
+    id: 'mariage-royal', host: true, name: 'Élégance Classique', category: 'mariage', occasion: 'Mariage', icon: '💍', pattern: 'frame', font: 'serif',
     title: 'Nous avons la joie de vous convier à notre mariage',
     colors: { from: '#fffbeb', to: '#fef3c7', accent: '#92400e', text: '#451a03' },
     message: 'Bonjour {invite}, {organisateur} a la joie de vous convier à « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
@@ -62,7 +62,7 @@ export const INVITATION_TEMPLATES = [
     message: 'Bonjour {invite}, {organisateur} vous invite à célébrer « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
   },
   {
-    id: 'fete-confetti', host: true, name: 'Fête et anniversaire', category: 'fete', occasion: 'Fêtes', icon: '🎉', pattern: 'confetti', font: 'sans',
+    id: 'fete-confetti', host: true, name: 'Célébration Joyeuse', category: 'fete', occasion: 'Fêtes', icon: '🎉', pattern: 'confetti', font: 'sans',
     title: 'C\'est la fête, et vous êtes invité(e) !',
     colors: { from: '#6d28d9', to: '#be185d', accent: '#fde047', text: '#ffffff' },
     message: 'Bonjour {invite}, {organisateur} vous invite à « {evenement} », le {date} à {heure}, à {lieu}. Venez faire la fête avec nous : {lien}',
@@ -85,10 +85,35 @@ export const INVITATION_TEMPLATES = [
     colors: { from: '#f8fafc', to: '#e2e8f0', accent: '#0b6b63', text: '#0f172a' },
     message: 'Bonjour {invite}, {organisateur} vous convie à « {evenement} », le {date} à {heure}, à {lieu}. Ponctualité appréciée. Votre accès personnel : {lien}',
   },
+  // ----- 3.0.3 : modèles inspirés de la galerie Biso Ticket (Élégance Classique, Bleu Prestige, Célébration Joyeuse, Anniversaire Prestige, Éclat du Soir, Essentiel Moderne) -----
+  {
+    id: 'mariage-bleu-prestige', host: true, name: 'Bleu Prestige', category: 'mariage', occasion: 'Mariage', icon: '💙', pattern: 'frame', font: 'serif',
+    title: 'Faire-part de mariage',
+    colors: { from: '#1e3a8a', to: '#1e40af', accent: '#fde68a', text: '#ffffff' },
+    message: 'Bonjour {invite}, {organisateur} vous convie à son mariage « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
+  },
+  {
+    id: 'anniversaire-prestige', host: true, name: 'Anniversaire Prestige', category: 'fete', occasion: 'Fêtes', icon: '🎂', pattern: 'lines', font: 'sans',
+    title: 'Une nouvelle année à célébrer ensemble',
+    colors: { from: '#1d4ed8', to: '#312e81', accent: '#fcd34d', text: '#ffffff' },
+    message: 'Bonjour {invite}, {organisateur} vous invite à fêter « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
+  },
+  {
+    id: 'soiree-eclat', host: true, name: 'Éclat du Soir', category: 'soiree', occasion: 'Soirée de gala', icon: '✨', pattern: 'sparkles', font: 'serif',
+    title: 'Une soirée inoubliable vous attend',
+    colors: { from: '#0a0f2c', to: '#1e1b4b', accent: '#fde68a', text: '#f8fafc' },
+    message: 'Bonjour {invite}, {organisateur} vous attend pour « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
+  },
+  {
+    id: 'standard-essentiel', host: true, name: 'Essentiel Moderne', category: 'standard', occasion: 'Réunion d\'affaires', icon: '📩', pattern: 'plain', font: 'sans',
+    title: 'Vous êtes invité(e)',
+    colors: { from: '#ffffff', to: '#f1f5f9', accent: '#1d4ed8', text: '#0f172a' },
+    message: 'Bonjour {invite}, {organisateur} vous invite à « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
+  },
 ];
 
 export const templateById = id => INVITATION_TEMPLATES.find(t => t.id === id) || null;
-/** Modèles proposés aux hôtes (six, un par grande occasion). */
+/** Modèles proposés aux hôtes (dix : trois pour le mariage, deux pour les fêtes, deux pour le gala et la soirée, conférence, affaires, standard). */
 export const HOST_TEMPLATES = INVITATION_TEMPLATES.filter(t => t.host);
 /** Habillage envoyé à la carte (jamais le message interne). */
 export const templateView = t => ({ id: t.id, name: t.name, icon: t.icon, title: t.title, colors: t.colors, pattern: t.pattern || 'plain', font: t.font || 'sans', occasion: t.occasion || null });

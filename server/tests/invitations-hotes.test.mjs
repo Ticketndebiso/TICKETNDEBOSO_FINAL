@@ -409,12 +409,12 @@ await store.write(d => { d.users.find(u => u.id === rivalId).host = { kyc: { sta
 const rv = async (m, url, b) => (await rival(m, url, b)).status;
 check(await rv('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' }) === 404 && await rv('DELETE', `/api/host/events/${ev.id}`) === 404 && await rv('POST', `/api/host/events/${ev.id}/cancel`, { reason: 'x' }) === 404 && await rv('POST', `/api/host/events/${ev.id}/remind`, {}) === 404 && await rv('GET', `/api/host/events/${ev.id}/dashboard`) === 404 && await rv('POST', `/api/host/events/${ev.id}/orders`, { mode: 'individual', guests: [{ name: 'A B', phone: '0810000001' }] }) === 404, 'hôte validé mais autre : 404 sur modification, suppression, annulation, relance, suivi et commande');
 
-// ============ Six modèles prêts à l'emploi ============
+// ============ Dix modèles prêts à l'emploi ============
 {
   const tpls = (await hostC('GET', '/api/host/me')).json.templates;
-  check(tpls.length === 6 && new Set(tpls.map(x => x.id)).size === 6, 'six modèles proposés aux hôtes, identifiants distincts', tpls.map(x => x.id));
+  check(tpls.length === 10 && new Set(tpls.map(x => x.id)).size === 10, 'dix modèles proposés aux hôtes, identifiants distincts', tpls.map(x => x.id));
   check(tpls.every(x => x.name && x.icon && x.title && x.pattern && x.font && x.colors.from && x.colors.to && x.colors.accent && x.colors.text && !('message' in x)), 'chaque modèle : nom, icône, titre, couleurs, décor, police (sans message interne)');
-  check(['Mariage', 'Fêtes', 'Soirée de gala', 'Conférence', 'Réunion d\'affaires'].every(c => tpls.some(x => x.occasion === c)) && tpls.filter(x => x.occasion === 'Mariage').length === 2, 'un modèle au moins par catégorie (deux pour le mariage)');
+  check(['Mariage', 'Fêtes', 'Soirée de gala', 'Conférence', 'Réunion d\'affaires'].every(c => tpls.some(x => x.occasion === c)) && tpls.filter(x => x.occasion === 'Mariage').length === 3, 'un modèle au moins par catégorie (trois pour le mariage)');
   const contrast = c => { const L = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0); }; const a = L(c.text), b = L(c.from); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
   check(tpls.every(x => contrast(x.colors) >= 4.5), 'lisibilité : texte et fond de chaque modèle contrastés (≥ 4,5)', tpls.map(x => [x.id, contrast(x.colors).toFixed(1)]));
   const ev3 = (await hostC('POST', '/api/host/events', eventBody({ title: 'Test modèles', imageDataUrl: undefined }))).json.event;
@@ -432,7 +432,7 @@ check(await rv('PATCH', `/api/host/events/${ev.id}`, { title: 'Pirate' }) === 40
     const pv = await fetch(`${B}/api/public/rsvp?c=${ps.passCode}&s=${ps.rsvpSig}`).then(z => z.json());
     seenTpl.push(pv.invitation.card.template.id === x.id && pv.invitation.card.template.pattern === x.pattern && pv.invitation.card.template.font === x.font);
   }
-  check(seenTpl.length === 6 && seenTpl.every(Boolean), 'la carte de l\'invité reprend le modèle choisi (couleurs, décor, police)');
+  check(seenTpl.length === 10 && seenTpl.every(Boolean), 'la carte de l\'invité reprend le modèle choisi (couleurs, décor, police)');
   rr = await hostC('POST', `/api/host/events/${ev3.id}/orders`, { mode: 'individual', guests: [{ name: 'Par Défaut', phone: '0811000003' }] });
   const pd = await pay(hostC, rr.json.order);
   check(rr.json.order.template === 'mariage-royal', 'sans choix : modèle par défaut de la catégorie (Mariage → Mariage royal)');

@@ -37,13 +37,17 @@ Les cinq éléments : 1) intitulé, 2) organisateur, 3) texte « Vous êtes invi
 
 Septième choix du sélecteur : l'hôte compose sa carte avec un **aperçu en direct** : titre (3 à 90 caractères), mot de l'organisateur (240), quatre couleurs (fond début et fin, texte, accent), décor (uni, cadre, fleurs, confettis, lignes, quadrillage, bandeau), police (moderne, élégante, manuscrite) et icône (24 au choix), à partir de six palettes de départ. Le serveur **refuse** une carte illisible : contraste texte/fond d'au moins 4,5 et accent/fond d'au moins 3, listes fermées pour décor, police et icône, aucun HTML. Le modèle est rattaché à l'événement (un par événement, `PUT /api/host/events/:id/design`) ; le modifier met à jour toutes les cartes déjà émises ; il ne peut être supprimé tant que des invitations l'utilisent.
 
-### Les six modèles prêts à l'emploi
+### Les dix modèles prêts à l'emploi (3.0.3)
 
 | Modèle | Pour | Décor |
 | --- | --- | --- |
-| Mariage royal (par défaut du Mariage) | mariage | ivoire et or, cadre, police à empattements |
+| Élégance Classique (ex-Mariage royal, par défaut du Mariage) | mariage | ivoire et or, cadre, police à empattements |
 | Mariage floral | mariage | rose et fleurs, police manuscrite |
-| Fête et anniversaire | fêtes | violet, rose et confettis |
+| Célébration Joyeuse (ex-Fête et anniversaire) | fêtes | violet, rose et confettis |
+| Bleu Prestige | mariage | bleu royal et or, double cadre, faire-part |
+| Anniversaire Prestige | fêtes | bleu profond, filets dorés |
+| Éclat du Soir | soirée de gala | nuit étoilée, étincelles dorées |
+| Essentiel Moderne | réunion d'affaires | blanc et bleu, simple et polyvalent |
 | Gala prestige | soirée de gala | bleu nuit et champagne, motif en lignes |
 | Conférence professionnelle | conférence | bleu et quadrillage |
 | Réunion d'affaires | réunion d'affaires | gris clair, bandeau turquoise, sobre |
@@ -129,6 +133,6 @@ Règles : seules les commandes **payées** comptent ; les paiements simulés (mo
 
 ## Modèles et rendu (3.0.0)
 
-Les six modèles des hôtes ont un décor propre : cadre à double filet et coins ornés (mariage royal), fleurs d'angle (mariage floral), confettis (fête), lignes et filet doré (gala), quadrillage (conférence), bandeau sobre (affaires). Chaque carte comporte des séparateurs ornés, le QR code sur un « billet détachable » en pointillés, un logo Ticket Nde Biso très discret et la mention « Entrée contrôlée par Ticket Nde Biso ». Les couleurs des 12 modèles respectent un contraste de 4,5:1 au moins (contrôlé par `npm run test:rendu`).
+Les dix modèles des hôtes ont un décor propre : cadre à double filet et coins ornés (mariage royal), fleurs d'angle (mariage floral), confettis (fête), lignes et filet doré (gala), quadrillage (conférence), bandeau sobre (affaires). Chaque carte comporte des séparateurs ornés, le QR code sur un « billet détachable » en pointillés, un logo Ticket Nde Biso très discret et la mention « Entrée contrôlée par Ticket Nde Biso ». Les couleurs des 12 modèles respectent un contraste de 4,5:1 au moins (contrôlé par `npm run test:rendu`).
 
 **Filigrane de l'application** : le logo de la plateforme (celui que l'administrateur téléverse dans « Personnalisation du site », sinon le logo intégré `public/logo-tnb.svg`) s'affiche en arrière-plan à 6 % d'opacité. Pour le régler, modifiez `--tnb-wm-opacity` dans `src/index.css` (0,03 plus discret, 0,10 maximum conseillé).

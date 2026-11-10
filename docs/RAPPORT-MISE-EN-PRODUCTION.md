@@ -26,7 +26,7 @@ Verdict par domaine :
 
 ## 2 bis. Invitations numériques : analyse et test de sécurité (9 novembre 2026)
 
-- **Sans compte obligatoire** : tout le monde crée ses invitations (6 modèles ou modèle personnalisé), **0,62 $ par QR code payé avant l'émission** ; lien personnel secret par SMS ; KYC facultatif.
+- **Sans compte obligatoire** : tout le monde crée ses invitations (10 modèles ou modèle personnalisé), **0,62 $ par QR code payé avant l'émission** ; lien personnel secret par SMS ; KYC facultatif.
 - **Test de sécurité de bout en bout** `securite-invitations.test.mjs` : 96 vérifications sur 11 étapes (création, lien personnel, commande, paiement, émission, SMS, confirmation, portique, tableau de bord, transport, données), 0 échec. Détail : docs/SECURITE-ET-VIE-PRIVEE.md section 3 quater.
 - **Durcissement du QR** : lien SMS à signature distincte, fenêtre d'entrée 12 h avant à 48 h après, régénération d'un QR compromis, export calendrier signé, limitation de la page publique.
 - **Déploiement** : `verifier-deploiement.sh` (19 contrôles), `mettre-a-jour.sh` (retour arrière automatique), `preflight` étendu, `GOOGLE_CLIENT_ID` dans tous les modèles.

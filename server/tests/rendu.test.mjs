@@ -24,8 +24,8 @@ check(/rel="icon"[^>]+logo-tnb\.svg/.test(read('index.html')), 'icône de l\'ong
 // ----- Modèles -----
 const L = h => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
 const ratio = (a, b) => { const x = L(a), y = L(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-check(HOST_TEMPLATES.length === 6 && new Set(HOST_TEMPLATES.map(t => t.occasion)).size === 5, 'six modèles d\'hôtes pour cinq occasions (mariage en deux styles, fêtes, gala, conférence, affaires)');
-check(new Set(HOST_TEMPLATES.map(t => t.pattern)).size === 6, 'six décors différents (cadre, floral, confettis, lignes, quadrillage, minimal)');
+check(HOST_TEMPLATES.length === 10 && new Set(HOST_TEMPLATES.map(t => t.occasion)).size === 5, 'dix modèles d\'hôtes pour cinq occasions (mariage en trois styles, fêtes, gala, conférence, affaires)');
+check(new Set(HOST_TEMPLATES.map(t => t.pattern)).size === 8 && HOST_TEMPLATES.some(t => t.id === 'soiree-eclat' && t.pattern === 'sparkles'), 'huit décors différents (cadre, floral, confettis, lignes, quadrillage, minimal, étincelles, uni)');
 for (const t of INVITATION_TEMPLATES) {
   const c = t.colors;
   const worst = Math.min(ratio(c.text, c.from), ratio(c.text, c.to), ratio(c.accent, c.from), ratio(c.accent, c.to));

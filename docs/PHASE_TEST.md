@@ -168,7 +168,7 @@ Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-and
 ## Invitations numériques (2.13.0) : parcours à essayer à la main
 
 1. Menu **Invitations**, sans vous connecter : nom, téléphone, confidentialité, événement (catégorie, date, lieu, personnes à l'honneur, photo).
-2. Onglet **Modèle** : un des 6 modèles ou « Créer le mien » (aperçu en direct, contrôle de lisibilité).
+2. Onglet **Modèle** : un des 10 modèles ou « Créer le mien » (aperçu en direct, contrôle de lisibilité).
 3. **Commander** : par groupe (nom de table + invités) puis par individu ; le total affiché est de **0,62 $ par invité**. En mode test, « Simuler le paiement ».
 4. Après paiement : invitations émises, SMS visibles dans la console du serveur (mode essai), **lien personnel** affiché en haut et envoyé par SMS.
 5. Ouvrez le lien d'un invité : carte, confirmer ou décliner, « Ajouter à mon calendrier ».
