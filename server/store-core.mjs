@@ -58,7 +58,8 @@ export function applyDelta(db, delta, collections = COLLECTION_KEYS) {
         const i = at.get(String(r[key]));
         if (i !== undefined) arr[i] = r; else fresh.push(r);
       }
-      if (fresh.length) { if (dir === 'front') arr.unshift(...fresh); else arr.push(...fresh); }
+      // concat plutôt que unshift(...x) / push(...x) : au-delà d'environ 100 000 éléments, l'étalement dépasse la pile d'appels.
+      if (fresh.length) db[name] = dir === 'front' ? fresh.concat(arr) : arr.concat(fresh);
     }
   }
   return db;

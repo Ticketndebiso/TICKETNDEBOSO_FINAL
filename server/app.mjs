@@ -21,7 +21,7 @@ import { BackupError, validBackupData } from './backups.mjs';
 import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed, verifyWithGoogle } from './verification.mjs';
 import { createVisitCounter } from './visits.mjs';
-import { HOST_TEMPLATES, templateView, hostByToken, startGuestHost, regenerateQr, rsvpIcs, pendingManageSms, markManageSms, requestManageLink, purgeAbandonedGuests, invitationRevenue, invitationRevenueCsv } from './hotes.mjs';
+import { HOST_TEMPLATES, templateView, hostByToken, rotateHostLink, startGuestHost, regenerateQr, rsvpIcs, pendingManageSms, markManageSms, requestManageLink, purgeAbandonedGuests, invitationRevenue, invitationRevenueCsv } from './hotes.mjs';
 import { invitationPricing } from './invitation-pricing.mjs';
 import { withdrawKyc, revokeKyc, kycOwnView, kycDecisionSms, KYC_CHECKS, saveHostDesign, removeHostDesign, DESIGN_PATTERNS, DESIGN_FONTS, DESIGN_ICONS, updateHostEvent, cancelHostEvent, closeHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
 import { auditActions, auditCsv, searchAudit, verifyAudit, withAuditContext } from './audit.mjs';
@@ -903,6 +903,12 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (p === '/api/host/orders' && m === 'GET') {
       const { user } = await hostAuth(req);
       return send(res, 200, { orders: hostOrdersView(store.read(), user) });
+    }
+    if (p === '/api/host/link/rotate' && m === 'POST') {
+      const { user } = await hostAuth(req);
+      if (rateLimited(req, 'sensitive')) throw new HttpError(429, 'Trop de requêtes.');
+      const token = await store.write(d => rotateHostLink(d, d.users.find(x => x.id === user.id)));
+      return send(res, 200, { token });
     }
     const hostOrderCancel = /^\/api\/host\/orders\/([\w-]+)\/cancel$/.exec(p);
     if (hostOrderCancel && m === 'POST') {

@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 3.1.0 — module invitations : analyse, performance, sécurité
+
+Analyse complète dans `docs/AUDIT-INVITATIONS-3.1.0.md`. Performance mesurée jusqu'à 1 million de billets (toutes les opérations sous 100 ms). Corrections : **liens web refusés dans les textes envoyés par SMS** (anti-hameçonnage), **lien personnel renouvelable** (« Renouveler mon lien »), échappement du calendrier .ics, grosses écritures sans dépassement de pile. Test : `server/tests/durcissement-invitations.test.mjs` (37 contrôles).
+
 ## Nouveautés 3.0.9 — « aucun remboursement » expliqué partout
 
 Décision : une invitation payée n'est **jamais remboursée** (événement annulé, reporté ou invités modifiés). Seule exception : un paiement reçu sans que les invitations puissent être émises (erreur technique). Le message figure maintenant avant le paiement, dans la confirmation d'annulation et sur la page Tarifs, qui affiche aussi le tarif dégressif et le bon nombre de modèles (13).
