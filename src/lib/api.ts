@@ -185,7 +185,7 @@ export interface PublicEvent {
   imageUrl?: string | null;
 }
 export interface PaymentInfo { provider: 'simulation' | 'flexpay' | 'off'; label: string; testMode: boolean; methods: Array<'mobile'>; available: boolean }
-export interface PublicCatalog { organizationName: string; phone: string; brand?: Brand; googleClientId?: string; invitationPriceUSD?: number; rates: { CDF: number }; payment: PaymentInfo; events: PublicEvent[] }
+export interface PublicCatalog { invitationPriceTiers?: Array<{ min: number; priceUSD: number }>; organizationName: string; phone: string; brand?: Brand; googleClientId?: string; invitationPriceUSD?: number; rates: { CDF: number }; payment: PaymentInfo; events: PublicEvent[] }
 
 export type OrderStatus = 'pending' | 'paid' | 'failed' | 'expired' | 'refund_required' | 'refunded';
 export interface OnlineOrder {
