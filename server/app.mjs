@@ -22,6 +22,7 @@ import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed, verifyWithGoogle } from './verification.mjs';
 import { createVisitCounter } from './visits.mjs';
 import { HOST_TEMPLATES, templateView, hostByToken, startGuestHost, regenerateQr, rsvpIcs, pendingManageSms, markManageSms, requestManageLink, purgeAbandonedGuests, invitationRevenue, invitationRevenueCsv } from './hotes.mjs';
+import { invitationPricing } from './invitation-pricing.mjs';
 import { withdrawKyc, revokeKyc, kycOwnView, kycDecisionSms, KYC_CHECKS, saveHostDesign, removeHostDesign, DESIGN_PATTERNS, DESIGN_FONTS, DESIGN_ICONS, updateHostEvent, cancelHostEvent, closeHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
 import { auditActions, auditCsv, searchAudit, verifyAudit, withAuditContext } from './audit.mjs';
 import { FilterError } from './filters.mjs';
@@ -620,7 +621,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         phone: db.settings.phone || '',
         brand: brandOf(db.settings),
         googleClientId: process.env.GOOGLE_CLIENT_ID || '',
-        invitationPriceUSD: INVITATION_PRICE_USD,
+        invitationPriceUSD: invitationPricing(db.settings).baseUSD, invitationPriceTiers: invitationPricing(db.settings).tiers,
         rates: { CDF: db.settings.rates?.CDF || 0 },
         payment: { provider: payment.name, label: payment.label, testMode: payment.testMode, methods: payment.methods, available: !payment.configProblem },
         events: publicCatalog(db),
@@ -766,7 +767,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     // ----- Hôtes : invitations numériques payantes (mariage, fêtes, gala, conférence, réunion d'affaires) -----
     // Organisateur sans compte : premier pas (coordonnées + événement), puis gestion par lien personnel.
     if (p === '/api/public/invitations/config' && m === 'GET') {
-      return send(res, 200, { categories: HOST_CATEGORIES, priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, paymentAvailable: !payment.configProblem });
+      return send(res, 200, { categories: HOST_CATEGORIES, priceUSD: invitationPricing(store.read().settings).baseUSD, priceTiers: invitationPricing(store.read().settings).tiers, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, paymentAvailable: !payment.configProblem });
     }
     if (p === '/api/public/invitations/start' && m === 'POST') {
       const body = await readBody(req, 6 * 1024 * 1024);
@@ -838,7 +839,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         email: { value: user.email ? maskedDestination(user, 'email') : '', verified: !!user.emailVerifiedAt, pending: mustVerify(user).includes('email') },
         kyc: kycStatusOf(user),
       };
-      return send(res, 200, { guest: !!user.guestHost, verification, kyc: kycOwnView(user), categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: HOST_TEMPLATES.map(templateView), designOptions: { patterns: DESIGN_PATTERNS, fonts: DESIGN_FONTS, icons: DESIGN_ICONS }, priceUSD: INVITATION_PRICE_USD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
+      return send(res, 200, { guest: !!user.guestHost, verification, kyc: kycOwnView(user), categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: HOST_TEMPLATES.map(templateView), designOptions: { patterns: DESIGN_PATTERNS, fonts: DESIGN_FONTS, icons: DESIGN_ICONS }, priceUSD: invitationPricing(store.read().settings).baseUSD, priceTiers: invitationPricing(store.read().settings).tiers, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
     }
     if (p === '/api/host/kyc' && (m === 'POST' || m === 'DELETE')) {
       const { user } = await requireUser(req);

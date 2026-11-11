@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 3.0.8 — prix des invitations réglable
+
+L'administrateur règle le **prix d'une invitation** (0,62 $ par défaut, entre 0,05 et 50 $) et, au choix, jusqu'à 5 **paliers dégressifs** par commande (« dès 100 invitations : 0,50 $ chacune ») dans Administration → Tarifs et contact. Le nouveau prix ne s'applique qu'aux commandes futures ; chaque commande garde le prix du jour. L'hôte voit le tarif dégressif au moment de payer. Le serveur reste seul juge du montant. Test : `server/tests/prix-invitation.test.mjs` (35 contrôles).
+
 ## Nouveautés 3.0.7 — clôture d'un événement d'hôte
 
 Après la date, l'hôte peut **clôturer** son événement (bouton « Clôturer l'événement » dans le suivi) : il passe à « terminé », ne compte plus parmi ses événements actifs et n'accepte plus de nouvelles invitations ; le suivi, les invitations et les paiements sont conservés. Différent de l'annulation, qui invalide tout et prévient les invités. Test : `server/tests/cloture-hote.test.mjs`.

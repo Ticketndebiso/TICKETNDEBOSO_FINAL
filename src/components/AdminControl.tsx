@@ -337,6 +337,8 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
   const [contact, setContact] = useState({ contactEmail: s.contactEmail || '', contactAddress: s.contactAddress || '', whatsapp: s.whatsapp || '', contactHours: s.contactHours || '' });
   const [plans, setPlans] = useState((s.plans?.length ? s.plans : DEFAULT_PLANS).map(p => ({ id: p.id, name: p.name, percent: String(p.percent), description: p.description })));
   const [levels, setLevels] = useState((s.partnerLevels || []).map(l => ({ name: l.name, percent: String(l.percent) })));
+  const [invPrice, setInvPrice] = useState(String(s.invitationPriceUSD ?? 0.62));
+  const [invTiers, setInvTiers] = useState((s.invitationTiers || []).map(t => ({ min: String(t.min), price: String(t.priceUSD) })));
   const [beforeEvent, setBeforeEvent] = useState(String(s.payoutBeforeEventPercent ?? 50));
   return (
     <form className="space-y-5" onSubmit={e => {
@@ -346,6 +348,8 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
         plans: plans.map(p => ({ id: p.id, percent: Number(p.percent.replace(',', '.')), description: p.description })),
         partnerLevels: levels.map(l => ({ name: l.name, percent: Number(l.percent.replace(',', '.')) })),
         payoutBeforeEventPercent: Number(beforeEvent.replace(',', '.')),
+        invitationPriceUSD: Number(invPrice.replace(',', '.')),
+        invitationTiers: invTiers.map(t => ({ min: Number(t.min), priceUSD: Number(t.price.replace(',', '.')) })),
       }), 'Tarifs et coordonnées enregistrés : visibles tout de suite sur le site.');
     }}>
       <fieldset className="space-y-2">
@@ -385,6 +389,22 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
           <input inputMode="decimal" value={beforeEvent} onChange={e => setBeforeEvent(e.target.value)} className={`${input} w-20 font-mono`} /> %
         </label>
         <p className="text-[11px] text-slate-500">S'applique aux organisateurs inscrits en ligne ; le reste couvre d'éventuels remboursements et devient reversable après l'événement.</p>
+      </fieldset>
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-black text-slate-950">Invitations des hôtes (mariages, fêtes, galas)</legend>
+        <label className="flex items-center gap-2 text-xs font-bold text-slate-700">Prix d'une invitation (QR code)
+          <input inputMode="decimal" value={invPrice} onChange={e => setInvPrice(e.target.value)} className={`${input} w-24 font-mono`} /> $
+        </label>
+        <p className="text-[11px] text-slate-500">Valeur par défaut : 0,62 $ (entre 0,05 et 50 $). S'applique aux NOUVELLES commandes ; les commandes déjà passées gardent leur prix.</p>
+        <p className="text-xs font-bold text-slate-700">Tarif dégressif (facultatif, 5 paliers au plus, par commande)</p>
+        {invTiers.map((t, i) => (
+          <div key={i} className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2 text-xs font-bold text-slate-700">
+            À partir de <input inputMode="numeric" aria-label="Nombre d'invitations" value={t.min} onChange={e => setInvTiers(invTiers.map((x, j) => (j === i ? { ...x, min: e.target.value } : x)))} className={`${input} w-20 font-mono`} /> invitations :
+            <input inputMode="decimal" aria-label="Prix unitaire" value={t.price} onChange={e => setInvTiers(invTiers.map((x, j) => (j === i ? { ...x, price: e.target.value } : x)))} className={`${input} w-24 font-mono`} /> $ chacune
+            <button type="button" className="ml-auto text-rose-700 underline" onClick={() => setInvTiers(invTiers.filter((_, j) => j !== i))}>Retirer</button>
+          </div>
+        ))}
+        {invTiers.length < 5 && <button type="button" className={`${btn} border-slate-300 bg-white px-3 py-1 text-slate-800`} onClick={() => setInvTiers([...invTiers, { min: '', price: '' }])}>Ajouter un palier</button>}
       </fieldset>
       <button disabled={!!busy} className={`${btn} border-slate-800 bg-slate-800 px-4 py-2 text-white`}>{busy === 'pricing' ? 'Enregistrement…' : 'Enregistrer'}</button>
     </form>

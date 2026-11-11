@@ -131,6 +131,10 @@ L'onglet **Revenus invitations** (visible du Chef d'entreprise et de l'administr
 
 Règles : seules les commandes **payées** comptent ; les paiements simulés (mode test) sont comptés à part ; le Responsable commercial et l'Admin financier n'ont pas accès ; chaque consultation est inscrite au journal d'audit (les noms et téléphones sont des données personnelles). Routes : `GET /api/invitations/revenue` et `/api/invitations/revenue.csv`. Test : `npm run test:revenus-invitations` (28 vérifications).
 
+## Prix des invitations (3.0.8)
+
+Réglages `invitationPriceUSD` (0,05 à 50 $, défaut 0,62) et `invitationTiers` (5 paliers au plus : `{ min ≥ 2, priceUSD }`, chaque palier strictement moins cher que le précédent et que le prix de base) dans `PUT /api/settings` (administrateur, journalisé, tout ou rien). Le prix unitaire d'une commande est celui du palier le plus élevé atteint par la quantité de CETTE commande ; il est écrit dans la commande (`unitPriceUSD`). Les commandes déjà passées ne changent pas. Le prix est publié par `/api/public/invitations/config` et l'espace hôte (`priceUSD`, `priceTiers`).
+
 ## Clôturer un événement (3.0.7)
 
 `POST /api/host/events/:id/close` : réservé au propriétaire, refusé avant la date de l'événement (on peut alors l'annuler), refusé pour un événement annulé ou déjà clôturé. L'événement passe à « terminé » (libère le quota d'événements actifs), plus aucune commande d'invitations n'est acceptée ; invitations, paiements et suivi restent consultables. L'action est écrite au journal d'audit. Pour les événements de billetterie, la clôture reste en deux temps (fin signalée par l'organisateur, déclarée par l'administrateur).

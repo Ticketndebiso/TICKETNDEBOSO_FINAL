@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, getHostToken, setGuestMode, setHostToken, type ServerUser } from '../lib/api';
 import { InvitationCard, fontOf, patternStyle, type CardTemplate } from './InvitationCard';
+import { unitPriceFor, type PriceTier } from '../lib/invitationPrice';
 import { FaireEditor } from './FaireEditor';
 import { emptyFaire, type Faire } from '../lib/faire';
 
@@ -20,7 +21,7 @@ interface Verif { enabled: boolean; mailReady: boolean; google: boolean; phone: 
 interface HostEvent { faire?: Faire | null; id: string; cancelled?: boolean; closed?: boolean; eventOver?: boolean; code: string; title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string; organizerName: string; invitations: number; rsvpDeadline: string; admission?: 'free' | 'paid'; entryPriceUSD?: number; invitationsAllowed?: boolean }
 type Template = CardTemplate;
 interface Design { colors: { from: string; to: string; accent: string; text: string }; pattern: string; font: string; icon: string; heading: string; note: string }
-interface Me { guest?: boolean; designOptions: { patterns: string[]; fonts: string[]; icons: string[] }; verification: Verif; kyc: Kyc; categories: string[]; idTypes: string[]; templates: Template[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; events: HostEvent[]; payment: { label: string; testMode: boolean; available: boolean } }
+interface Me { priceTiers?: PriceTier[]; guest?: boolean; designOptions: { patterns: string[]; fonts: string[]; icons: string[] }; verification: Verif; kyc: Kyc; categories: string[]; idTypes: string[]; templates: Template[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; events: HostEvent[]; payment: { label: string; testMode: boolean; available: boolean } }
 interface Row { qrPayload: string; template?: string; passId: string; passCode: string; name: string; phone: string; group: string | null; rsvp: 'pending' | 'confirmed' | 'declined'; rsvpAt: string | null; rsvpLate: boolean; present: boolean; enteredAt: string | null; sms: string; overdue: boolean; link: string }
 interface Dashboard {
   event: HostEvent; rsvpDeadline: string; priceUSD: number; design: Design | null;
@@ -65,7 +66,7 @@ export const HostSpace: React.FC<{ user: ServerUser | null; onNeedAuth?: () => v
   return user ? <HostDashboardRoot onUserChange={onUserChange} /> : <GuestHost />;
 };
 
-type PublicConfig = { categories: string[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; paymentAvailable: boolean };
+type PublicConfig = { categories: string[]; priceUSD: number; priceTiers?: PriceTier[]; maxPerOrder: number; rsvpDays: number; paymentAvailable: boolean };
 const GuestHost: React.FC = () => {
   const [token, setTok] = useState(() => {
     try { const q = new URLSearchParams(window.location.search).get('t'); if (q) { setHostToken(q); window.history.replaceState(null, '', window.location.pathname); } } catch { /* URL illisible */ }
@@ -643,7 +644,8 @@ const OrderForm: React.FC<{ me: Me; d: Dashboard; onPaid: () => void }> = ({ me,
   const [err, setErr] = useState<string | null>(null);
   const [order, setOrder] = useState<any>(null);
   const count = mode === 'group' ? groups.reduce((n, g) => n + g.members.length, 0) : guests.length;
-  const total = Math.round(count * me.priceUSD * 100) / 100;
+  const unit = unitPriceFor(me.priceUSD, me.priceTiers, count);
+  const total = Math.round(count * unit * 100) / 100;
   const [design, setDesign] = useState<Design>(d.design || DESIGN_PRESETS[0].design(me.designOptions.icons[0]));
   const custom = template === 'custom';
   const tpl: Template = custom ? designToTemplate(design) : (me.templates.find(x => x.id === template) || me.templates[0]);
@@ -718,7 +720,7 @@ const OrderForm: React.FC<{ me: Me; d: Dashboard; onPaid: () => void }> = ({ me,
       <Err msg={err} />
       {custom && designProblem(design) && <p role="alert" className="text-xs font-bold text-rose-700">Modèle personnalisé : {designProblem(design)}</p>}
       {!me.payment.available && <p className="text-xs font-bold text-amber-800">Le paiement Mobile Money n'est pas disponible pour le moment : vous pouvez préparer votre modèle, mais pas commander.</p>}
-      <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm font-black text-slate-950">{count} invitation(s) × {usd(me.priceUSD)} = {usd(total)}</p><button disabled={busy || !me.payment.available || (custom && !!designProblem(design))} className={btn} onClick={submit}>{busy ? 'Envoi…' : `Payer ${usd(total)}`}</button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm font-black text-slate-950">{count} invitation(s) × {usd(unit)} = {usd(total)}{unit < me.priceUSD && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">tarif dégressif</span>}</p><button disabled={busy || !me.payment.available || (custom && !!designProblem(design))} className={btn} onClick={submit}>{busy ? 'Envoi…' : `Payer ${usd(total)}`}</button></div>
       <p className="text-[11px] text-slate-500">Après paiement, chaque invité reçoit un SMS avec le lien pour confirmer sa présence, au plus tard {me.rsvpDays} jours avant l'événement ; un rappel part la veille de cette date limite.</p>
     </section>
   );
