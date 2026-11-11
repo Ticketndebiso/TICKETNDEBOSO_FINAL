@@ -14,6 +14,7 @@ import crypto from 'node:crypto';
 import { registerClientPurge, HttpError, ORDER_TTL_MS, internals, newId, nextReference, registerOrderIssuer, audit, seatsLeft, parseEventImage, failOrder } from './kolapass.mjs';
 import { INVITATION_TEMPLATES, HOST_TEMPLATES, templateById, templateView } from './invitation-templates.mjs';
 import { amountIn, normalizePhone } from './payments.mjs';
+import { DEFAULT_INVITATION_PRICE_USD, invitationPricing, unitPriceFor } from './invitation-pricing.mjs';
 import { sealRecord } from './fieldcrypto.mjs';
 import { verifyPassSignature, openSecret, signPass, signRsvp, verifyRsvpSignature } from './auth.mjs';
 import { unwrap } from './tracking.mjs';
@@ -22,7 +23,7 @@ const { buildPass, findEvent, notArchived, usedPassCodes, gateNewPasses, attachE
 
 export { HOST_TEMPLATES, templateView };
 export const HOST_CATEGORIES = ['Mariage', 'Fêtes', 'Soirée de gala', 'Conférence', 'Réunion d\'affaires'];
-export const INVITATION_PRICE_USD = 0.62;
+export const INVITATION_PRICE_USD = DEFAULT_INVITATION_PRICE_USD; // prix par défaut ; l'administrateur peut le modifier (3.0.8)
 export const MAX_INVITES_PER_ORDER = 300;
 export const MAX_GROUP_MEMBERS = 100;
 export const MAX_HOST_GUESTS = 3000;
@@ -458,7 +459,8 @@ export function createInviteOrder(db, u, eventId, input = {}, { provider }) {
   if (currency === 'CDF' && !(db.settings.rates?.CDF > 0)) throw new HttpError(400, 'Paiement en francs congolais indisponible (taux non défini).');
   const payDigits = normalizePhone(input.payPhone || u.phone);
   if (!payDigits) throw new HttpError(400, 'Numéro Mobile Money invalide (ex. 0812345678).');
-  const totalUSD = round2(INVITATION_PRICE_USD * qty);
+  const unitUSD = unitPriceFor(invitationPricing(db.settings), qty);
+  const totalUSD = round2(unitUSD * qty);
   const amount = amountIn(currency, totalUSD, db.settings.rates);
   if (!Number.isFinite(amount)) throw new HttpError(400, 'Montant invalide : vérifiez le taux de change.');
   const now = Date.now();
@@ -467,13 +469,13 @@ export function createInviteOrder(db, u, eventId, input = {}, { provider }) {
     userId: u.id, userName: u.name, userPhone: u.phone || '',
     eventId: ev.id, eventCode: ev.code, eventTitle: ev.title, eventDate: ev.eventDate, venue: ev.venue,
     tierName: tier.name, quantity: qty, holderNames: invitees.map(i => i.name), invitees, mode, template: tpl.id,
-    unitPriceUSD: INVITATION_PRICE_USD, totalUSD, currency, amount, method, payPhone: payDigits,
+    unitPriceUSD: unitUSD, totalUSD, currency, amount, method, payPhone: payDigits,
     provider: provider.name, testMode: provider.testMode, status: 'pending',
     createdAt: new Date(now).toISOString(), expiresAt: new Date(now + ORDER_TTL_MS.mobile).toISOString(),
   };
   sealRecord('orders', order);
   db.orders.unshift(order);
-  audit(db, u, 'Commande d\'invitations', `${order.reference} — ${qty} × ${INVITATION_PRICE_USD} $ = ${totalUSD} $ — ${ev.code} — ${mode === 'group' ? 'groupes' : 'individus'}`);
+  audit(db, u, 'Commande d\'invitations', `${order.reference} — ${qty} × ${unitUSD} $ = ${totalUSD} $ — ${ev.code} — ${mode === 'group' ? 'groupes' : 'individus'}`);
   return order;
 }
 
@@ -663,7 +665,7 @@ export function hostDashboard(db, u, eventId) {
   const orders = unwrap(db.orders).filter(o => o.kind === 'invitations' && o.eventId === ev.id).map(o => ({ id: o.id, reference: o.reference, status: o.status, quantity: o.quantity, totalUSD: o.totalUSD, mode: o.mode, createdAt: o.createdAt, failureReason: o.failureReason }));
   return {
     event: { id: ev.id, code: ev.code, title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, honorees: ev.honorees, imageId: ev.imageId || null, admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0, invitationsAllowed: ev.invitationsAllowed !== false, organizerName: ev.organizerName, faire: ev.faire || null },
-    rsvpDeadline: deadline, priceUSD: INVITATION_PRICE_USD, design: ev.design || null, totals, groups: [...tables.values()], individuals: rows.filter(r => !r.group), orders,
+    rsvpDeadline: deadline, priceUSD: invitationPricing(db.settings).baseUSD, priceTiers: invitationPricing(db.settings).tiers, design: ev.design || null, totals, groups: [...tables.values()], individuals: rows.filter(r => !r.group), orders,
   };
 }
 
@@ -1029,7 +1031,7 @@ export function invitationRevenue(db, u, { from, to } = {}) {
   totals.events = eventRows.length; totals.creators = creatorRows.length;
   totals.guestCreators = creatorRows.filter(c => c.guest).length; totals.accountCreators = creatorRows.length - totals.guestCreators;
   audit(db, u, 'Consultation des revenus invitations', `${eventRows.length} événement(s), ${creatorRows.length} créateur(s)`);
-  return { priceUSD: INVITATION_PRICE_USD, range: { from: from || null, to: to || null }, totals, events: eventRows, creators: creatorRows, days: [...byDay.values()].map(d => ({ ...d, revenueUSD: money2(d.revenueUSD) })).sort((a, b) => a.day.localeCompare(b.day)), generatedAt: nowIso() };
+  return { priceUSD: invitationPricing(db.settings).baseUSD, range: { from: from || null, to: to || null }, totals, events: eventRows, creators: creatorRows, days: [...byDay.values()].map(d => ({ ...d, revenueUSD: money2(d.revenueUSD) })).sort((a, b) => a.day.localeCompare(b.day)), generatedAt: nowIso() };
 }
 
 export function invitationRevenueCsv(db, u, range) {

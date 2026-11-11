@@ -155,6 +155,8 @@ export interface ServerSettings extends Partial<Brand> {
   retentionMonths?: number;
   contactEmail?: string; contactAddress?: string; whatsapp?: string; contactHours?: string;
   plans?: Plan[]; partnerLevels?: PartnerLevel[];
+  /** 3.0.8 : prix des invitations des hôtes et paliers dégressifs par commande. */
+  invitationPriceUSD?: number; invitationTiers?: Array<{ min: number; priceUSD: number }>;
   /** Contrat, article 7.3 : part du solde reversable avant l'événement (organisateurs inscrits en ligne). */
   payoutBeforeEventPercent?: number;
   /** Comptes Mobile Money de l'entreprise (équipe et administrateur seulement). */

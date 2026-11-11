@@ -5,6 +5,7 @@
 // plusieurs portiques scannent en même temps.
 import crypto from 'node:crypto';
 import { appendAudit } from './audit.mjs';
+import { cleanInvitationPricing } from './invitation-pricing.mjs';
 import { INVITATION_TEMPLATES, templateById } from './invitation-templates.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -2266,6 +2267,11 @@ export function updateSettings(db, u, body) {
     }
     s.rates = r;
     s.ratesUpdatedAt = nowIso();
+  }
+  // 3.0.8 : prix des invitations des hôtes (prix de base et paliers dégressifs par commande).
+  if (body.invitationPriceUSD !== undefined || body.invitationTiers !== undefined) {
+    const c = cleanInvitationPricing(body, s, m => { throw new HttpError(400, m); });
+    s.invitationPriceUSD = c.invitationPriceUSD; s.invitationTiers = c.invitationTiers;
   }
   if (body.require2fa !== undefined) s.require2fa = body.require2fa === true;
   if (body.payoutBeforeEventPercent !== undefined) {

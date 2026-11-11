@@ -39,7 +39,7 @@ e = me.json.events.find(x => x.id === EID);
 check(e.closed === true && !e.cancelled, 'l\'événement est « terminé », pas « annulé »');
 check((await call('POST', `/api/host/events/${EID}/close`, {}, T)).status === 409, 'double clôture refusée');
 r = await call('POST', `/api/host/events/${EID}/orders`, { mode: 'individual', template: 'mariage-royal', guests: [{ name: 'Invité Tardif', phone: '0811000009' }] }, T);
-check(r.status >= 400, 'plus de nouvelles invitations après la clôture', r.status);
+check(r.status === 409 && /plus d'invitations/.test(r.json.error || r.json.message || ''), 'plus de nouvelles invitations après la clôture', r.json);
 check((await call('GET', `/api/host/events/${EID}/dashboard`, undefined, T)).status === 200, 'le suivi reste consultable');
 check(store.read().audit.some(a => /clôturé/.test(JSON.stringify(a))), 'action journalisée');
 
