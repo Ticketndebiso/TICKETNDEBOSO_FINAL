@@ -78,4 +78,8 @@ check(err && (err.status === 403 || err.status === 401) && store.read().settings
 // ----- Interface -----
 const ui = readFileSync(new URL('../../src/lib/invitationPrice.ts', import.meta.url), 'utf8');
 check(/qty >= t\.min/.test(ui), 'miroir interface : même règle de palier que le serveur');
+const host = readFileSync(new URL('../../src/components/HostSpace.tsx', import.meta.url), 'utf8');
+const pub = readFileSync(new URL('../../src/components/PublicSite.tsx', import.meta.url), 'utf8');
+check(host.split('Aucun remboursement').length - 1 >= 2 && /Aucun remboursement/.test(pub), 'politique « aucun remboursement » affichée avant le paiement, à l\'annulation et sur la page des tarifs');
+check(/Treize modèles/.test(pub) && !/Dix modèles/.test(pub), 'page des tarifs : nombre de modèles à jour');
 finish();

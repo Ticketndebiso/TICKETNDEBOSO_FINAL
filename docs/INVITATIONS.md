@@ -131,6 +131,10 @@ L'onglet **Revenus invitations** (visible du Chef d'entreprise et de l'administr
 
 Règles : seules les commandes **payées** comptent ; les paiements simulés (mode test) sont comptés à part ; le Responsable commercial et l'Admin financier n'ont pas accès ; chaque consultation est inscrite au journal d'audit (les noms et téléphones sont des données personnelles). Routes : `GET /api/invitations/revenue` et `/api/invitations/revenue.csv`. Test : `npm run test:revenus-invitations` (28 vérifications).
 
+## Politique de remboursement (3.0.9)
+
+**Aucun remboursement** des invitations payées : ni en cas d'annulation ou de report de l'événement, ni après modification de la liste. L'hôte en est averti avant de payer, à l'annulation et sur la page Tarifs. Exception technique unique : un paiement confirmé alors que les invitations ne peuvent plus être émises (événement clos ou complet) passe en « à rembourser » et est traité par l'administrateur financier. La clôture d'un événement (3.0.7) n'a aucun effet sur l'argent.
+
 ## Prix des invitations (3.0.8)
 
 Réglages `invitationPriceUSD` (0,05 à 50 $, défaut 0,62) et `invitationTiers` (5 paliers au plus : `{ min ≥ 2, priceUSD }`, chaque palier strictement moins cher que le précédent et que le prix de base) dans `PUT /api/settings` (administrateur, journalisé, tout ou rien). Le prix unitaire d'une commande est celui du palier le plus élevé atteint par la quantité de CETTE commande ; il est écrit dans la commande (`unitPriceUSD`). Les commandes déjà passées ne changent pas. Le prix est publié par `/api/public/invitations/config` et l'espace hôte (`priceUSD`, `priceTiers`).

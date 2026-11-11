@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 3.0.9 — « aucun remboursement » expliqué partout
+
+Décision : une invitation payée n'est **jamais remboursée** (événement annulé, reporté ou invités modifiés). Seule exception : un paiement reçu sans que les invitations puissent être émises (erreur technique). Le message figure maintenant avant le paiement, dans la confirmation d'annulation et sur la page Tarifs, qui affiche aussi le tarif dégressif et le bon nombre de modèles (13).
+
 ## Nouveautés 3.0.8 — prix des invitations réglable
 
 L'administrateur règle le **prix d'une invitation** (0,62 $ par défaut, entre 0,05 et 50 $) et, au choix, jusqu'à 5 **paliers dégressifs** par commande (« dès 100 invitations : 0,50 $ chacune ») dans Administration → Tarifs et contact. Le nouveau prix ne s'applique qu'aux commandes futures ; chaque commande garde le prix du jour. L'hôte voit le tarif dégressif au moment de payer. Le serveur reste seul juge du montant. Test : `server/tests/prix-invitation.test.mjs` (35 contrôles).

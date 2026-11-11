@@ -1,5 +1,6 @@
 // src/components/PublicSite.tsx — pages du site public : Accueil, carte d'événement (avec photo), Tarifs,
 // Nous contacter, pied de page, lecture du contrat et de l'accord de partenariat.
+import { unitPriceFor, type PriceTier } from '../lib/invitationPrice';
 import React, { useEffect, useState } from 'react';
 import { BrandMark } from './BrandMark';
 import {
@@ -275,7 +276,7 @@ const Steps: React.FC<{ items: string[] }> = ({ items }) => (
 // ---------------------------------------------------------------------------
 // Tarifs
 // ---------------------------------------------------------------------------
-export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () => void; invitation?: { priceUSD: number; cdfRate: number }; onInvitations?: () => void }> = ({ brand, onRegisterOrganizer, invitation, onInvitations }) => {
+export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () => void; invitation?: { priceUSD: number; cdfRate: number; tiers?: PriceTier[] }; onInvitations?: () => void }> = ({ brand, onRegisterOrganizer, invitation, onInvitations }) => {
   const plans = brand.plans?.length ? brand.plans : DEFAULT_PLANS;
   const levels: PartnerLevel[] = brand.partnerLevels || [];
   const included = [
@@ -322,7 +323,7 @@ export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () =>
                 {[
                   'Une invitation nominative par personne, avec un QR code distinct et unique, signé par le serveur',
                   'Invitation par groupe (nom de la table, autant de personnes que vous voulez) ou par individu',
-                  'Dix modèles prêts à l\'emploi (trois pour le mariage, Bleu Prestige, Éclat du Soir, Essentiel Moderne…) ou votre propre modèle : titre, couleurs, décor, police, icône, mot de l\'organisateur',
+                  'Treize modèles prêts à l\'emploi (cinq pour le mariage, Bleu Prestige, Éclat du Soir, Essentiel Moderne…) ou votre propre modèle : titre, couleurs, décor, police, icône, mot de l\'organisateur',
                   'Photo de la ou des personnes à l\'honneur, organisateur, date et QR code sur chaque carte',
                   'SMS à chaque invité avec son lien pour confirmer sa présence, et un rappel avant la date limite (3 jours avant l\'événement)',
                   'Tableau de bord : réponses, présence à l\'entrée, suivi par table, export CSV, impression des cartes',
@@ -336,16 +337,16 @@ export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () =>
                 <thead><tr className="border-b-2 border-slate-200 text-xs uppercase text-slate-500"><th className="py-2 pr-3">Invitations</th><th className="py-2 pr-3">Total</th><th className="py-2">Exemple</th></tr></thead>
                 <tbody>
                   {[[20, 'petite réunion'], [50, 'cérémonie familiale'], [100, 'mariage'], [200, 'grand mariage, gala'], [300, 'maximum par commande']].map(([n, ex]) => (
-                    <tr key={n as number} className="border-b border-slate-100"><td className="py-2 pr-3 font-black text-slate-950">{n}</td><td className="py-2 pr-3 font-mono font-black text-rose-800">{(Math.round((n as number) * invitation.priceUSD * 100) / 100).toFixed(2).replace('.', ',')} $</td><td className="py-2 text-slate-600">{ex}</td></tr>
+                    <tr key={n as number} className="border-b border-slate-100"><td className="py-2 pr-3 font-black text-slate-950">{n}</td><td className="py-2 pr-3 font-mono font-black text-rose-800">{(Math.round((n as number) * unitPriceFor(invitation.priceUSD, invitation.tiers, n as number) * 100) / 100).toFixed(2).replace('.', ',')} $</td><td className="py-2 text-slate-600">{ex}</td></tr>
                   ))}
                 </tbody>
               </table>
               <h3 className="mb-1 mt-4 text-sm font-black text-slate-950">À savoir</h3>
               <ul className="list-disc space-y-1 pl-5 text-xs text-slate-600">
                 <li>Paiement en Mobile Money <strong>avant</strong> l'émission : rien n'est envoyé tant que le paiement n'est pas confirmé.</li>
-                <li>Aucun compte à créer : tout le monde peut créer ses invitations (10 modèles de la plateforme, ou votre propre modèle).</li>
-                <li>Une invitation émise n'est pas remboursée, même si l'événement est annulé ; un paiement reçu sans pouvoir émettre les invitations est remboursé.</li>
-                <li>Vous pouvez ajouter des invités à tout moment : chaque nouvelle commande est facturée au même prix.</li>
+                <li>Aucun compte à créer : tout le monde peut créer ses invitations (13 modèles de la plateforme, ou votre propre modèle).</li>
+                <li><strong>Aucun remboursement</strong> : une invitation payée n'est jamais remboursée, même si l'événement est annulé ou reporté. Seul un paiement reçu sans que les invitations puissent être émises (erreur technique) est remboursé.</li>
+                <li>Vous pouvez ajouter des invités à tout moment : chaque nouvelle commande est facturée au tarif en vigueur{invitation.tiers && invitation.tiers.length > 0 ? ` (tarif dégressif : ${invitation.tiers.map(t => `dès ${t.min} invitations, ${t.priceUSD.toFixed(2).replace('.', ',')} $ chacune`).join(' ; ')})` : ''}.</li>
               </ul>
             </div>
           </div>
