@@ -140,6 +140,7 @@ const HostDashboardRoot: React.FC<{ guest?: boolean; onLeave?: () => void; onUse
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <input readOnly aria-label="Lien personnel" className="min-w-[14rem] flex-1 rounded-lg border border-amber-300 bg-white px-2 py-1.5 font-mono text-[11px]" value={link} onFocus={e => e.currentTarget.select()} />
             <button type="button" className={btn2} onClick={() => { try { navigator.clipboard?.writeText(link); } catch { /* copie impossible */ } }}>Copier</button>
+            <button type="button" className={btn2} onClick={async () => { if (!confirm('Renouveler votre lien personnel ? L\'ancien lien (et tout appareil qui l\'utilise) cessera de fonctionner. Le nouveau vous est envoyé par SMS.')) return; try { const r = await api<{ token: string }>('POST', '/api/host/link/rotate', {}); setHostToken(r.token); window.location.reload(); } catch (x: any) { setError(x.message); } }}>Renouveler mon lien</button>
             <button type="button" className={btn2} onClick={() => { if (confirm('Quitter cet espace sur cet appareil ? Gardez votre lien pour y revenir.')) onLeave?.(); }}>Quitter</button>
           </div>
         </section>

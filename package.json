@@ -26,6 +26,8 @@
     "test:faire-part": "node server/tests/faire-part.test.mjs",
     "test:cloture-hote": "node server/tests/cloture-hote.test.mjs",
     "test:prix-invitation": "node server/tests/prix-invitation.test.mjs",
+    "test:durcissement-invitations": "node server/tests/durcissement-invitations.test.mjs",
+    "bench:invitations": "node server/tests/bench-invitations.mjs",
     "test:securite-invitations": "node server/tests/securite-invitations.test.mjs",
     "test:rendu": "node server/tests/rendu.test.mjs",
     "test:revenus-invitations": "node server/tests/revenus-invitations.test.mjs",

@@ -35,11 +35,19 @@ const DEFAULT_TEMPLATE = { 'Mariage': 'mariage-royal', 'Fêtes': 'fete-confetti'
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029<>]/;
 
 /** Texte propre : sans contrôle, balise ni formule de tableur. */
+/**
+ * Adresses et liens web : refusés dans tous les textes saisis par un hôte. Ces textes partent par SMS depuis l'expéditeur
+ * de la plateforme (intitulé, lieu, organisateur, noms, motif d'annulation) : sans ce filtre, un hôte pourrait faire
+ * envoyer un lien d'hameçonnage à n'importe quel numéro en payant 0,62 $.
+ */
+const LINK = /(?:[a-z][a-z0-9+.-]{1,12}:\/\/|\bwww\.|\bwa\.me\b|\bt\.me\b|\bbit\.ly\b|\b[a-z0-9-]{2,}\.(?:com|net|org|info|biz|cd|io|co|me|app|link|ly|gl|xyz|top|site|online|shop|club|live|tk|ml|ga|cf|gq|ws|cc|tv|fr|be|cm|ug|rw)\b)/i;
+export const hasLink = s => LINK.test(String(s ?? ''));
 function clean(v, field, { max = 120, min = 0, required = false } = {}) {
   const s = String(v ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
   if (!s) { if (required) throw new HttpError(400, `${field} : champ obligatoire.`); return ''; }
   if (CONTROL.test(s)) throw new HttpError(400, `${field} : caractères interdits.`);
   if (/^[=@]|^\+(?![\d\s(])/.test(s)) throw new HttpError(400, `${field} : texte invalide.`);
+  if (LINK.test(s)) throw new HttpError(400, `${field} : les adresses et liens web ne sont pas acceptés.`);
   if (s.length < min) throw new HttpError(400, `${field} : trop court.`);
   if (s.length > max) throw new HttpError(400, `${field} : ${max} caractères au plus.`);
   return s;
@@ -533,7 +541,7 @@ export const ENTRY_CLOSES_AFTER_H = 48;
 export const MAX_QR_REGENERATIONS = 3;
 export const entryWindowOf = ev => { const t = Date.parse(ev?.eventDate); return Number.isFinite(t) ? { from: new Date(t - ENTRY_OPENS_BEFORE_H * 3600_000).toISOString(), to: new Date(t + ENTRY_CLOSES_AFTER_H * 3600_000).toISOString() } : null; };
 const sealLink = (db, p) => { p.rsvpSig = signRsvp(db.secret, p); };
-const icsText = t => String(t ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const icsText = t => String(t ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 const icsDate = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 
 const fmtDate = (iso, o) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Africa/Kinshasa', ...o }).format(new Date(iso));
@@ -912,8 +920,21 @@ export function hostOrdersView(db, u) {
 export const MAX_UNPAID_GUESTS_PER_PHONE = 3;
 export const MAX_UNPAID_GUESTS = 3000;
 export const GUEST_PURGE_MS = DAY;
-const hostSig = (db, id) => crypto.createHmac('sha256', openSecret(db.secret)).update(`host-link|${id}`).digest('base64url').slice(0, 32);
-export const hostToken = (db, u) => `${u.id}.${hostSig(db, u.id)}`;
+// 3.1.0 : le lien personnel peut être renouvelé (u.linkRev) : l'ancien cesse aussitôt de fonctionner (lien divulgué, téléphone prêté).
+const hostSig = (db, id, rev = 0) => crypto.createHmac('sha256', openSecret(db.secret)).update(rev ? `host-link|${id}|${rev}` : `host-link|${id}`).digest('base64url').slice(0, 32);
+export const hostToken = (db, u) => `${u.id}.${hostSig(db, u.id, u.linkRev || 0)}`;
+export const MAX_LINK_ROTATIONS_PER_DAY = 5;
+/** Renouvelle le lien personnel d'un organisateur sans compte : ancien lien invalidé, nouveau lien renvoyé par SMS à son numéro. */
+export function rotateHostLink(db, u, now = Date.now()) {
+  if (!u?.guestHost) throw new HttpError(403, 'Réservé aux organisateurs sans compte (un compte se protège par son mot de passe).');
+  const recent = (u.linkRotations || []).filter(t => now - Date.parse(t) < DAY);
+  if (recent.length >= MAX_LINK_ROTATIONS_PER_DAY) throw new HttpError(429, `${MAX_LINK_ROTATIONS_PER_DAY} renouvellements au plus par 24 h.`);
+  u.linkRev = (u.linkRev || 0) + 1;
+  u.linkRotations = [...recent, new Date(now).toISOString()];
+  u.manageSms = { status: 'pending', tries: 0, requestedAt: new Date(now).toISOString() };
+  audit(db, u, 'Lien personnel renouvelé', u.id);
+  return hostToken(db, u);
+}
 /** Retrouve l'organisateur sans compte d'après son lien personnel (comparaison à temps constant). */
 export function hostByToken(db, token) {
   const t = String(token || '');
@@ -921,7 +942,7 @@ export function hostByToken(db, token) {
   if (i < 3 || t.length > 120) return null;
   const u = db.users.find(x => x.id === t.slice(0, i) && x.guestHost && x.active !== false);
   if (!u) return null;
-  const a = Buffer.from(t.slice(i + 1)), b = Buffer.from(hostSig(db, u.id));
+  const a = Buffer.from(t.slice(i + 1)), b = Buffer.from(hostSig(db, u.id, u.linkRev || 0));
   return a.length === b.length && crypto.timingSafeEqual(a, b) ? u : null;
 }
 const hasPaid = (db, id) => unwrap(db.orders || []).some(o => o.userId === id && o.kind === 'invitations' && ['paid', 'refund_required', 'pending'].includes(o.status));
