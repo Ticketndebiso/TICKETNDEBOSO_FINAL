@@ -685,8 +685,8 @@ export function hostDashboard(db, u, eventId) {
   }
   const orders = unwrap(db.orders).filter(o => o.kind === 'invitations' && o.eventId === ev.id).map(o => ({ id: o.id, reference: o.reference, status: o.status, quantity: o.quantity, totalUSD: o.totalUSD, mode: o.mode, createdAt: o.createdAt, failureReason: o.failureReason }));
   return {
-    event: { id: ev.id, code: ev.code, title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, honorees: ev.honorees, imageId: ev.imageId || null, admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0, invitationsAllowed: ev.invitationsAllowed !== false, organizerName: ev.organizerName, faire: ev.faire || null },
-    rsvpDeadline: deadline, priceUSD: invitationPricing(db.settings).baseUSD, priceTiers: invitationPricing(db.settings).tiers, publishFeeUSD: invitationPricing(db.settings).publishFeeUSD, design: ev.design || null, totals, groups: [...tables.values()], individuals: rows.filter(r => !r.group), orders,
+    event: { id: ev.id, code: ev.code, title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, honorees: ev.honorees, imageId: ev.imageId || null, admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0, invitationsAllowed: ev.invitationsAllowed !== false, organizerName: ev.organizerName, faire: ev.faire || null, published: isEventPublished(db, ev) },
+    rsvpDeadline: deadline, priceUSD: invitationPricing(db.settings).baseUSD, priceTiers: invitationPricing(db.settings).tiers, publishFeeUSD: isEventPublished(db, ev) ? 0 : invitationPricing(db.settings).publishFeeUSD, design: ev.design || null, totals, groups: [...tables.values()], individuals: rows.filter(r => !r.group), orders,
   };
 }
 

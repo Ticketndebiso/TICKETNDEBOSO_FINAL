@@ -49,6 +49,8 @@ check(cfg.json.priceUSD === 0.6 && cfg.json.publishFeeUSD === 3 && cfg.json.pric
 const h1 = await start('Papa Un', '0812345601'); const T1 = h1.json.token; const E1 = h1.json.eventId;
 let me1 = await call('GET', '/api/host/me', undefined, T1);
 check(me1.json.events.find(x => x.id === E1).published === false && me1.json.publishFeeUSD === 3, 'avant tout paiement : événement non publié, frais annoncés (3 $)');
+let dash0 = await call('GET', `/api/host/events/${E1}/dashboard`, undefined, T1);
+check(dash0.json.event.published === false && dash0.json.publishFeeUSD === 3, 'tableau de bord avant paiement : non publié, 3 $ annoncés');
 let r = await call('POST', `/api/host/events/${E1}/orders`, { mode: 'individual', template: 'mariage-royal', guests: guests(4) }, T1);
 check(r.status === 201 && r.json.order.unitPriceUSD === 0.6 && r.json.order.publishFeeUSD === 3 && r.json.order.totalUSD === 5.4, 'première commande de 4 : 3 $ de publication + 4 × 0,60 $ = 5,40 $', r.json.order);
 const O1 = r.json.order.id;
@@ -58,6 +60,8 @@ let pay = await call('POST', `/api/orders/${O1}/simulate`, { outcome: 'paid' }, 
 check(pay.status === 200, 'paiement confirmé');
 me1 = await call('GET', '/api/host/me', undefined, T1);
 check(me1.json.events.find(x => x.id === E1).published === true, 'après paiement : événement publié');
+dash0 = await call('GET', `/api/host/events/${E1}/dashboard`, undefined, T1);
+check(dash0.json.event.published === true && dash0.json.publishFeeUSD === 0, 'tableau de bord après paiement : publié, plus aucun frais annoncé (l\'écran n\'affiche plus 3 $)', dash0.json.publishFeeUSD);
 r = await call('POST', `/api/host/events/${E1}/orders`, { mode: 'individual', template: 'mariage-royal', guests: guests(2).map(g => ({ ...g, phone: g.phone.replace(/\d$/, '8') })) }, T1);
 check(r.status === 201 && r.json.order.publishFeeUSD === 0 && r.json.order.totalUSD === 1.2, 'commande suivante : plus de frais de publication (2 × 0,60 $ = 1,20 $)', r.json.order);
 // Les anciens événements (commande déjà réglée avant la 3.10.92) ne repaient pas la publication.
