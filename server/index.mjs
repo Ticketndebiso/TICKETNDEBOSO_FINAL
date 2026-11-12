@@ -272,6 +272,7 @@ server.headersTimeout = 20_000;
 server.requestTimeout = 120_000;
 server.keepAliveTimeout = 10_000;
 server.maxHeadersCount = 100;
+server.maxConnections = 20_000; // au-delà, le système refuse proprement au lieu de saturer la mémoire
 server.listen(PORT, HOST, 1024, () => { // 2.13.0 : file d’attente de 1 024 connexions (pic d’entrée de stade) au lieu de 511
   console.log(`Ticket Nde Biso prêt sur http://${HOST}:${PORT} (données : ${store.file === 'MySQL' ? 'MySQL' : store.file})${STRICT ? ' — mode EXPLOITATION' : ''}`);
   if (payment.name === 'simulation') console.warn('⚠ Vente en ligne en MODE TEST (paiements simulés, aucun argent encaissé). En production : PAYMENT_PROVIDER=flexpay ou off.');
@@ -290,6 +291,18 @@ server.listen(PORT, HOST, 1024, () => { // 2.13.0 : file d’attente de 1 024 co
 });
 
 let stopping = false;
+// 3.1.1 : une erreur imprévue (hors requête) laisserait le serveur dans un état inconnu : on enregistre ce qui est en mémoire,
+// on journalise, puis on s'arrête (code 1) pour que Docker / systemd le relance proprement (restart: unless-stopped).
+const crash = async (kind, e) => {
+  console.error(`✖ ${kind} :`, e);
+  if (stopping) return;
+  stopping = true;
+  setTimeout(() => process.exit(1), 8000).unref();
+  try { await store.flush(); } catch (err) { console.error('Enregistrement final impossible :', err.message); }
+  process.exit(1);
+};
+process.on('uncaughtException', e => { void crash('exception non rattrapée', e); });
+process.on('unhandledRejection', e => { void crash('promesse rejetée non rattrapée', e); });
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.on(sig, async () => {
     if (stopping) return;
