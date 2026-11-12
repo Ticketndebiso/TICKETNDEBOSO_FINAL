@@ -337,7 +337,8 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
   const [contact, setContact] = useState({ contactEmail: s.contactEmail || '', contactAddress: s.contactAddress || '', whatsapp: s.whatsapp || '', contactHours: s.contactHours || '' });
   const [plans, setPlans] = useState((s.plans?.length ? s.plans : DEFAULT_PLANS).map(p => ({ id: p.id, name: p.name, percent: String(p.percent), description: p.description })));
   const [levels, setLevels] = useState((s.partnerLevels || []).map(l => ({ name: l.name, percent: String(l.percent) })));
-  const [invPrice, setInvPrice] = useState(String(s.invitationPriceUSD ?? 0.62));
+  const [invPrice, setInvPrice] = useState(String(s.invitationPriceUSD ?? 0.6));
+  const [pubFee, setPubFee] = useState(String(s.eventPublishFeeUSD ?? 3));
   const [invTiers, setInvTiers] = useState((s.invitationTiers || []).map(t => ({ min: String(t.min), price: String(t.priceUSD) })));
   const [beforeEvent, setBeforeEvent] = useState(String(s.payoutBeforeEventPercent ?? 50));
   return (
@@ -349,6 +350,7 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
         partnerLevels: levels.map(l => ({ name: l.name, percent: Number(l.percent.replace(',', '.')) })),
         payoutBeforeEventPercent: Number(beforeEvent.replace(',', '.')),
         invitationPriceUSD: Number(invPrice.replace(',', '.')),
+        eventPublishFeeUSD: Number(pubFee.replace(',', '.')),
         invitationTiers: invTiers.map(t => ({ min: Number(t.min), priceUSD: Number(t.price.replace(',', '.')) })),
       }), 'Tarifs et coordonnées enregistrés : visibles tout de suite sur le site.');
     }}>
@@ -395,7 +397,11 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
         <label className="flex items-center gap-2 text-xs font-bold text-slate-700">Prix d'une invitation (QR code)
           <input inputMode="decimal" value={invPrice} onChange={e => setInvPrice(e.target.value)} className={`${input} w-24 font-mono`} /> $
         </label>
-        <p className="text-[11px] text-slate-500">Valeur par défaut : 0,62 $ (entre 0,05 et 50 $). S'applique aux NOUVELLES commandes ; les commandes déjà passées gardent leur prix.</p>
+        <p className="text-[11px] text-slate-500">Valeur par défaut : 0,60 $ (entre 0,05 et 50 $). S'applique aux NOUVELLES commandes ; les commandes déjà passées gardent leur prix.</p>
+        <label className="flex items-center gap-2 text-xs font-bold text-slate-700">Frais de publication d'un événement (une seule fois, ajoutés à la 1re commande)
+          <input inputMode="decimal" value={pubFee} onChange={e => setPubFee(e.target.value)} className={`${input} w-24 font-mono`} /> $
+        </label>
+        <p className="text-[11px] text-slate-500">Valeur par défaut : 3 $ (0 = publication gratuite). Les événements déjà payés restent publiés.</p>
         <p className="text-xs font-bold text-slate-700">Tarif dégressif (facultatif, 5 paliers au plus, par commande)</p>
         {invTiers.map((t, i) => (
           <div key={i} className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2 text-xs font-bold text-slate-700">

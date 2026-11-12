@@ -23,6 +23,7 @@ import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, mes
 import { createVisitCounter } from './visits.mjs';
 import { HOST_TEMPLATES, templateView, hostByToken, rotateHostLink, startGuestHost, regenerateQr, rsvpIcs, pendingManageSms, markManageSms, requestManageLink, purgeAbandonedGuests, invitationRevenue, invitationRevenueCsv } from './hotes.mjs';
 import { invitationPricing } from './invitation-pricing.mjs';
+import { blockReason, robotsTxt, robotsHeader } from './anti-copie.mjs';
 import { withdrawKyc, revokeKyc, kycOwnView, kycDecisionSms, KYC_CHECKS, saveHostDesign, removeHostDesign, DESIGN_PATTERNS, DESIGN_FONTS, DESIGN_ICONS, updateHostEvent, cancelHostEvent, closeHostEvent, deleteHostEvent, resendInvitation, remindPending, editInvitation, cancelInviteOrder, hostOrdersView, submitKyc, kycQueue, decideKyc, kycDocument, kycStatusOf, createHostEvent, hostEventsView, createInviteOrder, hostDashboard, hostDashboardCsv, cancelHostInvitation, rsvpView, rsvpAnswer, pendingInviteSms, markInviteSms, HOST_CATEGORIES, INVITATION_PRICE_USD, KYC_ID_TYPES, MAX_INVITES_PER_ORDER, RSVP_DEADLINE_DAYS } from './hotes.mjs';
 import { auditActions, auditCsv, searchAudit, verifyAudit, withAuditContext } from './audit.mjs';
 import { FilterError } from './filters.mjs';
@@ -621,7 +622,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         phone: db.settings.phone || '',
         brand: brandOf(db.settings),
         googleClientId: process.env.GOOGLE_CLIENT_ID || '',
-        invitationPriceUSD: invitationPricing(db.settings).baseUSD, invitationPriceTiers: invitationPricing(db.settings).tiers,
+        invitationPriceUSD: invitationPricing(db.settings).baseUSD, invitationPriceTiers: invitationPricing(db.settings).tiers, eventPublishFeeUSD: invitationPricing(db.settings).publishFeeUSD,
         rates: { CDF: db.settings.rates?.CDF || 0 },
         payment: { provider: payment.name, label: payment.label, testMode: payment.testMode, methods: payment.methods, available: !payment.configProblem },
         events: publicCatalog(db),
@@ -767,7 +768,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     // ----- Hôtes : invitations numériques payantes (mariage, fêtes, gala, conférence, réunion d'affaires) -----
     // Organisateur sans compte : premier pas (coordonnées + événement), puis gestion par lien personnel.
     if (p === '/api/public/invitations/config' && m === 'GET') {
-      return send(res, 200, { categories: HOST_CATEGORIES, priceUSD: invitationPricing(store.read().settings).baseUSD, priceTiers: invitationPricing(store.read().settings).tiers, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, paymentAvailable: !payment.configProblem });
+      return send(res, 200, { categories: HOST_CATEGORIES, priceUSD: invitationPricing(store.read().settings).baseUSD, priceTiers: invitationPricing(store.read().settings).tiers, publishFeeUSD: invitationPricing(store.read().settings).publishFeeUSD, publishFeeUSD: invitationPricing(store.read().settings).publishFeeUSD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, paymentAvailable: !payment.configProblem });
     }
     if (p === '/api/public/invitations/start' && m === 'POST') {
       const body = await readBody(req, 6 * 1024 * 1024);
@@ -839,7 +840,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         email: { value: user.email ? maskedDestination(user, 'email') : '', verified: !!user.emailVerifiedAt, pending: mustVerify(user).includes('email') },
         kyc: kycStatusOf(user),
       };
-      return send(res, 200, { guest: !!user.guestHost, verification, kyc: kycOwnView(user), categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: HOST_TEMPLATES.map(templateView), designOptions: { patterns: DESIGN_PATTERNS, fonts: DESIGN_FONTS, icons: DESIGN_ICONS }, priceUSD: invitationPricing(store.read().settings).baseUSD, priceTiers: invitationPricing(store.read().settings).tiers, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
+      return send(res, 200, { guest: !!user.guestHost, verification, kyc: kycOwnView(user), categories: HOST_CATEGORIES, idTypes: KYC_ID_TYPES, templates: HOST_TEMPLATES.map(templateView), designOptions: { patterns: DESIGN_PATTERNS, fonts: DESIGN_FONTS, icons: DESIGN_ICONS }, priceUSD: invitationPricing(store.read().settings).baseUSD, priceTiers: invitationPricing(store.read().settings).tiers, publishFeeUSD: invitationPricing(store.read().settings).publishFeeUSD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, events: hostEventsView(db, user), payment: { label: payment.label, testMode: payment.testMode, available: !payment.configProblem } });
     }
     if (p === '/api/host/kyc' && (m === 'POST' || m === 'DELETE')) {
       const { user } = await requireUser(req);
@@ -1634,7 +1635,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const docs = await store.write(d => updateDocuments(d, d.users.find(x => x.id === s.user.id), body));
       return send(res, 200, { documents: docs });
     }
-    // 2.11.0 : quatre comptes Mobile Money de l'entreprise (Chef d'entreprise ou Admin financier).
+    // 2.11.0 (3.10.92 : trois) : comptes Mobile Money de l'entreprise (Chef d'entreprise ou Admin financier).
     if (p === '/api/settings/momo' && m === 'PUT') {
       const s = await requireUser(req);
       requireConfirmed(s);
@@ -1887,6 +1888,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (file !== root && !file.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
     // Fichiers cachés (.env, .git…) jamais servis, même s'ils se retrouvaient dans le dossier compilé.
     if (path.relative(root, file).split(path.sep).some(part => part.startsWith('.'))) { res.writeHead(404); return res.end(); }
+    // Fichiers de correspondance du code (.map) jamais servis ; un fichier /assets/ absent est un 404, pas la page d'accueil.
+    if (rel.endsWith('.map') || (rel.startsWith('/assets/') && !fs.existsSync(file))) { res.writeHead(404, { ...SECURITY_HEADERS }); return res.end(); }
     if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(distDir, 'index.html');
     if (!fs.existsSync(file)) { res.writeHead(404); return res.end('Application non compilée : lancez « npm run build ».'); }
     const ext = path.extname(file);
@@ -1896,11 +1899,25 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
   }
 
+  let blockedCount = 0;
   async function handler(req, res) {
     // Aucune requête, même malformée, ne doit pouvoir arrêter le serveur.
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400); return res.end(); }
     if (secureCookies) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    res.setHeader('X-Robots-Tag', robotsHeader(url.pathname));
+    // 3.10.92 : robots d'IA, aspirateurs, intégration par un site tiers : refusés avant tout traitement.
+    const blocked = blockReason(req.headers, url.pathname, req.method);
+    if (blocked) {
+      blockedCount++;
+      if (blockedCount <= 20 || blockedCount % 100 === 0) console.warn(`Accès refusé (${blocked}) : ${clientIp(req)} — ${String(req.headers['user-agent'] || '').slice(0, 80)} — ${url.pathname.slice(0, 80)} [${blockedCount}]`);
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+      return res.end('Accès refusé.');
+    }
+    if (url.pathname === '/robots.txt' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600', ...SECURITY_HEADERS });
+      return res.end(robotsTxt());
+    }
     if (url.pathname.startsWith('/api/')) {
       try {
         if (rateLimited(req, url.pathname === '/api/payments/flexpay/callback' ? 'callback' : 'api')) throw new HttpError(429, 'Trop de requêtes depuis cette connexion : patientez une minute.');

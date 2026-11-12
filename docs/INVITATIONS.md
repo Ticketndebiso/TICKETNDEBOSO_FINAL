@@ -1,6 +1,6 @@
 # Invitations numériques des hôtes (version 3.0.0)
 
-Un **hôte** (mariage, fêtes, soirée de gala, conférence, réunion d'affaires) crée son compte en ligne, fait vérifier son identité, crée son événement, puis commande des **invitations numériques à 0,62 $ pièce**, payées en Mobile Money **avant** l'émission. TNB vend l'invitation et contrôle l'entrée au portique ; l'organisateur de la fête reste l'hôte.
+Un **hôte** (mariage, fêtes, soirée de gala, conférence, réunion d'affaires) crée son compte en ligne, fait vérifier son identité, crée son événement, puis commande des **invitations numériques à 0,60 $ pièce**, payées en Mobile Money **avant** l'émission. TNB vend l'invitation et contrôle l'entrée au portique ; l'organisateur de la fête reste l'hôte.
 
 ## Parcours de l'hôte (menu « Invitations » du site)
 
@@ -10,7 +10,7 @@ Un **hôte** (mariage, fêtes, soirée de gala, conférence, réunion d'affaires
 4. **Commande d'invitations**, deux modes :
    - **par groupe** : le groupe porte le nom de la **table** ; on y ajoute autant de personnes que voulu (nom complet + téléphone). Un groupe de 10 personnes = **10 invitations**, 10 QR codes distincts et uniques, signés par le serveur ;
    - **par individu** : une invitation, une personne.
-   Prix : 0,62 $ × nombre d'invitations. Au plus 300 invitations par commande, 100 personnes par groupe.
+   Prix : 0,60 $ × nombre d'invitations, plus 3 $ de publication de l'événement sur la première commande (une seule fois, réglable). Avant le paiement, un aperçu et un contrôle de fiabilité doivent être validés. Au plus 300 invitations par commande, 100 personnes par groupe.
 5. **Paiement Mobile Money** (même circuit que les billets : le retour de la passerelle n'est jamais cru sur parole, le serveur re-vérifie). Rien n'est émis ni envoyé avant le paiement confirmé ; un paiement refusé n'émet rien.
 6. **SMS** : une fois payé, chaque invité reçoit un SMS avec **son** lien `/rsvp?c=…&s=…`. Le lien ouvre sa carte et un bouton pour confirmer (ou décliner) sa présence.
 7. **Tableau de bord** : réponses (confirmée, déclinée, sans réponse, en retard), état des SMS, **présence réelle** (mise à jour par les agents de portique à chaque scan), suivi par table et par individu, export CSV, retrait d'une invitation non utilisée.
@@ -65,7 +65,7 @@ Le menu **Tarifs** du site public comporte une section « Invitations numérique
 ## Règles et sécurité
 
 - Le QR code ne vaut que s'il porte la signature du serveur (`verifyPassSignature`) ; le lien de l'invité ne fonctionne qu'avec **sa** signature (le lien d'un invité n'ouvre pas l'invitation d'un autre).
-- L'argent d'une invitation est une **recette de la plateforme** (0,62 $) : aucune part d'organisateur, aucun reversement. Les invitations sont exclues des circuits de ventes, remboursements et reversements de billets (`isNoSale`). Un paiement reçu pour un événement clos ou complet passe en « à rembourser ».
+- L'argent d'une invitation est une **recette de la plateforme** (0,60 $) : aucune part d'organisateur, aucun reversement. Les invitations sont exclues des circuits de ventes, remboursements et reversements de billets (`isNoSale`). Un paiement reçu pour un événement clos ou complet passe en « à rembourser ».
 - Pièce d'identité : stockée à part (`kyc-…`), jamais servie publiquement, consultable par l'administrateur seulement ; chaque consultation est dans le journal d'audit. Nom, numéro et adresse du KYC, noms et téléphones des invités sont **chiffrés au repos** quand `TNB_DATA_KEY` est défini.
 - Journal d'audit : KYC soumis/validé/refusé, pièce consultée, événement créé, commande, paiement, confirmations, compte Google. Jamais les noms des invités ni le numéro de pièce.
 - Connexion Google : le serveur vérifie lui-même le jeton auprès de Google (audience = `GOOGLE_CLIENT_ID`, e-mail vérifié). Pas de fusion automatique avec un compte existant de même e-mail.
@@ -87,11 +87,11 @@ Le menu **Tarifs** du site public comporte une section « Invitations numérique
 
 ## Entrée gratuite ou payante, droit aux invitations
 
-À la création d'un événement (hôte ou organisateur), on déclare : **Free** (entrée gratuite, billets à 0 $, aucune commission) ou **Payant**, et si l'événement **a droit aux invitations** ou non. Un événement Free peut avoir des invitations : l'entrée ne coûte rien, mais les invitations numériques personnalisées sont payantes (0,62 $). Si le droit est retiré, aucune invitation ne peut être émise (réponse 409) ; il se réactive en modifiant l'événement. Les invitations déjà émises restent valables.
+À la création d'un événement (hôte ou organisateur), on déclare : **Free** (entrée gratuite, billets à 0 $, aucune commission) ou **Payant**, et si l'événement **a droit aux invitations** ou non. Un événement Free peut avoir des invitations : l'entrée ne coûte rien, mais les invitations numériques personnalisées sont payantes (0,60 $). Si le droit est retiré, aucune invitation ne peut être émise (réponse 409) ; il se réactive en modifiant l'événement. Les invitations déjà émises restent valables.
 
 ## Payer avant l'émission (sans compte comme avec compte)
 
-Générer des invitations par groupe ou par individu exige de payer **0,62 $ par QR code** : la commande reste « en attente » tant que le paiement Mobile Money n'est pas confirmé par le serveur ; ni invitation ni SMS n'est émis avant. Le choix entre les 6 modèles de la plateforme ou un modèle personnalisé ne change pas le prix.
+Générer des invitations par groupe ou par individu exige de payer **0,60 $ par QR code** : la commande reste « en attente » tant que le paiement Mobile Money n'est pas confirmé par le serveur ; ni invitation ni SMS n'est émis avant. Le choix entre les 6 modèles de la plateforme ou un modèle personnalisé ne change pas le prix.
 
 ## Sécurité du QR code de l'invité (2.13.0)
 
@@ -137,7 +137,7 @@ Règles : seules les commandes **payées** comptent ; les paiements simulés (mo
 
 ## Prix des invitations (3.0.8)
 
-Réglages `invitationPriceUSD` (0,05 à 50 $, défaut 0,62) et `invitationTiers` (5 paliers au plus : `{ min ≥ 2, priceUSD }`, chaque palier strictement moins cher que le précédent et que le prix de base) dans `PUT /api/settings` (administrateur, journalisé, tout ou rien). Le prix unitaire d'une commande est celui du palier le plus élevé atteint par la quantité de CETTE commande ; il est écrit dans la commande (`unitPriceUSD`). Les commandes déjà passées ne changent pas. Le prix est publié par `/api/public/invitations/config` et l'espace hôte (`priceUSD`, `priceTiers`).
+Réglages `invitationPriceUSD` (0,05 à 50 $, défaut 0,60) et `invitationTiers` (5 paliers au plus : `{ min ≥ 2, priceUSD }`, chaque palier strictement moins cher que le précédent et que le prix de base) dans `PUT /api/settings` (administrateur, journalisé, tout ou rien). Le prix unitaire d'une commande est celui du palier le plus élevé atteint par la quantité de CETTE commande ; il est écrit dans la commande (`unitPriceUSD`). Les commandes déjà passées ne changent pas. Le prix est publié par `/api/public/invitations/config` et l'espace hôte (`priceUSD`, `priceTiers`).
 
 ## Clôturer un événement (3.0.7)
 
@@ -152,3 +152,8 @@ Champ optionnel `faire` de l'événement (création et modification, `PATCH /api
 Les dix modèles des hôtes ont un décor propre : cadre à double filet et coins ornés (mariage royal), fleurs d'angle (mariage floral), confettis (fête), lignes et filet doré (gala), quadrillage (conférence), bandeau sobre (affaires). Chaque carte comporte des séparateurs ornés, le QR code sur un « billet détachable » en pointillés, un logo Ticket Nde Biso très discret et la mention « Entrée contrôlée par Ticket Nde Biso ». Les couleurs des 12 modèles respectent un contraste de 4,5:1 au moins (contrôlé par `npm run test:rendu`).
 
 **Filigrane de l'application** : le logo de la plateforme (celui que l'administrateur téléverse dans « Personnalisation du site », sinon le logo intégré `public/logo-tnb.svg`) s'affiche en arrière-plan à 6 % d'opacité. Pour le régler, modifiez `--tnb-wm-opacity` dans `src/index.css` (0,03 plus discret, 0,10 maximum conseillé).
+
+
+## Version 3.10.92 : publication, aperçu, comptes
+
+Frais de publication `eventPublishFeeUSD` (0 à 50 $, défaut 3) : ajoutés à la première commande d'un événement (`publishFeeUSD` dans la commande), une seule commande en attente à la fois tant que les frais ne sont pas payés ; abandonnée, la commande suivante les porte à nouveau. L'événement devient publié (`published`) au paiement ; un événement ayant déjà une commande payée est publié d'office. Un paiement reçu pour un événement clos est « à rembourser ». Les comptes Mobile Money de l'entreprise sont au nombre de trois (M-Pesa, Orange Money, Airtel Money).

@@ -28,6 +28,7 @@
     "test:prix-invitation": "node server/tests/prix-invitation.test.mjs",
     "test:durcissement-invitations": "node server/tests/durcissement-invitations.test.mjs",
     "test:plateforme": "node server/tests/plateforme.test.mjs",
+    "test:protection": "node server/tests/protection-acces.test.mjs",
     "bench:invitations": "node server/tests/bench-invitations.mjs",
     "test:securite-invitations": "node server/tests/securite-invitations.test.mjs",
     "test:rendu": "node server/tests/rendu.test.mjs",

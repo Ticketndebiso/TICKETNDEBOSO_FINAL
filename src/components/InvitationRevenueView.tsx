@@ -48,7 +48,7 @@ export const InvitationRevenueView: React.FC<Props> = ({ onNotify }) => {
     <div className="space-y-4">
       <header>
         <h2 className="flex items-center gap-2 text-lg font-black text-slate-900"><Wallet className="h-5 w-5" /> Revenus des invitations</h2>
-        <p className="text-xs text-slate-600">Invitations numériques payantes des hôtes ({data ? usd(data.priceUSD) : '0,62 $'} par invitation, payées avant émission) : ce qu'elles rapportent, les événements associés et leurs créateurs.</p>
+        <p className="text-xs text-slate-600">Invitations numériques payantes des hôtes ({data ? usd(data.priceUSD) : '0,60 $'} par invitation, payées avant émission) : ce qu'elles rapportent, les événements associés et leurs créateurs.</p>
       </header>
 
       <form className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); load(); }}>

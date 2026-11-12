@@ -25,17 +25,16 @@ export async function teamClients(mk, setupJson, admin, opts = {}) {
   const out = {};
   for (const t of setupJson.team) out[t.role] = await activate(mk, t.login, t.temporaryPassword, NEW_PW[t.role]);
   if (admin) out.admin = admin;
-  if (opts.momo !== false) await configureMomo(out.finance); // 2.11.0 : sans les quatre comptes Mobile Money, aucun transfert
+  if (opts.momo !== false) await configureMomo(out.finance); // 2.11.0 : sans les trois comptes Mobile Money, aucun transfert
   return out;
 }
 
-/** 2.11.0 : les quatre comptes Mobile Money de l'entreprise (M-Pesa encaisse, Orange Money reçoit les commissions). */
+/** 2.11.0 : les trois comptes Mobile Money de l'entreprise (M-Pesa encaisse, Orange Money reçoit les commissions). */
 export const MOMO_ACCOUNTS = {
   accounts: [
     { operator: 'M-Pesa', accountNumber: '0811111111', accountName: 'Ticket Nde Biso SARL — Encaissement' },
     { operator: 'Orange Money', accountNumber: '0899999999', accountName: 'Ticket Nde Biso SARL — Commissions' },
     { operator: 'Airtel Money', accountNumber: '0997777777', accountName: 'Ticket Nde Biso SARL — Relais Airtel' },
-    { operator: 'Afrimoney', accountNumber: '0905555555', accountName: 'Ticket Nde Biso SARL — Relais Afrimoney' },
   ],
   collectionOperator: 'M-Pesa', commissionOperator: 'Orange Money',
 };

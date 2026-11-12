@@ -1,4 +1,4 @@
-// 2.11.0 : nouveaux taux (8 / 12 / 22 %), Mobile Money seul, quatre comptes à configurer.
+// 2.11.0 : nouveaux taux (8 / 12 / 22 %), Mobile Money seul, trois comptes à configurer.
 // Autonome : node server/tests/momo.test.mjs
 import { bootApp, check, finish, verifiedOrganizer } from './qa-outils.mjs';
 import { MOMO_ACCOUNTS } from './equipe.mjs';
@@ -18,34 +18,38 @@ migrateMobileMoney(custom);
 check(plansOf(custom.settings).find(p => p.id === 'online').percent === 9 && plansOf(custom.settings).find(p => p.id === 'concert').percent === 13, 'migration : un taux fixé par l\'administrateur n\'est pas modifié');
 check(normalizeMomoNumber('0812345678') === '243812345678' && normalizeMomoNumber('+243 99 123 4567') === '243991234567' && normalizeMomoNumber('12') === '', 'numéros Mobile Money RDC normalisés');
 
-// --- Les quatre comptes ---------------------------------------------------------------------------------------
+// --- Les trois comptes ---------------------------------------------------------------------------------------
 const ctx = await bootApp();
 const { admin, team, store } = ctx;
 // bootApp configure déjà les comptes (équipe de test) : on revient à une installation neuve
 await store.write(d => { for (const k of ['momoAccounts', 'collectionOperator', 'commissionOperator', 'momoUpdatedAt', 'momoUpdatedBy']) delete d.settings[k]; });
 let r = await admin('GET', '/api/state');
-check(r.json.treasury.momo.configured === false && r.json.treasury.momo.missing.length === 4, 'nouvelle installation : les quatre comptes restent à configurer');
+check(r.json.treasury.momo.configured === false && r.json.treasury.momo.missing.length === 3, 'nouvelle installation : les trois comptes restent à configurer');
 r = await team.commercial('PUT', '/api/settings/momo', MOMO_ACCOUNTS);
 check(r.status === 403, 'le Responsable commercial ne configure pas les comptes');
 const A = await verifiedOrganizer(ctx);
 r = await A.c('PUT', '/api/settings/momo', MOMO_ACCOUNTS);
 check(r.status === 403, 'un organisateur ne configure pas les comptes');
-r = await team.ceo('PUT', '/api/settings/momo', { ...MOMO_ACCOUNTS, accounts: MOMO_ACCOUNTS.accounts.slice(0, 3) });
-check(r.status === 400 && /Afrimoney/.test(r.json.error), 'trois comptes seulement : refusé (les quatre sont obligatoires)', r.json);
+r = await team.ceo('PUT', '/api/settings/momo', { ...MOMO_ACCOUNTS, accounts: MOMO_ACCOUNTS.accounts.slice(0, 2) });
+check(r.status === 400 && /Airtel/.test(r.json.error), 'deux comptes seulement : refusé (les trois sont obligatoires)', r.json);
 r = await team.ceo('PUT', '/api/settings/momo', { ...MOMO_ACCOUNTS, accounts: MOMO_ACCOUNTS.accounts.map((a, i) => i === 2 ? { ...a, accountNumber: MOMO_ACCOUNTS.accounts[0].accountNumber } : a) });
 check(r.status === 400 && /différents/.test(r.json.error), 'deux opérateurs avec le même numéro : refusé');
 r = await team.ceo('PUT', '/api/settings/momo', { ...MOMO_ACCOUNTS, commissionOperator: MOMO_ACCOUNTS.collectionOperator });
 check(r.status === 400, 'encaissement et commissions sur le même opérateur : refusé');
-r = await team.ceo('PUT', '/api/settings/momo', { ...MOMO_ACCOUNTS, accounts: MOMO_ACCOUNTS.accounts.map((a, i) => i === 3 ? { ...a, accountName: '' } : a) });
+r = await team.ceo('PUT', '/api/settings/momo', { ...MOMO_ACCOUNTS, accounts: MOMO_ACCOUNTS.accounts.map((a, i) => i === 2 ? { ...a, accountName: '' } : a) });
 check(r.status === 400, 'titulaire manquant : refusé');
+// 3.10.92 : un quatrième compte (Afrimoney) envoyé par un ancien écran est ignoré ; Afrimoney ne peut plus encaisser ni recevoir les commissions.
+r = await team.ceo('PUT', '/api/settings/momo', { ...MOMO_ACCOUNTS, collectionOperator: 'Afrimoney' });
+check(r.status === 400, 'Afrimoney ne peut plus être le compte d\'encaissement');
+check(!MOMO_ACCOUNTS.accounts.some(a => a.operator === 'Afrimoney'), 'l\'entreprise n\'a plus que trois comptes (M-Pesa, Orange Money, Airtel Money)');
 check(!momoConfigured(store.read().settings), 'rien n\'est enregistré tant que la saisie est incomplète');
 r = await team.ceo('PUT', '/api/settings/momo', MOMO_ACCOUNTS);
-check(r.status === 200 && r.json.momo.configured && r.json.momo.collectionOperator === 'M-Pesa' && r.json.momo.commissionOperator === 'Orange Money', 'Chef d\'entreprise : les quatre comptes enregistrés');
+check(r.status === 200 && r.json.momo.configured && r.json.momo.collectionOperator === 'M-Pesa' && r.json.momo.commissionOperator === 'Orange Money', 'Chef d\'entreprise : les trois comptes enregistrés');
 check(!JSON.stringify(r.json).includes('0811111111'), 'réponse : numéros masqués (••••)');
 const raw = JSON.stringify(store.read().settings.momoAccounts);
 check(store.read().settings.momoAccounts.every(a => a.accountNumber.startsWith('enc1:') && a.accountName.startsWith('enc1:')) && !raw.includes('0811111111'), '2.12.0 : numéros et titulaires chiffrés dans la base');
 r = await team.ceo('GET', '/api/state');
-check(r.json.settings.momoAccounts?.length === 4 && r.json.settings.momoAccounts[0].accountNumber.startsWith('243'), 'le Chef d\'entreprise reçoit les numéros en clair (pour les modifier)');
+check(r.json.settings.momoAccounts?.length === 3 && r.json.settings.momoAccounts[0].accountNumber.startsWith('243'), 'le Chef d\'entreprise reçoit les numéros en clair (pour les modifier)');
 for (const [who, name] of [[admin, 'administrateur'], [team.commercial, 'Responsable commercial']]) {
   r = await who('GET', '/api/state');
   check(r.json.settings.momoAccounts === undefined && !JSON.stringify(r.json).includes('243811111111'), `${name} : aucun numéro Mobile Money de l'entreprise dans l'état`);
@@ -81,7 +85,7 @@ const seen = store.read().settings.momoPending.at;
 await new Promise(res => setTimeout(res, 5));
 await team.ceo('PUT', '/api/settings/momo', { ...changed, accounts: changed.accounts.map((a, i) => i === 1 ? { ...a, accountNumber: '0899999998' } : a) }); // le proposant remplace sa proposition
 r = await team.finance('POST', '/api/settings/momo/confirm', { at: seen });
-check(r.status === 409 && store.read().settings.momoAccounts.length === 4, '2.12.0 : proposition remplacée entre la lecture et le clic : confirmation refusée');
+check(r.status === 409 && store.read().settings.momoAccounts.length === 3, '2.12.0 : proposition remplacée entre la lecture et le clic : confirmation refusée');
 r = await team.finance('POST', '/api/settings/momo/confirm', { at: store.read().settings.momoPending.at });
 check(r.status === 200 && r.json.momo.accounts[0].label.includes('••••2222') && store.read().audit.some(a => a.action === 'Comptes Mobile Money modifiés'), 'confirmation par l\'autre : compte modifié, journal');
 
@@ -116,7 +120,7 @@ evil.settings.collectionOperator = 'M-Pesa'; evil.settings.momoPending = { by: '
 const kept = keepMomoConfig(cur, evil);
 check(kept && JSON.stringify(evil.settings.momoAccounts) === JSON.stringify(cur.settings.momoAccounts) && !evil.settings.momoPending && evil.settings.collectionOperator === cur.settings.collectionOperator, 'restauration : comptes Mobile Money en vigueur conservés, proposition injectée supprimée');
 const fresh = { settings: { momoAccounts: cur.settings.momoAccounts, collectionOperator: 'M-Pesa', commissionOperator: 'Orange Money', momoPending: { at: 'x' } } };
-check(keepMomoConfig({ settings: {} }, fresh) === false && fresh.settings.momoPending === undefined && fresh.settings.momoAccounts.length === 4, 'restauration sur un serveur neuf : les comptes de la sauvegarde sont repris, jamais une proposition');
+check(keepMomoConfig({ settings: {} }, fresh) === false && fresh.settings.momoPending === undefined && fresh.settings.momoAccounts.length === 3, 'restauration sur un serveur neuf : les comptes de la sauvegarde sont repris, jamais une proposition');
 // (b) jeton de rappel FlexPay par commande
 const tk = callbackTokenOf('CMD-2026-00001');
 check(tk.length === 24 && tk !== callbackTokenOf('CMD-2026-00002') && callbackTokenValid('CMD-2026-00001', tk) && !callbackTokenValid('CMD-2026-00001', '') && !callbackTokenValid('CMD-2026-00001', callbackTokenOf('CMD-2026-00002')) && !callbackTokenValid('CMD-2026-00001', tk.slice(0, 23)), 'rappel FlexPay : jeton propre à chaque commande, exigé, comparé à temps constant');
@@ -131,4 +135,4 @@ r = await team.ceo('GET', '/api/reconciliation?from=2026-01-01');
 check(r.status === 200 && /text\/csv/.test(r.headers?.get?.('content-type') || 'text/csv'), 'rapprochement : accessible au Chef d\'entreprise');
 
 ctx.srv.close();
-finish('Mobile Money seul, quatre comptes, double validation et rapprochement (2.11.0 et 2.12.0)');
+finish('Mobile Money seul, trois comptes, double validation et rapprochement (2.11.0 et 2.12.0)');
