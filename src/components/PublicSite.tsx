@@ -174,7 +174,7 @@ export const HomeSection: React.FC<{
 }> = ({ brand, catalog, onGo, onOpenEvent, onRegisterOrganizer }) => {
   const next = (catalog?.events || []).slice(0, 3);
   const features: Array<[React.ReactNode, string, string]> = [
-    [<Smartphone className="h-5 w-5" />, 'Achat en quelques minutes', 'Mobile Money (M-Pesa, Orange Money, Airtel Money, Afrimoney), en dollars ou en francs congolais.'],
+    [<Smartphone className="h-5 w-5" />, 'Achat en quelques minutes', 'Mobile Money (M-Pesa, Orange Money, Airtel Money), en dollars ou en francs congolais.'],
     [<QrCode className="h-5 w-5" />, 'Billets à QR code signé', 'Chaque billet est nominatif et infalsifiable : il arrive aussitôt dans « Mes billets » et se partage par WhatsApp.'],
     [<ScanLine className="h-5 w-5" />, 'Contrôle des entrées', 'Application Android pour les agents : un billet n\'entre qu\'une seule fois, même avec plusieurs portes, et même sans réseau.'],
     [<Store className="h-5 w-5" />, 'Guichet et revendeurs', 'Vente au guichet et plages de billets imprimés pour vos points de vente, en plus de la vente en ligne.'],

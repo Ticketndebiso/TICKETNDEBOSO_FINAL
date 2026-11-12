@@ -227,7 +227,7 @@ export const CheckoutModal: React.FC<Props> = ({ catalog, user, event, tier, res
                     <label className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3 ${method === 'mobile' ? 'border-slate-800 bg-slate-50' : 'border-slate-200'}`}>
                       <input type="radio" name="method" checked={method === 'mobile'} onChange={() => setMethod('mobile')} className="mt-1 accent-rose-700" />
                       <Smartphone className="mt-0.5 h-5 w-5 text-rose-700" />
-                      <span className="text-sm"><strong>Mobile Money</strong><br /><span className="text-xs text-slate-500">M-Pesa, Orange Money, Airtel Money, Afrimoney</span></span>
+                      <span className="text-sm"><strong>Mobile Money</strong><br /><span className="text-xs text-slate-500">M-Pesa, Orange Money, Airtel Money</span></span>
                     </label>
                   )}
                 </div>

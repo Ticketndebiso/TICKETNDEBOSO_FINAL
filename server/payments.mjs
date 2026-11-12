@@ -3,7 +3,7 @@
 // Deux fournisseurs :
 //  - « simulation » : actif tant qu'aucune clé n'est configurée. Le client confirme ou refuse lui-même
 //    un paiement fictif (phase de test, aucun argent réel). Signalé partout comme MODE TEST.
-//  - « flexpay » : agrégateur RDC (Mobile Money : M-Pesa, Orange Money, Airtel Money, Afrimoney). Paiement par carte retiré en 2.11.0.
+//  - « flexpay » : agrégateur RDC (Mobile Money : M-Pesa, Orange Money, Airtel Money). Paiement par carte retiré en 2.11.0.
 //
 // Règle de sécurité : un paiement n'est JAMAIS considéré comme réussi sur la seule foi d'un appel
 // entrant (callback). Le serveur interroge toujours FlexPay (`check`) avant d'émettre les billets.

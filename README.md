@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 3.10.93
+
+La page publique des invitations annonce les frais de publication (3 $, une seule fois) et les textes de paiement des acheteurs ne citent plus que M-Pesa, Orange Money et Airtel Money.
+
 ## Nouveautés 3.10.92 — version finale
 
 - **Publication d'un événement : 3 $** (réglable 0–50 $ dans Administration → Tarifs), ajoutés une seule fois à la première commande d'invitations de l'événement ; **invitations : 0,60 $ pièce** par défaut. Un événement déjà payé est considéré comme publié. Pas de remboursement.
@@ -126,7 +130,7 @@ L'hôte peut désormais composer, en plus de la carte QR, une **page d'invitatio
 
 - **Nouveaux taux de commission** : Billetterie en ligne **8 %** (avant 10 %), Concerts **12 %** (avant 15 %), Concerts Pro **22 %** (inchangé). Au démarrage, la mise à jour ne change que les taux restés à leur valeur d'origine : un taux fixé par l'administrateur est conservé. Les niveaux partenaires (Bronze 8 %, Argent 7 %, Or 5 %) sont inchangés ; Bronze égale désormais la formule en ligne.
 - **Plus de compte bancaire** : l'entreprise encaisse et verse uniquement par Mobile Money. Les organisateurs indiquent un compte Mobile Money pour leurs reversements (un compte bancaire est refusé) ; les anciens comptes bancaires sont retirés au démarrage et tracés au journal.
-- **Quatre comptes Mobile Money à configurer** par le Chef d'entreprise ou l'Admin financier (onglet **Finance › Comptes Mobile Money de l'entreprise**) : M-Pesa, Orange Money, Airtel Money et Afrimoney, avec numéro et titulaire. L'un reçoit les achats en ligne, un autre les commissions ; les deux autres servent de relais. Tant qu'ils ne sont pas tous configurés, aucun versement n'est possible. Numéros masqués dans le journal, jamais envoyés aux organisateurs, modifications tracées (chiffrement champ par champ à prévoir).
+- **Trois comptes Mobile Money à configurer** par le Chef d'entreprise ou l'Admin financier (onglet **Finance › Comptes Mobile Money de l'entreprise**) : M-Pesa, Orange Money et Airtel Money, avec numéro et titulaire. L'un reçoit les achats en ligne, un autre les commissions ; les deux autres servent de relais. Tant qu'ils ne sont pas tous configurés, aucun versement n'est possible. Numéros masqués dans le journal, jamais envoyés aux organisateurs, modifications tracées (chiffrement champ par champ à prévoir).
 - Contrat, accord de partenariat, plan d'affaires (prévisions recalculées : besoin de financement d'environ 30 000 $, 40 000 $ pour le scénario prudent), guides et présentations adaptés. Nouveau test : `server/tests/momo.test.mjs`.
 
 ## Nouveautés 2.10.2 — test global final et corrections

@@ -68,7 +68,7 @@ export const HostSpace: React.FC<{ user: ServerUser | null; onNeedAuth?: () => v
   return user ? <HostDashboardRoot onUserChange={onUserChange} /> : <GuestHost />;
 };
 
-type PublicConfig = { categories: string[]; priceUSD: number; priceTiers?: PriceTier[]; maxPerOrder: number; rsvpDays: number; paymentAvailable: boolean };
+type PublicConfig = { categories: string[]; priceUSD: number; priceTiers?: PriceTier[]; publishFeeUSD?: number; maxPerOrder: number; rsvpDays: number; paymentAvailable: boolean };
 const GuestHost: React.FC = () => {
   const [token, setTok] = useState(() => {
     try { const q = new URLSearchParams(window.location.search).get('t'); if (q) { setHostToken(q); window.history.replaceState(null, '', window.location.pathname); } } catch { /* URL illisible */ }
@@ -90,7 +90,7 @@ const GuestStart: React.FC<{ onStarted: (token: string) => void }> = ({ onStarte
       <section className="rounded-3xl border-2 border-slate-200 bg-white p-6 text-center">
         <h2 className="text-2xl font-black text-slate-950">Vos invitations numériques</h2>
         <p className="mt-2 text-sm text-slate-700">Mariage, fêtes, soirée de gala, conférence, réunion d'affaires : chaque invité reçoit sa propre invitation avec un QR code unique, et un SMS pour confirmer sa présence. <strong>Aucun compte à créer.</strong></p>
-        <p className="mt-2 text-sm font-black text-slate-950">{cfg ? `${usd(cfg.priceUSD)} par invitation (par QR code), payés en Mobile Money avant l'émission.` : ''}</p>
+        <p className="mt-2 text-sm font-black text-slate-950">{cfg ? `${usd(cfg.priceUSD)} par invitation (par QR code), payés en Mobile Money avant l'émission.` : ''}{cfg && (cfg.publishFeeUSD ?? 0) > 0 ? ` La publication de l'événement coûte ${usd(cfg.publishFeeUSD as number)}, une seule fois, avec la première commande.` : ''}</p>
         <ol className="mx-auto mt-3 max-w-xl space-y-1 text-left text-xs text-slate-700">
           <li>1. Décrivez votre événement (gratuit ou payant à l'entrée).</li>
           <li>2. Choisissez un des 10 modèles de la plateforme, ou créez le vôtre.</li>
