@@ -14,8 +14,8 @@ KO=0; N=0
 ok()  { N=$((N+1)); printf '  \033[1;32m✓\033[0m %s\n' "$1"; }
 ko()  { N=$((N+1)); KO=$((KO+1)); printf '  \033[1;31m✗\033[0m %s\n' "$1"; }
 chk() { if eval "$2"; then ok "$1"; else ko "$1"; fi; }
-H() { curl -sS -m 15 -o /dev/null -D - "$@" 2>/dev/null; }
-code() { curl -sS -m 15 -o /dev/null -w '%{http_code}' "$@" 2>/dev/null; }
+H() { curl -sS -A "TNB-verification/1.0" -m 15 -o /dev/null -D - "$@" 2>/dev/null; }
+code() { curl -sS -A "TNB-verification/1.0" -m 15 -o /dev/null -w '%{http_code}' "$@" 2>/dev/null; }
 
 echo "Contrôle de $URL"
 chk "le site répond et la santé est bonne (/api/health)" '[ "$(code "$URL/api/health")" = 200 ]'
@@ -41,7 +41,7 @@ PAGE="$(H "$URL/")"
 chk "politique CSP sur la page d'accueil, sans eval" 'grep -qi "^content-security-policy:.*default-src" <<<"$PAGE" && ! grep -qi "^content-security-policy:.*unsafe-eval" <<<"$PAGE"'
 
 echo "Invitations numériques"
-CFG="$(curl -sS -m 15 "$URL/api/public/invitations/config" 2>/dev/null)"
+CFG="$(curl -sS -A "TNB-verification/1.0" -m 15 "$URL/api/public/invitations/config" 2>/dev/null)"
 chk "la page publique « Invitations » est servie sans compte" 'grep -q "\"priceUSD\"" <<<"$CFG"'
 chk "paiement disponible (paymentAvailable=true)" 'grep -q "\"paymentAvailable\":true" <<<"$CFG"'
 chk "lien de confirmation inconnu : 404 (aucune énumération)" '[ "$(code "$URL/api/public/rsvp?c=ZZ-0000000000&s=00000000000000000000000000000000")" = 404 ]'
@@ -53,7 +53,7 @@ echo "Zones protégées"
 chk "administration refusée sans connexion (401)" '[ "$(code "$URL/api/admin/kyc")" = 401 ]'
 chk "pièces d'identité jamais servies publiquement" '[ "$(code "$URL/api/public/media/kyc-test")" = 404 ]'
 chk "le retour FlexPay sans jeton ne change rien (200, ignoré)" '[ "$(code -X POST -H "content-type: application/json" -d "{\"reference\":\"x\"}" "$URL/api/payments/flexpay/callback")" = 200 ]'
-chk "dossiers sensibles non exposés (.env, .git, data : aucun secret dans les réponses)" '! { curl -sS -m 15 "$URL/.env" "$URL/.git/config" "$URL/data/kolapass.json" "$URL/server/app.mjs" "$URL/deploy/.env.production" 2>/dev/null | grep -qE "TNB_DATA_KEY|SETUP_CODE|MYSQL_PASSWORD|FLEXPAY_TOKEN|\[core\]|\"passwordHash\"|createApp"; }'
+chk "dossiers sensibles non exposés (.env, .git, data : aucun secret dans les réponses)" '! { curl -sS -A "TNB-verification/1.0" -m 15 "$URL/.env" "$URL/.git/config" "$URL/data/kolapass.json" "$URL/server/app.mjs" "$URL/deploy/.env.production" 2>/dev/null | grep -qE "TNB_DATA_KEY|SETUP_CODE|MYSQL_PASSWORD|FLEXPAY_TOKEN|\[core\]|\"passwordHash\"|createApp"; }'
 chk "SETUP fermé après l'installation (code incorrect refusé)" 'c=$(code -X POST -H "content-type: application/json" -H "x-requested-with: kolapass" -d "{\"setupCode\":\"x\"}" "$URL/api/setup"); [ "$c" != 200 ] && [ "$c" != 201 ]'
 
 echo

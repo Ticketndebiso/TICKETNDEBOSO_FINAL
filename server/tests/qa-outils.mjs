@@ -47,13 +47,18 @@ export function fakeFlexPay() {
 }
 
 /** Application en mémoire + administrateur + équipe + un organisateur validé (coordonnées vérifiées). */
-export async function bootApp({ payment, store = createMemoryStore(), backups, notifier, ...extra } = {}) {
+/**
+ * pricing : 'legacy' (défaut) fixe les tarifs d'avant la 3.10.92 (0,62 $ l'invitation, publication gratuite) pour que les anciennes
+ * suites gardent leurs montants ; 'default' garde les vrais tarifs par défaut (0,60 $ + 3 $ de publication).
+ */
+export async function bootApp({ payment, store = createMemoryStore(), backups, notifier, pricing = 'legacy', ...extra } = {}) {
   const srv = await new Promise(r => { const s = http.createServer(createApp({ store, setupCode: 'code-qa', trustProxy: true, payment, backups, notifier, ...extra })); s.listen(0, '127.0.0.1', () => r(s)); });
   const B = `http://127.0.0.1:${srv.address().port}`;
   const admin = client(B);
   const setup = await admin('POST', '/api/setup', { setupCode: 'code-qa', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026', team: TEAM });
   if (setup.status !== 201) throw new Error(`setup ${setup.status} ${JSON.stringify(setup.json)}`);
   const team = await teamClients(() => client(B), setup.json, admin);
+  if (pricing === 'legacy') await store.write(d => { d.settings.invitationPriceUSD = 0.62; d.settings.eventPublishFeeUSD = 0; });
   return { srv, B, admin, team, store };
 }
 let orgSeq = 0;

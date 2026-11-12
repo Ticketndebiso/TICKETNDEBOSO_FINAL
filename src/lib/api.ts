@@ -65,7 +65,7 @@ export const TEAM_LABEL: Record<'ceo' | 'commercial' | 'finance', string> = { ce
 /** 2.11.0 : compte Mobile Money de l'entreprise (un par opérateur). */
 export interface MomoAccount { operator: string; accountNumber: string; accountName: string }
 export interface MomoStatus { configured: boolean; accounts: Array<{ operator: string; label: string }>; missing: string[]; collectionOperator: string; commissionOperator: string; updatedAt: string | null; updatedBy: string | null; pending?: { by: string; byRole: string; at: string; collectionOperator: string; commissionOperator: string; accounts: string[] } | null }
-export const MOMO_OPERATORS = ['M-Pesa', 'Orange Money', 'Airtel Money', 'Afrimoney'] as const;
+export const MOMO_OPERATORS = ['M-Pesa', 'Orange Money', 'Airtel Money'] as const;
 export interface TreasuryPart { tickets: number; collectedUSD: number; commissionUSD: number; organizersShareUSD: number }
 export interface Treasury {
   online: TreasuryPart; cash: TreasuryPart; test: TreasuryPart;
@@ -156,7 +156,7 @@ export interface ServerSettings extends Partial<Brand> {
   contactEmail?: string; contactAddress?: string; whatsapp?: string; contactHours?: string;
   plans?: Plan[]; partnerLevels?: PartnerLevel[];
   /** 3.0.8 : prix des invitations des hôtes et paliers dégressifs par commande. */
-  invitationPriceUSD?: number; invitationTiers?: Array<{ min: number; priceUSD: number }>;
+  invitationPriceUSD?: number; eventPublishFeeUSD?: number; invitationTiers?: Array<{ min: number; priceUSD: number }>;
   /** Contrat, article 7.3 : part du solde reversable avant l'événement (organisateurs inscrits en ligne). */
   payoutBeforeEventPercent?: number;
   /** Comptes Mobile Money de l'entreprise (équipe et administrateur seulement). */
@@ -185,7 +185,7 @@ export interface PublicEvent {
   imageUrl?: string | null;
 }
 export interface PaymentInfo { provider: 'simulation' | 'flexpay' | 'off'; label: string; testMode: boolean; methods: Array<'mobile'>; available: boolean }
-export interface PublicCatalog { invitationPriceTiers?: Array<{ min: number; priceUSD: number }>; organizationName: string; phone: string; brand?: Brand; googleClientId?: string; invitationPriceUSD?: number; rates: { CDF: number }; payment: PaymentInfo; events: PublicEvent[] }
+export interface PublicCatalog { eventPublishFeeUSD?: number; invitationPriceTiers?: Array<{ min: number; priceUSD: number }>; organizationName: string; phone: string; brand?: Brand; googleClientId?: string; invitationPriceUSD?: number; rates: { CDF: number }; payment: PaymentInfo; events: PublicEvent[] }
 
 export type OrderStatus = 'pending' | 'paid' | 'failed' | 'expired' | 'refund_required' | 'refunded';
 export interface OnlineOrder {

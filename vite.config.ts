@@ -10,6 +10,8 @@ const __dirname = path.dirname(__filename);
 export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss()],
+    // 3.10.92 : aucun fichier de correspondance (source map) n'est publié : le code d'origine n'est jamais servi.
+    build: { sourcemap: false },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname || __dirname, '.'),

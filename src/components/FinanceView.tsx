@@ -57,7 +57,7 @@ const Kpi: React.FC<{ icon: React.ReactNode; label: string; value: string; sub?:
   </div>
 );
 
-/** 2.11.0 : les quatre comptes Mobile Money de l'entreprise (Chef d'entreprise ou Admin financier). */
+/** 2.11.0 : les trois comptes Mobile Money de l'entreprise (Chef d'entreprise ou Admin financier). */
 const MomoAccountsSection: React.FC<{ state: ServerState; canEdit: boolean; role: string; busy: boolean; run: (fn: () => Promise<unknown>, success: string) => Promise<void> }> = ({ state, canEdit, role, busy, run }) => {
   const st = state.treasury?.momo;
   const saved = state.settings.momoAccounts || [];
@@ -70,7 +70,7 @@ const MomoAccountsSection: React.FC<{ state: ServerState; canEdit: boolean; role
   return (
     <section className={`${box} ${cfg ? '' : 'border-rose-300 bg-rose-50/40'}`}>
       <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Wallet className="h-4 w-4 text-rose-700" /> Comptes Mobile Money de l'entreprise {cfg ? <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800">4 comptes configurés</span> : <span className="rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[11px] text-rose-800">à configurer</span>}</h2>
-      <p className="text-xs text-slate-600">L'entreprise encaisse et verse uniquement par Mobile Money : aucun compte bancaire. Les quatre opérateurs sont obligatoires. Un compte reçoit les achats en ligne (à déclarer chez FlexPay), un autre reçoit les commissions ; les deux autres servent de relais (plafond d'un opérateur atteint, opérateur indisponible).{!cfg && ' Tant que les quatre comptes ne sont pas configurés, aucun transfert, versement d\'espèces ni reversement ne peut être enregistré.'}</p>
+      <p className="text-xs text-slate-600">L'entreprise encaisse et verse uniquement par Mobile Money : aucun compte bancaire. Les trois opérateurs (M-Pesa, Orange Money, Airtel Money) sont obligatoires. Un compte reçoit les achats en ligne (à déclarer chez FlexPay), un autre reçoit les commissions ; le troisième sert de relais (plafond d'un opérateur atteint, opérateur indisponible).{!cfg && ' Tant que les quatre comptes ne sont pas configurés, aucun transfert, versement d\'espèces ni reversement ne peut être enregistré.'}</p>
       {st?.pending && (
         <div className="space-y-2 rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-xs text-amber-900" role="status">
           <p className="font-black">Modification en attente de la seconde validation</p>
@@ -115,7 +115,7 @@ const MomoAccountsSection: React.FC<{ state: ServerState; canEdit: boolean; role
             <select aria-label="Opérateur des commissions" required value={commission} onChange={e => setCommission(e.target.value)} className={`${input} w-full`}><option value="">Choisir…</option>{MOMO_OPERATORS.map(o => <option key={o}>{o}</option>)}</select>
           </label>
           <div className="flex gap-2 md:col-span-2">
-            <button disabled={busy} className={`${btn} border-slate-800 bg-slate-800 text-white`}>Enregistrer les quatre comptes</button>
+            <button disabled={busy} className={`${btn} border-slate-800 bg-slate-800 text-white`}>Enregistrer les trois comptes</button>
             {cfg && <button type="button" onClick={() => setOpen(false)} className={`${btn} border-slate-300 bg-white text-slate-700`}>Annuler</button>}
           </div>
         </form>

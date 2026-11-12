@@ -33,7 +33,7 @@ const MAX_JSON = 1024 * 1024 * 1024; // 1 Go décompressé au plus (fichier pié
 export function keepMomoConfig(cur, data) {
   const s = cur?.settings || {}, d = (data.settings ||= {});
   delete d.momoPending; // une proposition en attente ne se « restaure » pas
-  const configured = Array.isArray(s.momoAccounts) && s.momoAccounts.length === 4 && s.collectionOperator && s.commissionOperator;
+  const configured = Array.isArray(s.momoAccounts) && s.momoAccounts.length >= 3 && s.collectionOperator && s.commissionOperator;
   if (!configured) return false;
   for (const k of ['momoAccounts', 'collectionOperator', 'commissionOperator', 'momoUpdatedAt', 'momoUpdatedBy', 'momoPending']) {
     if (s[k] === undefined) delete d[k]; else d[k] = JSON.parse(JSON.stringify(s[k]));

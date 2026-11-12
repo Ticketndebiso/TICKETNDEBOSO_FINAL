@@ -1,7 +1,10 @@
 // server/invitation-pricing.mjs — prix des invitations des hôtes (3.0.8).
-// Un prix de base réglable par l'administrateur (0,62 $ par défaut) et, au choix, des paliers dégressifs par commande
+// Un prix de base réglable par l'administrateur (0,60 $ par défaut) et, au choix, des paliers dégressifs par commande
 // (« à partir de N invitations dans une même commande, X $ chacune »). Le prix appliqué est écrit dans la commande.
-export const DEFAULT_INVITATION_PRICE_USD = 0.62;
+export const DEFAULT_INVITATION_PRICE_USD = 0.6;
+// 3.10.92 : publication d'un événement d'hôte = frais uniques (3 $ par défaut, 0 pour les supprimer), inclus dans la première commande d'invitations.
+export const DEFAULT_PUBLISH_FEE_USD = 3;
+export const MAX_PUBLISH_FEE_USD = 50;
 export const MIN_INVITATION_PRICE_USD = 0.05;
 export const MAX_INVITATION_PRICE_USD = 50;
 export const MAX_PRICE_TIERS = 5;
@@ -15,7 +18,9 @@ export function invitationPricing(settings = {}) {
     ? settings.invitationTiers.filter(t => t && Number.isInteger(t.min) && t.min >= 2 && t.priceUSD >= MIN_INVITATION_PRICE_USD && t.priceUSD < baseUSD)
       .map(t => ({ min: t.min, priceUSD: round2(t.priceUSD) })).sort((a, b) => a.min - b.min).slice(0, MAX_PRICE_TIERS)
     : [];
-  return { baseUSD, tiers };
+  const f = settings?.eventPublishFeeUSD;
+  const publishFeeUSD = typeof f === 'number' && f >= 0 && f <= MAX_PUBLISH_FEE_USD ? round2(f) : DEFAULT_PUBLISH_FEE_USD;
+  return { baseUSD, tiers, publishFeeUSD };
 }
 
 /** Prix unitaire d'une commande de `qty` invitations : le palier le plus élevé atteint, sinon le prix de base. */
@@ -25,7 +30,7 @@ export function unitPriceFor(pricing, qty) {
   return price;
 }
 
-/** Valide les réglages envoyés par l'administrateur ; `fail(msg)` doit lever une erreur 400. Renvoie { invitationPriceUSD, invitationTiers }. */
+/** Valide les réglages envoyés par l'administrateur ; `fail(msg)` doit lever une erreur 400. Renvoie { invitationPriceUSD, invitationTiers, eventPublishFeeUSD }. */
 export function cleanInvitationPricing(body, current, fail) {
   const cur = invitationPricing(current);
   let base = cur.baseUSD;
@@ -33,6 +38,12 @@ export function cleanInvitationPricing(body, current, fail) {
     const v = typeof body.invitationPriceUSD === 'string' ? Number(body.invitationPriceUSD.replace(',', '.')) : body.invitationPriceUSD;
     if (typeof v !== 'number' || !Number.isFinite(v) || v < MIN_INVITATION_PRICE_USD || v > MAX_INVITATION_PRICE_USD) fail(`Prix d'une invitation : entre ${MIN_INVITATION_PRICE_USD} et ${MAX_INVITATION_PRICE_USD} $.`);
     base = round2(v);
+  }
+  let publishFee = cur.publishFeeUSD;
+  if (body.eventPublishFeeUSD !== undefined) {
+    const v = typeof body.eventPublishFeeUSD === 'string' ? Number(body.eventPublishFeeUSD.replace(',', '.')) : body.eventPublishFeeUSD;
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > MAX_PUBLISH_FEE_USD) fail(`Frais de publication d'un événement : entre 0 et ${MAX_PUBLISH_FEE_USD} $ (0 = gratuit).`);
+    publishFee = round2(v);
   }
   let tiers = cur.tiers;
   if (body.invitationTiers !== undefined) {
@@ -50,5 +61,5 @@ export function cleanInvitationPricing(body, current, fail) {
   // Un palier doit toujours être moins cher que le précédent (et que le prix de base) : jamais de remise « à l'envers ».
   let prev = base;
   for (const t of tiers) { if (!(t.priceUSD < prev)) fail('Paliers : chaque palier doit être moins cher que le précédent et que le prix de base.'); prev = t.priceUSD; }
-  return { invitationPriceUSD: base, invitationTiers: tiers };
+  return { invitationPriceUSD: base, invitationTiers: tiers, eventPublishFeeUSD: publishFee };
 }

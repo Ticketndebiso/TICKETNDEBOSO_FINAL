@@ -276,7 +276,7 @@ const Steps: React.FC<{ items: string[] }> = ({ items }) => (
 // ---------------------------------------------------------------------------
 // Tarifs
 // ---------------------------------------------------------------------------
-export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () => void; invitation?: { priceUSD: number; cdfRate: number; tiers?: PriceTier[] }; onInvitations?: () => void }> = ({ brand, onRegisterOrganizer, invitation, onInvitations }) => {
+export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () => void; invitation?: { priceUSD: number; cdfRate: number; tiers?: PriceTier[]; publishFeeUSD?: number }; onInvitations?: () => void }> = ({ brand, onRegisterOrganizer, invitation, onInvitations }) => {
   const plans = brand.plans?.length ? brand.plans : DEFAULT_PLANS;
   const levels: PartnerLevel[] = brand.partnerLevels || [];
   const included = [
@@ -345,6 +345,7 @@ export const PricingSection: React.FC<{ brand: Brand; onRegisterOrganizer: () =>
               <ul className="list-disc space-y-1 pl-5 text-xs text-slate-600">
                 <li>Paiement en Mobile Money <strong>avant</strong> l'émission : rien n'est envoyé tant que le paiement n'est pas confirmé.</li>
                 <li>Aucun compte à créer : tout le monde peut créer ses invitations (13 modèles de la plateforme, ou votre propre modèle).</li>
+                {invitation.publishFeeUSD ? <li><strong>Publication de l'événement : {invitation.publishFeeUSD.toFixed(2).replace('.', ',')} $</strong>, une seule fois, ajoutés à votre première commande d'invitations.</li> : null}
                 <li><strong>Aucun remboursement</strong> : une invitation payée n'est jamais remboursée, même si l'événement est annulé ou reporté. Seul un paiement reçu sans que les invitations puissent être émises (erreur technique) est remboursé.</li>
                 <li>Vous pouvez ajouter des invités à tout moment : chaque nouvelle commande est facturée au tarif en vigueur{invitation.tiers && invitation.tiers.length > 0 ? ` (tarif dégressif : ${invitation.tiers.map(t => `dès ${t.min} invitations, ${t.priceUSD.toFixed(2).replace('.', ',')} $ chacune`).join(' ; ')})` : ''}.</li>
               </ul>

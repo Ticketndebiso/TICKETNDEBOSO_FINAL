@@ -346,7 +346,7 @@ export const rsvpDeadlineOf = ev => new Date(Date.parse(ev.eventDate) - RSVP_DEA
 export function hostEventsView(db, u) {
   return db.events.filter(e => e.hostEvent && e.ownerId === u.id).map(e => {
     const ps = unwrap(db.passes).filter(p => p.eventId === e.id && p.status !== 'cancelled');
-    return { id: e.id, code: e.code, faire: e.faire || null, title: e.title, category: e.category, eventDate: e.eventDate, venue: e.venue, city: e.city, honorees: e.honorees, imageId: e.imageId, organizerName: e.organizerName, admission: e.admission || 'free', entryPriceUSD: e.entryPriceUSD || 0, invitationsAllowed: e.invitationsAllowed !== false, invitations: ps.length, rsvpDeadline: rsvpDeadlineOf(e), cancelled: !!e.cancelled, closed: !!e.hostClosed, eventOver: Date.parse(e.eventDate) <= Date.now() };
+    return { id: e.id, code: e.code, faire: e.faire || null, title: e.title, category: e.category, eventDate: e.eventDate, venue: e.venue, city: e.city, honorees: e.honorees, imageId: e.imageId, organizerName: e.organizerName, admission: e.admission || 'free', entryPriceUSD: e.entryPriceUSD || 0, invitationsAllowed: e.invitationsAllowed !== false, invitations: ps.length, rsvpDeadline: rsvpDeadlineOf(e), published: isEventPublished(db, e), cancelled: !!e.cancelled, closed: !!e.hostClosed, eventOver: Date.parse(e.eventDate) <= Date.now() };
   });
 }
 
@@ -467,8 +467,14 @@ export function createInviteOrder(db, u, eventId, input = {}, { provider }) {
   if (currency === 'CDF' && !(db.settings.rates?.CDF > 0)) throw new HttpError(400, 'Paiement en francs congolais indisponible (taux non défini).');
   const payDigits = normalizePhone(input.payPhone || u.phone);
   if (!payDigits) throw new HttpError(400, 'Numéro Mobile Money invalide (ex. 0812345678).');
-  const unitUSD = unitPriceFor(invitationPricing(db.settings), qty);
-  const totalUSD = round2(unitUSD * qty);
+  const pricing = invitationPricing(db.settings);
+  const unitUSD = unitPriceFor(pricing, qty);
+  // 3.10.92 : un événement non publié se publie en payant les frais de publication, ajoutés à sa première commande.
+  const publishFeeUSD = isEventPublished(db, ev) ? 0 : pricing.publishFeeUSD;
+  if (publishFeeUSD > 0 && db.orders.some(o => o.eventId === ev.id && o.status === 'pending' && o.publishFeeUSD > 0 && Date.parse(o.expiresAt) > Date.now())) {
+    throw new HttpError(409, 'Un paiement de publication est déjà en cours pour cet événement : terminez-le ou abandonnez-le avant d\'en commencer un autre.');
+  }
+  const totalUSD = round2(publishFeeUSD + unitUSD * qty);
   const amount = amountIn(currency, totalUSD, db.settings.rates);
   if (!Number.isFinite(amount)) throw new HttpError(400, 'Montant invalide : vérifiez le taux de change.');
   const now = Date.now();
@@ -477,15 +483,21 @@ export function createInviteOrder(db, u, eventId, input = {}, { provider }) {
     userId: u.id, userName: u.name, userPhone: u.phone || '',
     eventId: ev.id, eventCode: ev.code, eventTitle: ev.title, eventDate: ev.eventDate, venue: ev.venue,
     tierName: tier.name, quantity: qty, holderNames: invitees.map(i => i.name), invitees, mode, template: tpl.id,
-    unitPriceUSD: unitUSD, totalUSD, currency, amount, method, payPhone: payDigits,
+    unitPriceUSD: unitUSD, publishFeeUSD, totalUSD, currency, amount, method, payPhone: payDigits,
     provider: provider.name, testMode: provider.testMode, status: 'pending',
     createdAt: new Date(now).toISOString(), expiresAt: new Date(now + ORDER_TTL_MS.mobile).toISOString(),
   };
   sealRecord('orders', order);
   db.orders.unshift(order);
-  audit(db, u, 'Commande d\'invitations', `${order.reference} — ${qty} × ${unitUSD} $ = ${totalUSD} $ — ${ev.code} — ${mode === 'group' ? 'groupes' : 'individus'}`);
+  audit(db, u, 'Commande d\'invitations', `${order.reference} — ${publishFeeUSD ? `publication ${publishFeeUSD} $ + ` : ''}${qty} × ${unitUSD} $ = ${totalUSD} $ — ${ev.code} — ${mode === 'group' ? 'groupes' : 'individus'}`);
   return order;
 }
+
+/**
+ * Un événement d'hôte est « publié » quand ses frais de publication ont été payés (première commande d'invitations réglée).
+ * Les événements d'avant la 3.10.92 qui ont déjà une commande réglée sont considérés comme publiés.
+ */
+export const isEventPublished = (db, ev) => !!ev.published || unwrap(db.orders || []).some(o => o.kind === 'invitations' && o.eventId === ev.id && ['paid', 'refund_required'].includes(o.status));
 
 /** Paiement confirmé : une invitation par personne, QR code distinct signé par le serveur. Idempotent. */
 function issueInviteOrder(db, order, note) {
@@ -493,7 +505,7 @@ function issueInviteOrder(db, order, note) {
   const ev = db.events.find(e => e.id === order.eventId);
   const tier = ev?.tiers[0];
   const others = tier ? unwrap(db.orders).filter(o => o.id !== order.id && o.eventId === ev.id && o.status === 'pending' && Date.parse(o.expiresAt) > Date.now()).reduce((n, o) => n + o.quantity, 0) : 0;
-  if (!tier || ev.cancelled || tier.sold + others + order.quantity > tier.capacity) {
+  if (!tier || ev.cancelled || ev.status === 'completed' || tier.sold + others + order.quantity > tier.capacity) {
     Object.assign(order, { status: 'refund_required', paidAt: nowIso(), failureReason: 'Paiement reçu mais les invitations ne peuvent plus être émises (événement clos ou complet) : à rembourser.' });
     audit(db, null, 'Commande à rembourser', `${order.reference} — ${order.totalUSD} $ (invitations)`);
     return order;
@@ -520,6 +532,7 @@ function issueInviteOrder(db, order, note) {
     status: 'paid', paidAt: nowIso(), passIds: passes.map(p => p.id), paymentNote: note || undefined, failureReason: undefined,
     invoicedUSD: order.totalUSD, commissionUSD: order.totalUSD, organizerNetUSD: 0,
   });
+  if (!ev.published) { ev.published = true; ev.publishedAt = nowIso(); }
   const owner = db.users.find(x => x.id === order.userId);
   if (owner?.guestHost && !owner.manageSms) owner.manageSms = { status: 'pending', tries: 0 };
   audit(db, null, 'Invitations payées', `${order.reference} — ${passes.length} invitation(s) — ${order.amount} ${order.currency}`);
@@ -673,7 +686,7 @@ export function hostDashboard(db, u, eventId) {
   const orders = unwrap(db.orders).filter(o => o.kind === 'invitations' && o.eventId === ev.id).map(o => ({ id: o.id, reference: o.reference, status: o.status, quantity: o.quantity, totalUSD: o.totalUSD, mode: o.mode, createdAt: o.createdAt, failureReason: o.failureReason }));
   return {
     event: { id: ev.id, code: ev.code, title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, honorees: ev.honorees, imageId: ev.imageId || null, admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0, invitationsAllowed: ev.invitationsAllowed !== false, organizerName: ev.organizerName, faire: ev.faire || null },
-    rsvpDeadline: deadline, priceUSD: invitationPricing(db.settings).baseUSD, priceTiers: invitationPricing(db.settings).tiers, design: ev.design || null, totals, groups: [...tables.values()], individuals: rows.filter(r => !r.group), orders,
+    rsvpDeadline: deadline, priceUSD: invitationPricing(db.settings).baseUSD, priceTiers: invitationPricing(db.settings).tiers, publishFeeUSD: invitationPricing(db.settings).publishFeeUSD, design: ev.design || null, totals, groups: [...tables.values()], individuals: rows.filter(r => !r.group), orders,
   };
 }
 
@@ -1020,7 +1033,7 @@ export function invitationRevenue(db, u, { from, to } = {}) {
   const users = new Map(unwrap(db.users).map(x => [x.id, x]));
   const events = new Map(unwrap(db.events).map(e => [e.id, e]));
   const passes = unwrap(db.passes).filter(p => p.hostInvitation && p.status !== 'cancelled');
-  const totals = { revenueUSD: 0, testRevenueUSD: 0, paidOrders: 0, invitations: 0, pendingUSD: 0, refundDueUSD: 0, failedOrders: 0 };
+  const totals = { publishFeesUSD: 0, revenueUSD: 0, testRevenueUSD: 0, paidOrders: 0, invitations: 0, pendingUSD: 0, refundDueUSD: 0, failedOrders: 0 };
   const byEvent = new Map(), byCreator = new Map(), byDay = new Map();
   for (const o of orders) {
     if (!inRange(o)) continue;
@@ -1029,7 +1042,7 @@ export function invitationRevenue(db, u, { from, to } = {}) {
     if (o.status === 'refund_required') { totals.refundDueUSD += usd; continue; }
     if (o.status !== 'paid') { totals.failedOrders++; continue; }
     if (o.testMode) { totals.testRevenueUSD += usd; continue; }
-    totals.revenueUSD += usd; totals.paidOrders++; totals.invitations += o.quantity || 0;
+    totals.revenueUSD += usd; totals.publishFeesUSD += money2(o.publishFeeUSD || 0); totals.paidOrders++; totals.invitations += o.quantity || 0;
     const ev = events.get(o.eventId), owner = users.get(o.userId);
     const e = byEvent.get(o.eventId) || { id: o.eventId, code: o.eventCode || ev?.code || '', title: o.eventTitle || ev?.title || '', category: ev?.category || '', eventDate: o.eventDate || ev?.eventDate || '', status: ev ? (ev.cancelled ? 'cancelled' : ev.status) : 'deleted', creatorId: o.userId, orders: 0, invitations: 0, revenueUSD: 0 };
     e.orders++; e.invitations += o.quantity || 0; e.revenueUSD += usd; byEvent.set(o.eventId, e);

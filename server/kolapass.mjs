@@ -1668,7 +1668,7 @@ export function decidePayout(db, u, id, input) {
     Object.assign(p, { approvals, status: 'rejected', completedAt: at, rejectReason: reason, decidedBy: u.name });
   } else if (u.role === 'finance') {
     if (body.status !== 'completed') throw new HttpError(400, 'Admin financier : indiquez la référence du transfert effectué pour valider.');
-    requireMomoConfigured(db); // 2.11.0 : les quatre comptes Mobile Money de l'entreprise doivent être configurés avant tout transfert
+    requireMomoConfigured(db); // 2.11.0 : les trois comptes Mobile Money de l'entreprise doivent être configurés avant tout transfert
     // 2.9.0 : on ne reverse que l'argent réellement arrivé sur le compte d'encaissement : ventes en ligne, plus les
     // espèces du guichet de l'administration DÉJÀ versées sur le compte d'encaissement (sinon une vente fictive au guichet gonflerait
     // le reversement, payé avec l'argent des autres organisateurs).
@@ -1737,14 +1737,14 @@ export function amendPayout(db, u, id, input = {}) {
 // ---------------------------------------------------------------------------
 /**
  * 2.11.0 : plus de compte bancaire. L'entreprise encaisse et verse uniquement par Mobile Money.
- * Quatre comptes Mobile Money (un par opérateur) sont à configurer par le Chef d'entreprise ou l'Admin financier :
+ * Trois comptes Mobile Money (un par opérateur : M-Pesa, Orange Money, Airtel Money) sont à configurer par le Chef d'entreprise ou l'Admin financier :
  *   collection  reçoit le paiement de chaque achat en ligne (compte déclaré chez FlexPay) ;
  *   commission  reçoit le pourcentage de Ticket Nde Biso sur chaque paiement en ligne (transfert depuis le
  *               compte d'encaissement, enregistré par l'Admin financier avec sa référence Mobile Money).
- * Les reversements aux organisateurs partent du compte d'encaissement. Les deux autres comptes servent de
+ * Les reversements aux organisateurs partent du compte d'encaissement. Le troisième compte sert de
  * relais (plafonds journaliers, indisponibilité d'un opérateur).
  */
-export const MOMO_OPERATORS = ['M-Pesa', 'Orange Money', 'Airtel Money', 'Afrimoney'];
+export const MOMO_OPERATORS = ['M-Pesa', 'Orange Money', 'Airtel Money']; // 3.10.92 : trois comptes (Afrimoney retiré)
 export const MOMO_ROLE_LABEL = { collection: 'Compte d\'encaissement des achats en ligne', commission: 'Compte des commissions Ticket Nde Biso' };
 /** Numéro Mobile Money RDC → 243XXXXXXXXX, ou '' si invalide. */
 export function normalizeMomoNumber(v) {
@@ -1763,17 +1763,18 @@ export const momoPlain = settings => (Array.isArray(settings?.momoAccounts) ? se
 const momoAccountOf = (settings, operator) => momoPlain(settings).find(a => a.operator === operator) || null;
 export const momoCollection = settings => momoAccountOf(settings, settings?.collectionOperator);
 export const momoCommission = settings => momoAccountOf(settings, settings?.commissionOperator);
-/** Les quatre comptes sont renseignés, avec un compte d'encaissement et un compte des commissions distincts. */
+/** Les trois comptes sont renseignés, avec un compte d'encaissement et un compte des commissions distincts (parmi ces trois opérateurs). */
 export function momoConfigured(settings) {
   const ok = MOMO_OPERATORS.every(o => momoAccountOf(settings, o));
-  return ok && !!momoCollection(settings) && !!momoCommission(settings) && settings.collectionOperator !== settings.commissionOperator;
+  // Une ancienne configuration à quatre comptes dont l'encaissement ou les commissions reposaient sur Afrimoney doit être refaite.
+  return ok && MOMO_OPERATORS.includes(settings.collectionOperator) && MOMO_OPERATORS.includes(settings.commissionOperator) && !!momoCollection(settings) && !!momoCommission(settings) && settings.collectionOperator !== settings.commissionOperator;
 }
 export function momoStatus(settings) {
   const accounts = MOMO_OPERATORS.map(o => { const a = momoAccountOf(settings, o); return a ? { operator: o, label: accountLabel(a) } : { operator: o, label: '' }; });
   return { configured: momoConfigured(settings), accounts, missing: accounts.filter(a => !a.label).map(a => a.operator), collectionOperator: settings?.collectionOperator || '', commissionOperator: settings?.commissionOperator || '', updatedAt: settings?.momoUpdatedAt || null, updatedBy: settings?.momoUpdatedBy || null, pending: momoPendingView(settings) };
 }
 export function requireMomoConfigured(db) {
-  if (!momoConfigured(db.settings)) throw new HttpError(409, 'Configurez d\'abord les quatre comptes Mobile Money de l\'entreprise (Finance → Comptes Mobile Money).');
+  if (!momoConfigured(db.settings)) throw new HttpError(409, 'Configurez d\'abord les trois comptes Mobile Money de l\'entreprise (Finance → Comptes Mobile Money).');
 }
 const MOMO_PENDING_MS = 72 * 3600_000;
 /** Modification en attente de la seconde validation (libellés masqués seulement). */
@@ -1793,7 +1794,7 @@ function cleanMomoBody(body) {
     if (accountName.length < 3) throw new HttpError(400, `${op} : nom du titulaire du compte obligatoire.`);
     return { operator: op, accountNumber, accountName };
   });
-  if (new Set(accounts.map(a => a.accountNumber)).size !== accounts.length) throw new HttpError(400, 'Les quatre comptes Mobile Money doivent avoir des numéros différents.');
+  if (new Set(accounts.map(a => a.accountNumber)).size !== accounts.length) throw new HttpError(400, 'Les trois comptes Mobile Money doivent avoir des numéros différents.');
   const collectionOperator = str(body.collectionOperator, 40), commissionOperator = str(body.commissionOperator, 40);
   if (!MOMO_OPERATORS.includes(collectionOperator) || !MOMO_OPERATORS.includes(commissionOperator)) throw new HttpError(400, 'Choisissez le compte d\'encaissement et le compte des commissions parmi les quatre opérateurs.');
   if (collectionOperator === commissionOperator) throw new HttpError(400, 'Le compte d\'encaissement et le compte des commissions doivent être deux opérateurs différents.');
@@ -1806,7 +1807,7 @@ function applyMomo(db, who, cfg, how) {
   return before;
 }
 /**
- * Chef d'entreprise ou Admin financier : configure les quatre comptes Mobile Money (un par opérateur), et désigne
+ * Chef d'entreprise ou Admin financier : configure les trois comptes Mobile Money (un par opérateur), et désigne
  * lequel encaisse les achats en ligne et lequel reçoit les commissions. Les quatre sont obligatoires.
  * 2.12.0 : la PREMIÈRE configuration est directe. Ensuite, toute modification est une PROPOSITION que l'autre des
  * deux (Chef d'entreprise ↔ Admin financier) doit confirmer : une seule personne ne peut pas rediriger l'argent.
@@ -2269,9 +2270,9 @@ export function updateSettings(db, u, body) {
     s.ratesUpdatedAt = nowIso();
   }
   // 3.0.8 : prix des invitations des hôtes (prix de base et paliers dégressifs par commande).
-  if (body.invitationPriceUSD !== undefined || body.invitationTiers !== undefined) {
+  if (body.invitationPriceUSD !== undefined || body.invitationTiers !== undefined || body.eventPublishFeeUSD !== undefined) {
     const c = cleanInvitationPricing(body, s, m => { throw new HttpError(400, m); });
-    s.invitationPriceUSD = c.invitationPriceUSD; s.invitationTiers = c.invitationTiers;
+    s.invitationPriceUSD = c.invitationPriceUSD; s.invitationTiers = c.invitationTiers; s.eventPublishFeeUSD = c.eventPublishFeeUSD;
   }
   if (body.require2fa !== undefined) s.require2fa = body.require2fa === true;
   if (body.payoutBeforeEventPercent !== undefined) {

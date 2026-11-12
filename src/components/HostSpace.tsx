@@ -6,6 +6,8 @@ import { createPortal } from 'react-dom';
 import { api, getHostToken, setGuestMode, setHostToken, type ServerUser } from '../lib/api';
 import { InvitationCard, fontOf, patternStyle, type CardTemplate } from './InvitationCard';
 import { unitPriceFor, type PriceTier } from '../lib/invitationPrice';
+import { FairePart } from './FairePart';
+import { hasFaire } from '../lib/faire';
 import { FaireEditor } from './FaireEditor';
 import { emptyFaire, type Faire } from '../lib/faire';
 
@@ -18,13 +20,13 @@ const faireBody = (f: Faire, force = false): Faire | undefined => {
 
 type Kyc = { status: 'none' | 'pending' | 'approved' | 'rejected' | 'expired'; reason?: string; submittedAt?: string; decidedAt?: string; idExpiry?: string; attemptsLeft?: number; minAge?: number };
 interface Verif { enabled: boolean; mailReady: boolean; google: boolean; phone: { value: string; verified: boolean; pending: boolean }; email: { value: string; verified: boolean; pending: boolean }; kyc: string }
-interface HostEvent { faire?: Faire | null; id: string; cancelled?: boolean; closed?: boolean; eventOver?: boolean; code: string; title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string; organizerName: string; invitations: number; rsvpDeadline: string; admission?: 'free' | 'paid'; entryPriceUSD?: number; invitationsAllowed?: boolean }
+interface HostEvent { published?: boolean; faire?: Faire | null; id: string; cancelled?: boolean; closed?: boolean; eventOver?: boolean; code: string; title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string; organizerName: string; invitations: number; rsvpDeadline: string; admission?: 'free' | 'paid'; entryPriceUSD?: number; invitationsAllowed?: boolean }
 type Template = CardTemplate;
 interface Design { colors: { from: string; to: string; accent: string; text: string }; pattern: string; font: string; icon: string; heading: string; note: string }
-interface Me { priceTiers?: PriceTier[]; guest?: boolean; designOptions: { patterns: string[]; fonts: string[]; icons: string[] }; verification: Verif; kyc: Kyc; categories: string[]; idTypes: string[]; templates: Template[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; events: HostEvent[]; payment: { label: string; testMode: boolean; available: boolean } }
+interface Me { priceTiers?: PriceTier[]; publishFeeUSD?: number; guest?: boolean; designOptions: { patterns: string[]; fonts: string[]; icons: string[] }; verification: Verif; kyc: Kyc; categories: string[]; idTypes: string[]; templates: Template[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; events: HostEvent[]; payment: { label: string; testMode: boolean; available: boolean } }
 interface Row { qrPayload: string; template?: string; passId: string; passCode: string; name: string; phone: string; group: string | null; rsvp: 'pending' | 'confirmed' | 'declined'; rsvpAt: string | null; rsvpLate: boolean; present: boolean; enteredAt: string | null; sms: string; overdue: boolean; link: string }
 interface Dashboard {
-  event: HostEvent; rsvpDeadline: string; priceUSD: number; design: Design | null;
+  event: HostEvent; rsvpDeadline: string; priceUSD: number; publishFeeUSD?: number; design: Design | null;
   totals: { invitations: number; confirmed: number; declined: number; pending: number; overdue: number; present: number; absent: number; smsSent: number; smsFailed: number; smsWaiting: number; confirmedAndAbsent: number; presentWithoutRsvp: number };
   groups: Array<{ name: string; total: number; confirmed: number; declined: number; pending: number; present: number; members: Row[] }>;
   individuals: Row[];
@@ -635,6 +637,59 @@ const DesignTab: React.FC<{ me: Me; d: Dashboard; onSaved: () => void; onUse: ()
   );
 };
 
+type PreviewPerson = { name: string; phone: string; group: string };
+const phoneOk = (v: string) => { const x = v.replace(/\D/g, ''); return /^0\d{9}$/.test(x) || /^243\d{9}$/.test(x) || /^\d{9}$/.test(x); };
+/**
+ * 3.10.92 — Aperçu avant génération : la carte avec le vrai nom du premier invité, le faire-part, et un contrôle de fiabilité
+ * (noms, numéros, doublons, date, lieu, montant). Les erreurs bloquent le paiement ; il faut aussi cocher la confirmation.
+ */
+const PreviewPanel: React.FC<{
+  d: Dashboard; tpl: Template; custom: boolean; design: Design; mode: 'group' | 'individual'; people: PreviewPerson[];
+  count: number; unit: number; fee: number; total: number; reviewed: boolean; setReviewed: (v: boolean) => void; onProblems: (blocked: boolean) => void;
+}> = ({ d, tpl, custom, design, mode, people, count, unit, fee, total, reviewed, setReviewed, onProblems }) => {
+  const filled = people.filter(p => p.name.trim());
+  const first = filled[0];
+  const missingName = people.filter(p => p.name.trim().length < 2).length;
+  const badPhone = people.filter(p => !phoneOk(p.phone)).length;
+  const phones = people.map(p => p.phone.replace(/\D/g, '').slice(-9)).filter(Boolean);
+  const dupPhones = phones.length - new Set(phones).size;
+  const names = people.map(p => p.name.trim().toLowerCase()).filter(Boolean);
+  const dupNames = names.length - new Set(names).size;
+  const future = Date.parse(d.event.eventDate) > Date.now();
+  const blocked = missingName > 0 || badPhone > 0 || !future || count < 1;
+  const sig = JSON.stringify([people, tpl.id, mode]);
+  useEffect(() => { onProblems(blocked); }, [blocked, onProblems]);
+  useEffect(() => { setReviewed(false); }, [sig, setReviewed]);
+  const row = (ok: boolean | 'warn', label: string, detail?: string) => (
+    <li className="flex gap-2 text-xs"><span aria-hidden className={`font-black ${ok === true ? 'text-emerald-700' : ok === 'warn' ? 'text-amber-700' : 'text-rose-700'}`}>{ok === true ? '✓' : ok === 'warn' ? '!' : '✕'}</span><span className="text-slate-800"><strong>{label}</strong>{detail ? ` — ${detail}` : ''}</span></li>
+  );
+  return (
+    <section className="space-y-3 rounded-2xl border-2 border-emerald-300 bg-emerald-50/40 p-3" aria-label="Aperçu avant génération">
+      <h5 className="text-sm font-black text-slate-950">Aperçu avant génération</h5>
+      <p className="text-[11px] text-slate-600">Voici la carte telle que votre invité la recevra{first ? `, ici pour ${first.name.trim()}` : ''}. Le QR code définitif est créé après le paiement.</p>
+      <div className="mx-auto max-w-sm"><InvitationCard preview inv={{ guestName: first?.name.trim() || 'Nom de l\'invité', group: mode === 'group' ? (first?.group || 'Table') : null, passCode: 'APERCU', qrPayload: 'APERCU', event: { ...d.event, imageId: d.event.imageId || null }, card: { template: tpl, note: custom ? design.note : '', confirmation: '' } }} /></div>
+      {hasFaire(d.event.faire) && <details className="rounded-xl border border-slate-200 bg-white p-2"><summary className="cursor-pointer text-xs font-bold text-slate-700">Voir aussi le faire-part détaillé</summary><div className="mt-2"><FairePart event={d.event} guestName={first?.name.trim() || 'Nom de l\'invité'} /></div></details>}
+      <ul className="space-y-1" aria-label="Contrôle de fiabilité">
+        {row(count >= 1, 'Invités', `${count} invitation(s) à générer`)}
+        {row(missingName === 0, 'Noms complets', missingName ? `${missingName} nom(s) manquant(s) ou trop court(s)` : 'tous renseignés')}
+        {row(badPhone === 0, 'Numéros de téléphone', badPhone ? `${badPhone} numéro(s) invalide(s) (ex. 0812345678)` : 'tous valides')}
+        {dupPhones > 0 && row('warn', 'Numéros en double', `${dupPhones} numéro(s) utilisé(s) plusieurs fois : ils recevront plusieurs SMS`)}
+        {dupNames > 0 && row('warn', 'Noms en double', `${dupNames} nom(s) répété(s) : vérifiez qu'il ne s'agit pas d'une erreur`)}
+        {row(future, 'Date de l\'événement', future ? new Date(d.event.eventDate).toLocaleDateString('fr-FR', { dateStyle: 'full' }) : 'la date est passée')}
+        {row(!!d.event.venue, 'Lieu', `${d.event.venue || 'non renseigné'}${d.event.city ? `, ${d.event.city}` : ''}`)}
+        {row(true, 'Modèle', tpl.name || 'personnalisé')}
+        {row(hasFaire(d.event.faire) ? true : 'warn', 'Faire-part détaillé', hasFaire(d.event.faire) ? 'renseigné' : 'non renseigné (facultatif)')}
+        {row(true, 'Montant', `${fee > 0 ? `publication ${usd(fee)} + ` : ''}${count} × ${usd(unit)} = ${usd(total)} — aucun remboursement`)}
+      </ul>
+      <label className={`flex items-start gap-2 text-xs font-bold ${blocked ? 'text-slate-400' : 'text-slate-900'}`}>
+        <input type="checkbox" className="mt-0.5" disabled={blocked} checked={reviewed && !blocked} onChange={e => setReviewed(e.target.checked)} />
+        J'ai vérifié l'aperçu, les noms et les numéros : je comprends qu'une invitation payée n'est pas remboursée.
+      </label>
+      {blocked && <p role="alert" className="text-xs font-bold text-rose-700">Corrigez les points marqués ✕ pour pouvoir payer.</p>}
+    </section>
+  );
+};
+
 const OrderForm: React.FC<{ me: Me; d: Dashboard; onPaid: () => void }> = ({ me, d, onPaid }) => {
   const [mode, setMode] = useState<'group' | 'individual'>('group');
   const [template, setTemplate] = useState(d.design ? 'custom' : (me.templates.find(x => x.occasion === d.event.category)?.id || me.templates[0].id));
@@ -646,7 +701,11 @@ const OrderForm: React.FC<{ me: Me; d: Dashboard; onPaid: () => void }> = ({ me,
   const [order, setOrder] = useState<any>(null);
   const count = mode === 'group' ? groups.reduce((n, g) => n + g.members.length, 0) : guests.length;
   const unit = unitPriceFor(me.priceUSD, me.priceTiers, count);
-  const total = Math.round(count * unit * 100) / 100;
+  // 3.10.92 : un événement non publié se publie en payant les frais de publication, ajoutés à sa première commande.
+  const fee = d.event.published ? 0 : (d.publishFeeUSD ?? me.publishFeeUSD ?? 0);
+  const total = Math.round((fee + count * unit) * 100) / 100;
+  const [reviewed, setReviewed] = useState(false);
+  const [blocked, setBlocked] = useState(true);
   const [design, setDesign] = useState<Design>(d.design || DESIGN_PRESETS[0].design(me.designOptions.icons[0]));
   const custom = template === 'custom';
   const tpl: Template = custom ? designToTemplate(design) : (me.templates.find(x => x.id === template) || me.templates[0]);
@@ -696,6 +755,8 @@ const OrderForm: React.FC<{ me: Me; d: Dashboard; onPaid: () => void }> = ({ me,
         <button role="tab" aria-selected={mode === 'individual'} className={mode === 'individual' ? btn : btn2} onClick={() => setMode('individual')}>Par individu</button>
       </div>
       <p className="text-xs text-slate-600">{mode === 'group' ? 'Un groupe porte le nom de la table. Chaque personne du groupe reçoit SA propre invitation, avec un QR code distinct et unique.' : 'Une invitation pour une seule personne.'} {usd(me.priceUSD)} par invitation, payés avant l'émission.</p>
+      {fee > 0 && <p className="rounded-lg bg-sky-50 px-3 py-2 text-[11px] font-bold text-sky-900">Publication de l'événement : {usd(fee)}, une seule fois (ajoutés à votre première commande). Ensuite, seules les invitations sont facturées.</p>}
+      {d.event.published && <p className="text-[11px] font-bold text-emerald-700">✓ Événement publié.</p>}
       <TemplatePicker templates={me.templates} value={template} onChange={setTemplate} category={d.event.category} custom={design} />
       {custom && <DesignEditor design={design} setDesign={setDesign} options={me.designOptions} event={d.event} guestGroup={mode === 'group' ? (groups[0]?.table || 'Table') : null} />}
       {mode === 'group' ? (
@@ -715,13 +776,15 @@ const OrderForm: React.FC<{ me: Me; d: Dashboard; onPaid: () => void }> = ({ me,
           <button type="button" className={btn2} onClick={() => setGuests([...guests, { name: '', phone: '' }])}>+ Ajouter un invité</button>
         </div>
       )}
-      <details className="rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-xs font-bold text-slate-700">Aperçu de la carte</summary>
-        <div className="mt-3"><InvitationCard preview inv={{ guestName: 'Nom de l\'invité', group: mode === 'group' ? (groups[0]?.table || 'Table') : null, passCode: 'APERCU', qrPayload: 'APERCU', event: { ...d.event, imageId: d.event.imageId || null }, card: { template: tpl, note: custom ? design.note : '', confirmation: '' } }} /></div></details>
+      <PreviewPanel
+        d={d} tpl={tpl} custom={custom} design={design} mode={mode} people={mode === 'group' ? groups.flatMap(g => g.members.map(m => ({ ...m, group: g.table }))) : guests.map(g => ({ ...g, group: '' }))}
+        count={count} unit={unit} fee={fee} total={total} reviewed={reviewed} setReviewed={setReviewed} onProblems={setBlocked}
+      />
       <label className="block text-xs font-bold text-slate-700">Numéro Mobile Money qui paie (si différent du vôtre)<input inputMode="tel" className={field} value={payPhone} onChange={e => setPayPhone(e.target.value)} placeholder="0812345678" /></label>
       <Err msg={err} />
       {custom && designProblem(design) && <p role="alert" className="text-xs font-bold text-rose-700">Modèle personnalisé : {designProblem(design)}</p>}
       {!me.payment.available && <p className="text-xs font-bold text-amber-800">Le paiement Mobile Money n'est pas disponible pour le moment : vous pouvez préparer votre modèle, mais pas commander.</p>}
-      <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm font-black text-slate-950">{count} invitation(s) × {usd(unit)} = {usd(total)}{unit < me.priceUSD && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">tarif dégressif</span>}</p><button disabled={busy || !me.payment.available || (custom && !!designProblem(design))} className={btn} onClick={submit}>{busy ? 'Envoi…' : `Payer ${usd(total)}`}</button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm font-black text-slate-950">{fee > 0 && <>Publication de l'événement {usd(fee)} + </>}{count} invitation(s) × {usd(unit)} = {usd(total)}{unit < me.priceUSD && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">tarif dégressif</span>}</p><button disabled={busy || !me.payment.available || (custom && !!designProblem(design)) || blocked || !reviewed} title={!reviewed ? 'Vérifiez l\'aperçu et cochez la confirmation avant de payer' : undefined} className={btn} onClick={submit}>{busy ? 'Envoi…' : `Payer ${usd(total)}`}</button></div>
       <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900">Aucun remboursement : une invitation payée ne peut pas être remboursée (même si l'événement est annulé ou reporté). Vérifiez les noms et les numéros avant de payer.</p>
       <p className="text-[11px] text-slate-500">Après paiement, chaque invité reçoit un SMS avec le lien pour confirmer sa présence, au plus tard {me.rsvpDays} jours avant l'événement ; un rappel part la veille de cette date limite.</p>
     </section>
