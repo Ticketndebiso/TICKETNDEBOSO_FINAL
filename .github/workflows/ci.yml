@@ -31,7 +31,7 @@ jobs:
           TNB_VERIFY_TRACKING=1 NODE_ENV=production SETUP_CODE=code-ci PORT=3100 DATA_DIR=/tmp/kp-ci node server/index.mjs &
           for i in $(seq 1 20); do curl -fs http://localhost:3100/api/health && break; sleep 0.5; done
           BASE_URL=http://localhost:3100 SETUP_CODE=code-ci node server/tests/api.test.mjs
-          curl -fsS http://localhost:3100/ | grep -q '<div id="root">'
+          curl -fsS -A 'Mozilla/5.0 (CI)' http://localhost:3100/ | grep -q '<div id="root">'
       - name: Vente en ligne (rôle Client, paiement simulé, faux FlexPay)
         run: node server/tests/online.test.mjs
       - name: Sécurité (double authentification, débit, mode exploitation)
