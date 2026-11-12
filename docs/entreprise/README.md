@@ -4,6 +4,7 @@
 |---|---|
 | Business plan (marché, modèle économique, prévisions sur 3 ans, plan des 12 premiers mois ; version 3.10.92) | [BUSINESS-PLAN.md](BUSINESS-PLAN.md) · [Word](../word/TNB-3.10.92-Business-Plan.docx) · [PowerPoint](../presentation/TNB-3.10.92-Business-Plan.pptx) |
 | Présentation du projet global (version 3.10.92) | [PROJET-GLOBAL.md](PROJET-GLOBAL.md) · [Word](../word/TNB-3.10.92-Projet-Global.docx) |
+| Plan et modèles de demande de financement (version 3.10.92) | [PLAN-DEMANDE-FINANCEMENT.md](PLAN-DEMANDE-FINANCEMENT.md) · [Word](../word/TNB-3.10.92-Plan-et-Modeles-de-demande-de-financement.docx) · [PowerPoint](../presentation/TNB-3.10.92-Demande-de-Financement.pptx) |
 | Présentation aux investisseurs et partenaires (version 3.10.92) | [PowerPoint](../presentation/TNB-3.10.92-Presentation-Investisseurs-Partenaires.pptx) |
 | Modèle de contrat de prestation de billetterie (Ticket Nde Biso / Organisateur) | [server/modeles/CONTRAT-BILLETTERIE-ORGANISATEUR.md](../../server/modeles/CONTRAT-BILLETTERIE-ORGANISATEUR.md) |
 | Modèle d'accord de partenariat (Ticket Nde Biso / Organisation partenaire) | [server/modeles/ACCORD-PARTENARIAT.md](../../server/modeles/ACCORD-PARTENARIAT.md) |
