@@ -11,7 +11,7 @@ Ticket Nde Biso encaisse **uniquement par Mobile Money**, par l'intermédiaire d
 | Moyen de paiement du client | Mobile Money (M-Pesa, Orange Money, Airtel Money, Afrimoney) | Le client valide sur son téléphone avec son code secret : Ticket Nde Biso ne voit jamais ce code. |
 | Intermédiaire | un agrégateur agréé (FlexPay) | Un seul contrat et une seule intégration couvrent les opérateurs. Faire quatre intégrations directes coûterait plus et multiplierait les points de rupture. |
 | Carte bancaire | retirée en ligne depuis la 2.11.0 | Aucune donnée de carte ne passe par Ticket Nde Biso : la norme PCI DSS des cartes ne s'applique pas à votre plateforme en ligne. |
-| Comptes de l'entreprise | quatre comptes Mobile Money, un par opérateur | Un encaisse, un reçoit les commissions, deux servent de relais (plafonds journaliers, opérateur en panne). |
+| Comptes de l'entreprise | trois comptes Mobile Money (M-Pesa, Orange Money, Airtel Money), un par opérateur | Un encaisse, un reçoit les commissions, le troisième sert de relais (plafonds journaliers, opérateur en panne). |
 | Reversement à l'organisateur | Mobile Money, après clôture, quatre validations | Le compte bancaire n'est plus accepté : pas de frais ni de délai bancaires. |
 
 Le circuit de l'argent : le client paie, l'agrégateur crédite le compte d'encaissement, la commission est transférée au compte des commissions, la part de l'organisateur lui est reversée après l'événement.
@@ -24,7 +24,7 @@ Le circuit de l'argent : le client paie, l'agrégateur crédite le compte d'enca
 4. **Réservation de 15 minutes**, expiration automatique, puis vérification en tâche de fond (par roulement) des paiements dont le retour s'est perdu, pendant 24 heures. Un paiement tardif est repris pendant 7 jours sur demande du personnel.
 5. **Jamais de survente** : si le dernier billet est pris pendant le paiement, la commande passe « à rembourser ».
 6. **Billets et argent scellés** (signature d'intégrité) : une commande modifiée directement dans la base n'émet aucun billet.
-7. **Reversement après clôture**, validé par quatre personnes ; transfert bloqué tant que les quatre comptes Mobile Money ne sont pas configurés et que les espèces du guichet ne sont pas versées.
+7. **Reversement après clôture**, validé par quatre personnes ; transfert bloqué tant que les trois comptes Mobile Money ne sont pas configurés et que les espèces du guichet ne sont pas versées.
 8. **Comptes de l'entreprise** (2.12.0) : numéros chiffrés en base, visibles seulement du Chef d'entreprise et de l'Admin financier ; toute modification doit être **confirmée par l'autre des deux** ; chaque étape est au journal.
 9. **Rapprochement** (2.12.0) : export CSV des paiements réels d'une période (onglet Finance), à comparer au relevé FlexPay.
 10. **Plafond propre aux notifications FlexPay** (2.12.0) : un pic de ventes ne les bloque pas.

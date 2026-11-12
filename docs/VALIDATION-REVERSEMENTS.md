@@ -81,22 +81,22 @@ En rendez-vous, l'administrateur :
 À la première connexion, l'organisateur choisit son mot de passe, confirme son e-mail par un code, accepte le
 contrat et l'accord de partenariat, puis saisit ses coordonnées de transfert, que l'administrateur vérifie.
 
-## 3. Les quatre comptes Mobile Money de l'entreprise (2.11.0 : plus de compte bancaire)
+## 3. Les trois comptes Mobile Money de l'entreprise (3.10.92 : Afrimoney retiré ; 2.11.0 : plus de compte bancaire)
 
 Ticket Nde Biso encaisse et verse uniquement par Mobile Money. À renseigner par le **Chef d'entreprise** ou
 l'**Admin financier**, dans l'onglet **Finance › Comptes Mobile Money de l'entreprise**, dès la création ou la
 configuration de l'entreprise :
 
-1. **Les quatre opérateurs sont obligatoires** : M-Pesa, Orange Money, Airtel Money et Afrimoney, chacun avec son
-   numéro (quatre numéros différents) et le nom de son titulaire.
+1. **Les trois opérateurs sont obligatoires** : M-Pesa, Orange Money et Airtel Money, chacun avec son
+   numéro (trois numéros différents) et le nom de son titulaire.
 2. **Compte d'encaissement** : reçoit le paiement de chaque achat en ligne. C'est le compte à déclarer chez
    FlexPay. Les reversements aux organisateurs partent de ce compte.
 3. **Compte des commissions** : reçoit le pourcentage de Ticket Nde Biso. Ce doit être un autre opérateur que le
    compte d'encaissement. L'Admin financier y transfère les commissions depuis le compte d'encaissement et enregistre
    chaque transfert (montant, référence Mobile Money) dans l'onglet **Finance**.
-4. Les deux autres comptes servent de **relais** (plafonds journaliers, opérateur indisponible).
+4. Le troisième compte sert de **relais** (plafonds journaliers, opérateur indisponible).
 
-Tant que les quatre comptes ne sont pas configurés, aucun versement n'est possible. Les numéros sont chiffrés et
+Tant que les trois comptes ne sont pas configurés, aucun versement n'est possible. Les numéros sont chiffrés et
 masqués à l'écran (••••) ; chaque configuration ou modification est inscrite au journal. Côté organisateur, un compte
 bancaire n'est plus accepté : il indique un compte Mobile Money, vérifié par l'Admin financier avant le premier
 reversement.

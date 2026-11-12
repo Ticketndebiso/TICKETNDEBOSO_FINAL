@@ -69,7 +69,7 @@ const MomoAccountsSection: React.FC<{ state: ServerState; canEdit: boolean; role
   const cfg = !!st?.configured;
   return (
     <section className={`${box} ${cfg ? '' : 'border-rose-300 bg-rose-50/40'}`}>
-      <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Wallet className="h-4 w-4 text-rose-700" /> Comptes Mobile Money de l'entreprise {cfg ? <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800">4 comptes configurés</span> : <span className="rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[11px] text-rose-800">à configurer</span>}</h2>
+      <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Wallet className="h-4 w-4 text-rose-700" /> Comptes Mobile Money de l'entreprise {cfg ? <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800">3 comptes configurés</span> : <span className="rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[11px] text-rose-800">à configurer</span>}</h2>
       <p className="text-xs text-slate-600">L'entreprise encaisse et verse uniquement par Mobile Money : aucun compte bancaire. Les trois opérateurs (M-Pesa, Orange Money, Airtel Money) sont obligatoires. Un compte reçoit les achats en ligne (à déclarer chez FlexPay), un autre reçoit les commissions ; le troisième sert de relais (plafond d'un opérateur atteint, opérateur indisponible).{!cfg && ' Tant que les quatre comptes ne sont pas configurés, aucun transfert, versement d\'espèces ni reversement ne peut être enregistré.'}</p>
       {st?.pending && (
         <div className="space-y-2 rounded-xl border-2 border-amber-300 bg-amber-50 p-3 text-xs text-amber-900" role="status">
