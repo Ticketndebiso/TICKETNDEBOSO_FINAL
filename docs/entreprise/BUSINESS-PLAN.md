@@ -1,14 +1,14 @@
 # Ticket Nde Biso — Business plan
 
-Chris Kamanda · mis à jour le 9 novembre 2026 · application en version 3.0.0
+Chris Kamanda · mis à jour le 12 novembre 2026 · application en version 3.10.92
 
 ## 1. Résumé
 
 Ticket Nde Biso vise **236 événements et 118 000 billets par an en troisième année**, pour environ **94 000 $ de chiffre d'affaires et 28 000 $ de résultat d'exploitation**, avec un besoin de financement de départ d'environ **30 000 $**, porté à **40 000 $** pour couvrir aussi un démarrage plus lent (section 7.3). Ces chiffres tiennent compte des nouveaux taux de commission (8 %, 12 % et 22 %).
 
 - **L'opportunité** : la RDC compte environ 34 millions de comptes Mobile Money actifs (M-Pesa, Airtel Money, Orange Money, fin 2025), mais la plupart des billets d'événements se vendent encore en espèces, sur papier facile à copier.
-- **L'offre** : une billetterie complète, déjà construite (version 3.0.0, plus de 1 800 vérifications automatiques, cinq audits de sécurité, plus un test de sécurité de bout en bout du parcours des invitations) et prête à héberger, qui vend au guichet et en ligne, émet des billets à QR code signé et les contrôle au portique, même sans réseau, avec un tableau de bord en direct pour l'organisateur.
-- **Le revenu** : une commission sur les billets vendus, selon trois formules déjà réglées dans l'application (8 %, 12 % ou 22 %, frais de paiement inclus), plus des services facturés par événement (contrôle d'accès, matériel, promotion). Depuis la 2.13.0, un second produit s'ajoute : les **invitations numériques payantes** pour les hôtes (mariage, fête, gala, conférence, réunion d'affaires), à **0,62 $ par invitation**, payées avant émission, sans compte obligatoire. Ce revenu **n'est pas inclus** dans les projections chiffrées de ce document : il sera mesuré pendant le pilote.
+- **L'offre** : une billetterie complète, déjà construite (version 3.10.92, 53 suites de tests automatiques, cinq audits de sécurité, plus un audit et un test de bout en bout du module des invitations, et une analyse du fond de la plateforme) et prête à héberger, qui vend au guichet et en ligne, émet des billets à QR code signé et les contrôle au portique, même sans réseau, avec un tableau de bord en direct pour l'organisateur.
+- **Le revenu** : une commission sur les billets vendus, selon trois formules déjà réglées dans l'application (8 %, 12 % ou 22 %, frais de paiement inclus), plus des services facturés par événement (contrôle d'accès, matériel, promotion). Un second produit s'ajoute : les **invitations numériques payantes** pour les hôtes (mariage, fête, gala, conférence, réunion d'affaires). Depuis la version 3.10.92, l'hôte paie **3 $ pour publier son événement** (une seule fois, avec sa première commande) et **0,60 $ par invitation**, après avoir contrôlé un aperçu de sa carte, sans compte obligatoire et sans remboursement. Ce revenu **n'est pas inclus** dans les projections de base de ce document : la section 4.5 en donne l'économie unitaire et l'ordre de grandeur, et il sera mesuré pendant le pilote.
 - **La rentabilité** : les recettes couvrent les coûts fixes dès le 7e trimestre, et la trésorerie redevient positive au 12e trimestre (section 7).
 - **L'état du projet** : l'application est prête pour un **pilote contrôlé** ; trois contrats restent à signer avant l'ouverture au grand public : FlexPay (paiement), un fournisseur SMS et la relecture juridique des contrats (section 2.1).
 - **La priorité des 12 premiers mois** : signer 5 organisateurs de référence à Kinshasa, réussir 50 événements sans incident de fraude, puis étendre à Lubumbashi et Goma.
@@ -34,7 +34,7 @@ Pour le public, l'achat se fait en quelques minutes sur téléphone, sans se dé
 
 La technologie n'est plus un risque : tout ce qu'il faut pour vendre et contrôler existe et est testé. Ce qui reste à faire est commercial et juridique.
 
-| Fait (version 3.0.0) | Reste à faire avant l'ouverture au grand public |
+| Fait (version 3.10.92) | Reste à faire avant l'ouverture au grand public |
 | --- | --- |
 | Site public, comptes clients et organisateurs, vente en ligne, guichet, plages revendeurs, portique Android hors ligne, tableaux de bord, reversements | contrat marchand **FlexPay** au nom de la société, puis un vrai paiement de 1 $ testé |
 | Vérification des comptes : téléphone par code OTP (SMS) et adresse e-mail par lien (ou « Vérifier avec Google ») | compte **SMS** (Africa's Talking ou agrégateur local) avec nom d'expéditeur validé, et messagerie d'envoi des e-mails |
@@ -42,7 +42,44 @@ La technologie n'est plus un risque : tout ce qu'il faut pour vendre et contrôl
 | Sécurité : 5 audits, plus de 40 failles corrigées, 2FA obligatoire, chiffrement des secrets et des sauvegardes | dépôt GitHub passé en **privé** ; clé `TNB_DATA_KEY` rangée hors du serveur |
 | Données durables : écritures confirmées sur disque, journal, sauvegardes automatiques, archives des événements terminés | hébergement sur NAS Synology ou VPS sur onduleur ; Hyper Backup vers un second support |
 | Guides : déploiement Synology, guide utilisateur illustré, procédures de secours | un pilote de 2 à 3 événements réels avant d'ouvrir largement (procédure : `docs/TEST-LIMITE-3.0.0.md`) |
-| Invitations numériques sans compte, QR sécurisés, scan Android des invitations (version 3.0.0) | confirmer la règle de remboursement des invitations émises ; faire relire les conditions par un avocat |
+| Invitations numériques sans compte : publication 3 $ + 0,60 $ par invitation, aperçu et contrôle de fiabilité avant paiement, 13 modèles de cartes, QR sécurisés, scan Android, règle « aucun remboursement » affichée partout (version 3.10.92) | faire relire les conditions des invitations par un avocat ; mesurer le coût réel des SMS d'invitation (section 4.5) |
+| Protection de la plateforme : robots d'IA, aspirateurs de sites et intégration par des sites tiers refusés ; aucun fichier de correspondance du code publié ; performance vérifiée jusqu'à un million de billets | dépôt GitHub passé en privé (la protection technique ne remplace pas la confidentialité du code source) |
+
+### 2.2 Le produit en images
+
+Captures de la version 3.10.92 (instance de démonstration : données d'essai, paiements simulés).
+
+![La billetterie publique : accueil et accès aux événements](images/captures/accueil.jpg)
+
+*La billetterie publique : accueil et accès aux événements*
+
+![Le public choisit sa catégorie de billet et paie par Mobile Money](images/captures/detail.jpg)
+
+*Le public choisit sa catégorie de billet et paie par Mobile Money*
+
+![Invitations : l'hôte voit la carte de son invité avant de payer](images/captures/apercu-carte.jpg)
+
+*Invitations : l'hôte voit la carte de son invité avant de payer*
+
+![Contrôle de fiabilité, montant (publication 3 $ + 0,60 $ par invitation) et case de vérification](images/captures/apercu-controle.jpg)
+
+*Contrôle de fiabilité, montant (publication 3 $ + 0,60 $ par invitation) et case de vérification*
+
+![L'organisateur suit son dossier, sa formule et ce que TNB lui doit](images/captures/orga-tableau.jpg)
+
+*L'organisateur suit son dossier, sa formule et ce que TNB lui doit*
+
+![Le portique : contrôle des QR codes, même sans réseau (application Android)](images/captures/orga-portique.jpg)
+
+*Le portique : contrôle des QR codes, même sans réseau (application Android)*
+
+![L'administrateur règle commissions, prix d'une invitation et frais de publication](images/captures/adm-tarifs.jpg)
+
+*L'administrateur règle commissions, prix d'une invitation et frais de publication*
+
+![Les trois comptes Mobile Money de l'entreprise : encaissement, commissions, relais](images/captures/fin-comptes.jpg)
+
+*Les trois comptes Mobile Money de l'entreprise : encaissement, commissions, relais*
 
 ## 3. Marché
 
@@ -121,11 +158,38 @@ Vendu au guichet par l'organisateur, le même billet ne coûte aucun frais de pa
 
 Ticket Nde Biso n'utilise aucun compte bancaire. Les clients paient par Mobile Money, les commissions sont prélevées et les reversements aux organisateurs sont envoyés par Mobile Money.
 
-- **Quatre comptes à configurer** à l'installation, par le Chef d'entreprise ou l'Admin financier : M-Pesa, Orange Money, Airtel Money et Afrimoney, chacun avec son numéro et le nom de son titulaire.
-- **Deux rôles** parmi ces quatre comptes : un compte reçoit les achats en ligne (celui déclaré chez FlexPay), un autre reçoit les commissions de Ticket Nde Biso. Les deux autres servent de relais si un opérateur est indisponible ou atteint ses plafonds.
-- **Tant que les quatre comptes ne sont pas configurés**, aucun versement n'est possible. Chaque configuration ou modification est inscrite au journal.
+- **Trois comptes à configurer** à l'installation, par le Chef d'entreprise ou l'Admin financier : M-Pesa, Orange Money et Airtel Money, chacun avec son numéro et le nom de son titulaire (Afrimoney n'est plus un compte de l'entreprise depuis la 3.10.92).
+- **Deux rôles** parmi ces trois comptes : un compte reçoit les achats en ligne (celui déclaré chez FlexPay), un autre reçoit les commissions de Ticket Nde Biso. Le troisième sert de relais si un opérateur est indisponible ou atteint ses plafonds.
+- **Tant que les trois comptes ne sont pas configurés**, aucun versement n'est possible. Chaque configuration ou modification est inscrite au journal.
 - **Organisateurs** : ils indiquent un compte Mobile Money pour être reversés ; un compte bancaire n'est plus accepté. L'Admin financier vérifie ce compte avant le premier reversement.
 - **Frais** : les frais de transfert de chaque opérateur ne sont pas encore chiffrés dans ce plan. Ils sont à confirmer et à ajouter aux frais de paiement de 3 % (section 4.3).
+
+### 4.5 Les invitations numériques : économie unitaire
+
+Depuis la 3.10.92, une invitation coûte **0,60 $** à l'hôte, et la **publication de l'événement 3 $**, une seule fois (réglables par l'administrateur : 0,05 à 50 $ et 0 à 50 $). L'hôte voit un aperçu et un contrôle de fiabilité avant de payer ; une invitation payée n'est pas remboursée. Cet argent est une recette de Ticket Nde Biso : aucun reversement.
+
+Exemple : un mariage de 80 invités. Hypothèses à confirmer : frais de paiement 3 % ; 2 SMS par invité (invitation et rappel) à 0,10 $ pièce, dans la fourchette des tarifs SMS vers la RDC.
+
+| Poste | Un événement d'hôte (80 invitations) |
+| --- | --- |
+| Publication de l'événement | 3,00 $ |
+| 80 invitations × 0,60 $ | 48,00 $ |
+| **Payé par l'hôte** | **51,00 $** |
+| Frais de paiement (3 %) | − 1,53 $ |
+| SMS (80 × 2 × 0,10 $) | − 16,00 $ |
+| **Marge** | **33,47 $ (66 %)** |
+
+Si le fournisseur SMS facture 0,05 $, la marge monte à 41,47 $ ; à 0,15 $, elle tombe à 25,47 $. **Le coût des SMS est donc le chiffre à mesurer en premier** : il décide si le prix de 0,60 $ est assez haut.
+
+Ordre de grandeur (hypothèse non mesurée, hors projections de base) :
+
+| Événements d'hôtes par mois | Marge mensuelle | Part des coûts fixes de l'an 1 (3 167 $) |
+| --- | --- | --- |
+| 20 | environ 670 $ | 21 % |
+| 50 | environ 1 670 $ | 53 % |
+| 100 | environ 3 350 $ | 106 % |
+
+Un événement d'hôte rapporte environ douze fois moins qu'un événement de billetterie (400 $ en moyenne, section 7.2) : c'est un produit de **volume**, qui ne vaut que s'il est vendu sans effort commercial, par le bouche-à-oreille et par WhatsApp. Il apporte aussi du public à la billetterie et fait connaître la marque.
 
 ## 5. Stratégie commerciale
 
@@ -194,7 +258,7 @@ En année 2, un deuxième commercial et un second technicien portent les coûts 
 ### 6.4 Cadre légal à mettre en place
 
 - Société commerciale immatriculée au RCCM (SARL ou SAS selon le droit OHADA), avec numéro d'identification nationale et numéro fiscal.
-- Contrat marchand FlexPay au nom de la société, et quatre comptes Mobile Money professionnels (M-Pesa, Orange Money, Airtel Money, Afrimoney) pour encaisser et reverser, sans compte bancaire (section 4.4).
+- Contrat marchand FlexPay au nom de la société, et trois comptes Mobile Money professionnels (M-Pesa, Orange Money, Airtel Money) pour encaisser et reverser, sans compte bancaire (section 4.4).
 - Compte d'envoi de SMS (Africa's Talking ou agrégateur Orange, Vodacom, Airtel) avec nom d'expéditeur « TNB » validé, et adresse e-mail d'envoi sur votre nom de domaine.
 - Contrat de prestation signé avec chaque organisateur (modèle fourni) et conditions générales de vente affichées sur la billetterie.
 - Protection des données des clients (téléphones, noms) : faites vérifier par un avocat vos obligations au titre du Code du numérique de la RDC.
@@ -266,7 +330,8 @@ Le risque principal n'est pas technique : c'est un échec visible le soir d'un g
 | Fuite de données des clients | perte de confiance, risque juridique | double authentification obligatoire, accès limité par rôle, serveur à jour, aucune revente de données |
 | SMS de vérification qui n'arrivent pas | inscriptions bloquées, clients perdus | deux fournisseurs possibles (Africa's Talking ou agrégateur local par adresse web) ; vérification manuelle par l'administrateur après appel |
 | Dépendance à FlexPay | ventes en ligne arrêtées si FlexPay est en panne | guichet et plages revendeurs toujours disponibles ; le connecteur de paiement est séparé et peut accueillir un second prestataire |
-| Code et modèles de contrat visibles sur GitHub | copie de la plateforme, contrats lus avant signature | passer le dépôt en privé avant le lancement |
+| Code et modèles de contrat visibles sur GitHub | copie de la plateforme, contrats lus avant signature | passer le dépôt en privé avant le lancement ; la 3.10.92 refuse déjà les robots d'IA, les aspirateurs de sites et l'intégration par des sites tiers, et ne publie aucun fichier de correspondance du code (un navigateur reçoit toujours le code de l'interface : la vraie protection est côté serveur) |
+| Coût des SMS d'invitation plus élevé que prévu | marge des invitations réduite (section 4.5) | mesurer pendant le pilote ; deux fournisseurs possibles ; ajuster le prix de l'invitation (réglage de l'administrateur) |
 | Dépendance au fondateur | blocage si absence | documentation complète (guide utilisateur illustré, guide de déploiement, procédures de secours), deuxième administrateur formé dès l'année 1 |
 
 ## 9. Plan d'action des 12 premiers mois
@@ -284,7 +349,7 @@ Le plan avance par preuves : on ne passe à la phase suivante qu'une fois le jal
 
 ## 10. Indicateurs à suivre chaque mois
 
-Sept chiffres suffisent pour piloter ; la plupart se lisent directement dans le **Tableau de bord** et l'onglet **Ventes en ligne** de l'application.
+Huit chiffres suffisent pour piloter ; la plupart se lisent directement dans le **Tableau de bord** et l'onglet **Ventes en ligne** de l'application.
 
 | Indicateur | Où le lire | Objectif an 1 |
 | --- | --- | --- |
@@ -294,6 +359,7 @@ Sept chiffres suffisent pour piloter ; la plupart se lisent directement dans le 
 | Taux de remplissage moyen | Tableau de bord, « Remplissage » | au moins 60 % |
 | Doublons et faux billets bloqués | Journal des scans | 100 % bloqués, aucun doublon accepté |
 | Organisateurs qui reviennent | liste des événements par organisateur | 70 % refont un événement dans les 6 mois |
+| Invitations vendues et événements d'hôtes publiés | Revenus invitations (par événement et par créateur) | à mesurer au pilote ; marge visée : 25 $ par événement de 80 invitations |
 | Inscriptions vérifiées | Administration → Clients et Organisateurs (étiquettes « vérifié ») | au moins 90 % des comptes créés vérifiés dans l'heure ; sinon, contrôler le fournisseur SMS |
 
 Une fois par trimestre, comparez ces chiffres aux hypothèses de la section 7 et mettez à jour les prévisions.

@@ -33,6 +33,8 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 ## Nouveautés 3.10.93
 
+Business plan, présentation du projet global et présentation aux investisseurs et partenaires mis à jour en 3.10.92 (Word et PowerPoint, avec captures) : voir [docs/entreprise/README.md](docs/entreprise/README.md).
+
 Guide d'utilisation illustré (Word et PowerPoint) : [docs/word/TNB-3.10.92-Guide-d-utilisation.docx](docs/word/TNB-3.10.92-Guide-d-utilisation.docx) et [docs/presentation/TNB-3.10.92-Guide-d-utilisation.pptx](docs/presentation/TNB-3.10.92-Guide-d-utilisation.pptx). Correction : un événement déjà publié n'annonce plus les 3 $ de publication dans l'espace hôte ; le badge des comptes Mobile Money indique « 3 comptes configurés ».
 
 La page publique des invitations annonce les frais de publication (3 $, une seule fois) et les textes de paiement des acheteurs ne citent plus que M-Pesa, Orange Money et Airtel Money.
