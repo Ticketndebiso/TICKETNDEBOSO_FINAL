@@ -1,6 +1,6 @@
 # Contrat de prestation de billetterie — Ticket Nde Biso / Organisateur
 
-Chris Kamanda · 9 octobre 2026
+Chris Kamanda · 12 novembre 2026 · Version 3.10.92
 
 > Modèle à adapter. Les passages entre crochets \[ \] sont à compléter. Faites relire la version finale par un avocat inscrit au barreau en RDC avant signature.
 
@@ -42,6 +42,8 @@ Dans le présent contrat, les termes suivants ont le sens indiqué :
 - **Plage** : lot de Billets numérotés générés pour un revendeur ; ses Billets sont réputés vendus dès leur génération.
 - **Recette brute** : total des prix payés par les acheteurs pour les Billets d'un Événement, remises déduites.
 - **Commission** : rémunération de Ticket Nde Biso définie à l'article 6.
+- **Invitation numérique** : invitation personnelle à un événement, avec QR code unique, émise par la Plateforme pour un invité, à la demande de l'hôte de l'événement (article 6.8).
+- **Publication** : mise en ligne d'un événement pour lequel des invitations numériques sont commandées.
 - **Reversement** : versement à l'Organisateur des sommes encaissées pour son compte par Ticket Nde Biso, déduction faite de la Commission.
 
 ## Article 2 — Objet
@@ -116,11 +118,19 @@ Une fois son compte validé, l'Organisateur publie lui-même ses Événements su
 
 6.7 **Monnaie.** Les prix des Billets sont fixés en dollars américains et peuvent être payés en francs congolais au taux affiché sur la Plateforme au moment de l'achat. Les Reversements et factures sont établis en \[dollars américains\].
 
+6.8 **Invitations numériques.** Lorsque l'Annexe 1 prévoit des invitations numériques, les règles suivantes s'appliquent, aux tarifs en vigueur sur la Plateforme à la date de la commande (qui peuvent être modifiés par Ticket Nde Biso, sans effet sur les commandes déjà passées) :
+
+- **Publication de l'événement** : \[3\] $, dus une seule fois par événement, ajoutés à la première commande d'invitations. Un événement déjà publié ne les doit plus.
+- **Invitation** : \[0,60\] $ par QR code, avec des paliers dégressifs possibles selon la quantité commandée.
+- **Paiement et aperçu** : l'hôte voit, avant de payer, un aperçu de l'invitation et un contrôle de fiabilité (nombre d'invitations, noms, numéros de téléphone, doublons, date, lieu, montant), et confirme l'avoir vérifié. Le paiement Mobile Money est confirmé par le serveur avant toute émission.
+- **Nature de la somme** : le prix des invitations et les frais de publication sont une recette de Ticket Nde Biso. Ils ne font pas partie de la Recette brute, ne donnent lieu à aucune Commission au profit de l'Organisateur ni à aucun Reversement, et ne sont pas remboursables une fois payés, sauf paiement reçu pour un événement clos ou complet, qui est remboursé à l'hôte.
+- **Gratuité de l'entrée** : l'événement peut être gratuit à l'entrée ; les invitations numériques restent payantes.
+
 ## Article 7 — Encaissements et reversements
 
 7.1 **Ventes en ligne.** Ticket Nde Biso encaisse le prix des Ventes en ligne pour le compte de l'Organisateur. Le solde reversable de l'Organisateur, consultable à tout moment dans la Plateforme, est égal aux sommes ainsi encaissées, diminuées de la Commission sur ces ventes et des Reversements déjà effectués.
 
-7.2 **Demande de reversement.** L'Organisateur demande un Reversement depuis la Plateforme, dans la limite de son solde reversable, en indiquant le compte Mobile Money du bénéficiaire (les comptes bancaires ne sont pas utilisés). Ticket Nde Biso encaisse et verse uniquement par Mobile Money. Ticket Nde Biso effectue le transfert dans les \[cinq (5)\] jours ouvrables suivant la demande et enregistre la référence du transfert dans la Plateforme.
+7.2 **Demande de reversement.** L'Organisateur demande un Reversement depuis la Plateforme, dans la limite de son solde reversable, en indiquant le compte Mobile Money du bénéficiaire (les comptes bancaires ne sont pas utilisés). Ticket Nde Biso encaisse et verse uniquement par Mobile Money : les encaissements en ligne sont reçus sur les trois comptes Mobile Money de Ticket Nde Biso (M-Pesa, Orange Money et Airtel Money) et les Reversements peuvent être faits vers un compte M-Pesa, Orange Money, Airtel Money ou Afrimoney. Ticket Nde Biso effectue le transfert dans les \[cinq (5)\] jours ouvrables suivant la demande et enregistre la référence du transfert dans la Plateforme.
 
 7.3 **Avant l'Événement.** Avant la date de l'Événement, les Reversements sont limités à \[cinquante (50)\] % du solde reversable, le reste couvrant d'éventuels remboursements aux acheteurs (article 8). Le solde restant est reversable à compter du \[lendemain\] de l'Événement.
 
@@ -193,7 +203,7 @@ Chaque Partie garde confidentielles les informations non publiques reçues de l'
 
 14.2 Ticket Nde Biso peut suspendre immédiatement l'accès de l'Organisateur en cas de fraude, d'usage illicite de la Plateforme ou de mise en vente d'un Événement non autorisé, et en informe l'Organisateur par écrit.
 
-14.3 La fin du contrat, pour quelque cause que ce soit, n'empêche ni le déroulement des Événements déjà en vente, ni les Reversements et paiements restant dus, ni le remboursement des acheteurs. Les articles 8, 10, 12, 13 et 16 restent applicables après la fin du contrat.
+14.3 La fin du contrat, pour quelque cause que ce soit, n'empêche ni le déroulement des Événements déjà en vente, ni les Reversements et paiements restant dus, ni le remboursement des acheteurs. Les articles 8, 10, 12, 13, 16 et 17 restent applicables après la fin du contrat.
 
 ## Article 15 — Force majeure
 
@@ -207,15 +217,23 @@ Aucune Partie n'est responsable d'un manquement causé par un événement impré
 
 16.3 À défaut d'accord, le litige est porté devant \[le Tribunal de commerce de Kinshasa/Gombe\] \[OU : tranché par voie d'arbitrage selon le règlement de la Cour commune de justice et d'arbitrage (CCJA) de l'OHADA, par un arbitre unique, à Kinshasa, en langue française\].
 
-## Article 17 — Dispositions finales
+## Article 17 — Protection de la Plateforme et usage loyal
 
-17.1 Le contrat, ses annexes et leurs avenants constituent l'intégralité de l'accord des Parties. Toute modification fait l'objet d'un avenant signé par les deux Parties.
+17.1 L'Organisateur, ses agents et ses vendeurs s'interdisent d'aspirer, de copier, de reproduire, d'analyser par des moyens automatisés ou de faire analyser par un outil d'intelligence artificielle, hors usage normal de leurs comptes, l'interface, le code, la conception, les modèles d'invitation, les tarifs internes et la documentation de la Plateforme, et d'intégrer la Plateforme ou l'une de ses pages dans un autre site sans l'accord écrit de Ticket Nde Biso.
 
-17.2 L'Organisateur ne peut céder le contrat sans l'accord écrit de Ticket Nde Biso.
+17.2 Ticket Nde Biso met en place des mesures techniques de protection (refus des robots d'indexation et d'entraînement d'IA, des aspirateurs de sites et de l'intégration par des sites tiers, limites de débit, journal des accès). Ces mesures ne limitent pas les droits de l'Organisateur sur ses propres données.
 
-17.3 Si une clause est déclarée nulle, les autres restent applicables.
+17.3 Toute tentative de contournement de ces mesures, ou d'extraction de données de la Plateforme, autorise Ticket Nde Biso à suspendre l'accès concerné dans les conditions de l'article 14.2, sans préjudice de ses autres droits.
 
-17.4 Les notifications sont valablement faites aux adresses indiquées en tête du contrat, ou par e-mail à \[adresse de Ticket Nde Biso\] et \[adresse de l'Organisateur\] avec accusé de réception.
+## Article 18 — Dispositions finales
+
+18.1 Le contrat, ses annexes et leurs avenants constituent l'intégralité de l'accord des Parties. Toute modification fait l'objet d'un avenant signé par les deux Parties.
+
+18.2 L'Organisateur ne peut céder le contrat sans l'accord écrit de Ticket Nde Biso.
+
+18.3 Si une clause est déclarée nulle, les autres restent applicables.
+
+18.4 Les notifications sont valablement faites aux adresses indiquées en tête du contrat, ou par e-mail à \[adresse de Ticket Nde Biso\] et \[adresse de l'Organisateur\] avec accusé de réception.
 
 ---
 
@@ -263,6 +281,15 @@ Annexe n° \[…\] au contrat du \[date du contrat\]. Une annexe est signée pou
 | Minimum par Événement (article 6.4) | \[50\] $ |
 | Part reversable avant l'Événement (article 7.3) | \[50\] % |
 | Compte de Reversement (opérateur Mobile Money et numéro) | \[…\] |
+
+### C bis. Invitations numériques (article 6.8)
+
+| Élément | Valeur convenue |
+| --- | --- |
+| Invitations numériques prévues | \[oui / non\] |
+| Publication de l'événement | \[3\] $, une seule fois |
+| Prix d'une invitation | \[0,60\] $ par QR code (paliers : \[…\]) |
+| Entrée de l'événement | \[gratuite / payante\] |
 
 ### D. Services complémentaires commandés
 

@@ -1,6 +1,6 @@
 # Accord de partenariat — Ticket Nde Biso / Organisation partenaire
 
-Chris Kamanda · 9 octobre 2026
+Chris Kamanda · 12 novembre 2026 · Version 3.10.92
 
 > Modèle à adapter. Les passages entre crochets \[ \] sont à compléter. Faites relire la version finale par un avocat inscrit au barreau en RDC avant signature.
 
@@ -83,7 +83,9 @@ Le Partenaire s'engage, selon la ou les formes choisies à l'article 2, à :
 
 6.5 **Paiement.** Les sommes dues au Partenaire au titre des articles 6.2 et 6.3 sont calculées à partir des chiffres de la plateforme, figurent au bilan trimestriel et sont payées par Mobile Money dans les \[quinze (15)\] jours suivant ce bilan, sur facture ou reçu du Partenaire.
 
-6.6 Sauf mention contraire, les montants s'entendent hors taxes ; chaque Partie supporte ses propres impôts et charges.
+6.6 **Invitations numériques.** Les sommes payées pour les invitations numériques et les frais de publication d'événement (\[3\] $ par événement, \[0,60\] $ par invitation aux tarifs en vigueur) sont une recette de Ticket Nde Biso et sont exclues de l'assiette des commissions des articles 6.2 et 6.3, \[sauf accord écrit contraire à la fiche du Partenaire\]. Le Partenaire peut présenter ce service à ses contacts avec son code promo, aux conditions fixées à la fiche du Partenaire.
+
+6.7 Sauf mention contraire, les montants s'entendent hors taxes ; chaque Partie supporte ses propres impôts et charges.
 
 ## Article 7 — Exclusivité et loyauté
 
@@ -131,13 +133,21 @@ Les interlocuteurs des deux Parties se réunissent au moins une fois par trimest
 
 13.2 Les Parties recherchent d'abord une solution amiable pendant \[trente (30)\] jours. À défaut, le litige est porté devant \[le Tribunal de commerce de Kinshasa/Gombe\] \[OU : soumis à l'arbitrage selon le règlement de la CCJA de l'OHADA, arbitre unique, siège à Kinshasa, langue française\].
 
-## Article 14 — Dispositions finales
+## Article 14 — Protection de la plateforme
 
-14.1 L'accord et son annexe constituent l'intégralité de l'entente des Parties sur son objet. Toute modification fait l'objet d'un avenant écrit.
+14.1 Le Partenaire s'interdit d'aspirer, de copier, d'analyser par des moyens automatisés ou par un outil d'intelligence artificielle, ou de reproduire la conception, le code, les modèles d'invitation et les contenus non publics de la Plateforme, et de l'intégrer dans un autre site, sans l'accord écrit de Ticket Nde Biso.
 
-14.2 Aucune Partie ne peut céder l'accord sans l'accord écrit de l'autre.
+14.2 Il ne présente aucun site, application ou page imitant Ticket Nde Biso et n'utilise sa marque que dans les conditions de l'article 8.
 
-14.3 Si une clause est déclarée nulle, les autres restent applicables.
+14.3 Ticket Nde Biso protège techniquement la Plateforme (refus des robots d'indexation et d'entraînement d'IA, des aspirateurs de sites et de l'intégration par des sites tiers). Tout contournement autorise Ticket Nde Biso à suspendre les comptes concernés, sans préjudice de ses autres droits.
+
+## Article 15 — Dispositions finales
+
+15.1 L'accord et son annexe constituent l'intégralité de l'entente des Parties sur son objet. Toute modification fait l'objet d'un avenant écrit.
+
+15.2 Aucune Partie ne peut céder l'accord sans l'accord écrit de l'autre.
+
+15.3 Si une clause est déclarée nulle, les autres restent applicables.
 
 ---
 
