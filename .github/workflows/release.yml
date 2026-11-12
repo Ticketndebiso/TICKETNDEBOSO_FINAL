@@ -73,6 +73,7 @@ jobs:
           TNB_VERIFY_TRACKING=1 node server/tests/cloture-hote.test.mjs
           TNB_VERIFY_TRACKING=1 node server/tests/prix-invitation.test.mjs
           TNB_VERIFY_TRACKING=1 node server/tests/durcissement-invitations.test.mjs
+          node server/tests/plateforme.test.mjs
           TNB_VERIFY_TRACKING=1 node server/tests/securite-invitations.test.mjs
           TNB_VERIFY_TRACKING=1 node server/tests/revenus-invitations.test.mjs
           node server/tests/rendu.test.mjs

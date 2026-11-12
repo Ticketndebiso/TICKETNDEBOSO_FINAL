@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Nouveautés 3.1.1 — fond de la plateforme
+
+Analyse et conseils finaux : `docs/ANALYSE-PLATEFORME-3.1.1.md`. Le serveur enregistre ses données puis s'arrête (code 1, relance automatique par Docker) sur une erreur imprévue, au lieu de s'arrêter brutalement ou de rester dans un état inconnu ; plafond de 20 000 connexions simultanées ; nouveau test du vrai serveur de bout en bout (`server/tests/plateforme.test.mjs`, 16 contrôles).
+
 ## Nouveautés 3.1.0 — module invitations : analyse, performance, sécurité
 
 Analyse complète dans `docs/AUDIT-INVITATIONS-3.1.0.md`. Performance mesurée jusqu'à 1 million de billets (toutes les opérations sous 100 ms). Corrections : **liens web refusés dans les textes envoyés par SMS** (anti-hameçonnage), **lien personnel renouvelable** (« Renouveler mon lien »), échappement du calendrier .ics, grosses écritures sans dépassement de pile. Test : `server/tests/durcissement-invitations.test.mjs` (37 contrôles).
