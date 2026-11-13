@@ -2,6 +2,8 @@
 
 Chris Kamanda · 12 novembre 2026 · application en version 3.10.92
 
+> **Plan plus petit, de 6 000 à 10 000 $ :** ce document vise le déploiement complet (30 000 à 40 000 $). Pour un démarrage frugal de 6 mois en trois paliers (6 000, 8 000 ou 10 000 $), avec méthode en dix étapes et neuf modèles, voir [PLAN-FINANCEMENT-6000-10000-3.10.92.md](PLAN-FINANCEMENT-6000-10000-3.10.92.md).
+
 > Ce document sert à demander de l'argent, avec ou sans remboursement. Il contient le plan de financement, la comparaison des formules, les calculs de remboursement et les modèles à remplir (lettres, fiche projet, budget, échéancier, convention, liste de pièces). Les passages entre crochets \[ \] sont à compléter. Les montants viennent du business plan 3.10.92 (hypothèses de travail) ; faites relire les modèles par un avocat inscrit au barreau en RDC avant signature.
 
 ## 1. La demande en bref
@@ -171,7 +173,7 @@ L'avance suit l'activité : elle rembourse peu quand les ventes sont faibles, ma
 | Journal d'audit | toutes les actions sensibles sont horodatées avec leur auteur |
 | Rapports prêts à imprimer | sommes dues, bilan par événement, état des reversements (en dollars ou en francs) |
 | Comptes de l'entreprise | trois comptes Mobile Money professionnels déclarés, configurés par le Chef d'entreprise ou l'Admin financier |
-| Qualité du produit | 53 suites de tests automatiques, cinq audits de sécurité, performance vérifiée jusqu'à un million de billets |
+| Qualité du produit | 47 suites de tests automatiques (2 141 vérifications, 0 échec, mesurées le 13 novembre 2026), cinq audits de sécurité, performance vérifiée jusqu'à un million de billets |
 
 ![Tableau de bord de l'organisateur](images/captures/orga-tableau.jpg)
 
