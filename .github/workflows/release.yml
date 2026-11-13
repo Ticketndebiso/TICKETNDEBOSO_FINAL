@@ -178,7 +178,7 @@ jobs:
 
           **Adresses :** billetterie publique `http://SERVEUR:3000` · personnel `http://SERVEUR:3000/pro`.
 
-          Mise en production (HTTPS, FlexPay, sauvegardes, Docker) : `docs/DEPLOIEMENT.md` · Plan de test : `docs/PHASE_TEST.md` · Test limité (pilote) : `docs/TEST-LIMITE-3.0.0.md` · Invitations : `docs/INVITATIONS.md`.
+          Mise en production (HTTPS, FlexPay, sauvegardes, Docker) : `docs/DEPLOIEMENT.md` · Plan de test : `docs/PHASE_TEST.md` · Test limité (pilote) : `docs/TEST-LIMITE-3.10.92.md` · Invitations : `docs/INVITATIONS.md`.
           EOF
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber

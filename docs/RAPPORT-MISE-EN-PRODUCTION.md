@@ -1,6 +1,6 @@
 # Ticket Nde Biso 3.0.1 — rapport de mise en production
 
-Version 3.0.1 (3.0.0 FINAL corrigée après le test global) · mise à jour du 9 novembre 2026 · à lire avec [PRODUCTION.md](PRODUCTION.md), [SECURITE-ET-VIE-PRIVEE.md](SECURITE-ET-VIE-PRIVEE.md), [TEST-LIMITE-3.0.0.md](TEST-LIMITE-3.0.0.md) et [ENCAISSEMENTS-MOBILE-MONEY.md](ENCAISSEMENTS-MOBILE-MONEY.md).
+Version 3.0.1 (3.0.0 FINAL corrigée après le test global) · mise à jour du 9 novembre 2026 · à lire avec [PRODUCTION.md](PRODUCTION.md), [SECURITE-ET-VIE-PRIVEE.md](SECURITE-ET-VIE-PRIVEE.md), [TEST-LIMITE-3.10.92.md](TEST-LIMITE-3.10.92.md) et [ENCAISSEMENTS-MOBILE-MONEY.md](ENCAISSEMENTS-MOBILE-MONEY.md).
 
 ## 1. Conclusion
 

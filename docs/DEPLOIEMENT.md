@@ -432,4 +432,4 @@ Journaux du serveur :
 
 ## 10. Ouvrir au public à petite échelle (version 3.0.0)
 
-Avant le lancement général, faites un test limité : un événement, quelques dizaines de personnes, de petits montants. La procédure complète (prérequis, pas à pas, scénarios réels, retour arrière, critères go / no-go) est dans **[TEST-LIMITE-3.0.0.md](TEST-LIMITE-3.0.0.md)**. Côté Android : installez l'APK 3.0.0 sur les téléphones des agents, qui comprend les invitations (« INVITATION OK », « TROP TÔT », « INVITATION EXPIRÉE »).
+Avant le lancement général, faites un test limité : un événement, quelques dizaines de personnes, de petits montants. La procédure complète (prérequis, pas à pas, scénarios réels, retour arrière, critères go / no-go) est dans **[TEST-LIMITE-3.10.92.md](TEST-LIMITE-3.10.92.md)**. Côté Android : installez l'APK 3.0.0 sur les téléphones des agents, qui comprend les invitations (« INVITATION OK », « TROP TÔT », « INVITATION EXPIRÉE »).

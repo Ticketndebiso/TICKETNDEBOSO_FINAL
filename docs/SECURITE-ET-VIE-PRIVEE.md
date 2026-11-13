@@ -516,7 +516,7 @@ Parcours évalué étape par étape par `securite-invitations.test.mjs` (96 vér
 
 ## 3 quinquies. Application Android des agents : invitations (3.0.0)
 
-La réponse au scan indique maintenant s'il s'agit d'une invitation, si l'invité avait décliné et l'heure d'ouverture de l'entrée. L'application les affiche sans rien décider elle-même : **le serveur reste l'autorité** (signature du QR, fenêtre d'entrée, double passage). Hors ligne, l'application applique la même fenêtre d'entrée à partir de la date de l'événement mise en cache, et le serveur revérifie à la synchronisation. Le code Android est compilé par GitHub Actions ; le scan doit être essayé sur un vrai téléphone avant le pilote ([TEST-LIMITE-3.0.0.md](TEST-LIMITE-3.0.0.md)).
+La réponse au scan indique maintenant s'il s'agit d'une invitation, si l'invité avait décliné et l'heure d'ouverture de l'entrée. L'application les affiche sans rien décider elle-même : **le serveur reste l'autorité** (signature du QR, fenêtre d'entrée, double passage). Hors ligne, l'application applique la même fenêtre d'entrée à partir de la date de l'événement mise en cache, et le serveur revérifie à la synchronisation. Le code Android est compilé par GitHub Actions ; le scan doit être essayé sur un vrai téléphone avant le pilote ([TEST-LIMITE-3.10.92.md](TEST-LIMITE-3.10.92.md)).
 
 ## 3 sexies. Vérification des comptes : code SMS + lien e-mail ou Google (3.0.0)
 

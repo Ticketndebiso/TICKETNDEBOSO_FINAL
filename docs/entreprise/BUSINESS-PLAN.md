@@ -41,7 +41,7 @@ La technologie n'est plus un risque : tout ce qu'il faut pour vendre et contrôl
 | Contrat et accord de partenariat remis aux seuls organisateurs, lecture et acceptation obligatoires | contrat et accord complétés et **relus par un avocat** inscrit au barreau en RDC |
 | Sécurité : 5 audits, plus de 40 failles corrigées, 2FA obligatoire, chiffrement des secrets et des sauvegardes | dépôt GitHub passé en **privé** ; clé `TNB_DATA_KEY` rangée hors du serveur |
 | Données durables : écritures confirmées sur disque, journal, sauvegardes automatiques, archives des événements terminés | hébergement sur NAS Synology ou VPS sur onduleur ; Hyper Backup vers un second support |
-| Guides : déploiement Synology, guide utilisateur illustré, procédures de secours | un pilote de 2 à 3 événements réels avant d'ouvrir largement (procédure : `docs/TEST-LIMITE-3.0.0.md`) |
+| Guides : déploiement Synology, guide utilisateur illustré, procédures de secours | un pilote de 2 à 3 événements réels avant d'ouvrir largement (procédure : `docs/TEST-LIMITE-3.10.92.md`) |
 | Invitations numériques sans compte : publication 3 $ + 0,60 $ par invitation, aperçu et contrôle de fiabilité avant paiement, 13 modèles de cartes, QR sécurisés, scan Android, règle « aucun remboursement » affichée partout (version 3.10.92) | faire relire les conditions des invitations par un avocat ; mesurer le coût réel des SMS d'invitation (section 4.5) |
 | Protection de la plateforme : robots d'IA, aspirateurs de sites et intégration par des sites tiers refusés ; aucun fichier de correspondance du code publié ; performance vérifiée jusqu'à un million de billets | dépôt GitHub passé en privé (la protection technique ne remplace pas la confidentialité du code source) |
 

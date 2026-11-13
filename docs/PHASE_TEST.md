@@ -179,4 +179,4 @@ Installation : voir [DEPLOIEMENT.md, section 7](DEPLOIEMENT.md#7-application-and
 
 ## Test limité en conditions réelles (3.0.0)
 
-Pour le test avec de vrais paiements, de vrais SMS et les téléphones des agents, suivez [TEST-LIMITE-3.0.0.md](TEST-LIMITE-3.0.0.md).
+Pour le test avec de vrais paiements, de vrais SMS et les téléphones des agents, suivez [TEST-LIMITE-3.10.92.md](TEST-LIMITE-3.10.92.md).
