@@ -1,5 +1,7 @@
 # Ticket Nde Biso 3.0.1 — rapport de mise en production
 
+> **Remplacé (3.10.92).** Les procédures de mise en production (six méthodes : localhost, Synology, PostgreSQL, MySQL, Railway, VPS) sont dans **[MISE-EN-PRODUCTION-3.10.92.md](MISE-EN-PRODUCTION-3.10.92.md)** (Word, PDF, PowerPoint dans `docs/word`, `docs/pdf`, `docs/presentation`). Ce rapport 3.0.1 est conservé pour ses verdicts et ses risques historiques ; le rapport de performance et de sécurité 3.10.92 donne les mesures à jour.
+
 Version 3.0.1 (3.0.0 FINAL corrigée après le test global) · mise à jour du 9 novembre 2026 · à lire avec [PRODUCTION.md](PRODUCTION.md), [SECURITE-ET-VIE-PRIVEE.md](SECURITE-ET-VIE-PRIVEE.md), [TEST-LIMITE-3.10.92.md](TEST-LIMITE-3.10.92.md) et [ENCAISSEMENTS-MOBILE-MONEY.md](ENCAISSEMENTS-MOBILE-MONEY.md).
 
 ## 1. Conclusion
