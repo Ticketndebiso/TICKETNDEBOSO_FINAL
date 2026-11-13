@@ -38,7 +38,7 @@ Ticket Nde Biso (TNB) vend des billets et contrôle l'entrée et les paiements d
 | Protection contre la copie | non | **robots d'IA et d'aspiration refusés**, `robots.txt`, `X-Robots-Tag`, cadres et scripts tiers refusés, aucun fichier de correspondance du code |
 | Modules serveur | 19 | 21 : ajout de `anti-copie.mjs` et `invitation-pricing.mjs` |
 | Tests | 43 suites, 1 933 vérifications | 47 suites, 2 141 vérifications |
-| Performance | non mesurée à grande échelle | mesurée jusqu'à 1 million de billets, toutes les opérations sous 100 ms |
+| Performance | non mesurée à grande échelle | mesurée jusqu'à 1 million de billets : opérations courantes sous 25 ms, paiement groupé de 300 invitations 156 ms |
 
 ## 3. Les trois couches de l'application
 
