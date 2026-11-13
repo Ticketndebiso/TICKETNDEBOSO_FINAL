@@ -2,6 +2,8 @@
 
 Ce guide installe Ticket Nde Biso sur **votre ordinateur** (Windows, macOS ou Linux) pour le tester, seul ou avec des téléphones branchés sur le même Wi-Fi. Comptez 10 minutes.
 
+> **3.10.92** : ce guide a été écrit pour la 2.3.1. Pour installer la version 3.10.92 (paquet, code source, Docker, XAMPP, premier démarrage avec l'équipe de validation, application Android), suivez [INSTALLATION-3.10.92.md](INSTALLATION-3.10.92.md) ; pour comprendre la plateforme, [DOCUMENTATION-PLATEFORME-3.10.92.md](DOCUMENTATION-PLATEFORME-3.10.92.md).
+
 > En local, la vente en ligne fonctionne en **MODE TEST** : les paiements sont simulés, aucun argent n'est débité. L'écran de paiement le rappelle, et les billets portent la mention « TEST ».
 
 ---

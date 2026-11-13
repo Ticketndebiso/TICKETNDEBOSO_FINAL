@@ -1,6 +1,6 @@
 # Déploiement client-serveur de Ticket Nde Biso
 
-> **3.10.92** : pour choisir entre les six méthodes de mise en production (localhost, Synology, PostgreSQL, MySQL, Railway, VPS) et suivre la procédure de chacune, voir [MISE-EN-PRODUCTION-3.10.92.md](MISE-EN-PRODUCTION-3.10.92.md). Ce guide reste la référence détaillée des routes A, B et C.
+> **3.10.92** : pour choisir entre les six méthodes de mise en production (localhost, Synology, PostgreSQL, MySQL, Railway, VPS) et suivre la procédure de chacune, voir [MISE-EN-PRODUCTION-3.10.92.md](MISE-EN-PRODUCTION-3.10.92.md). Ce guide reste la référence détaillée des routes A, B et C. Pour l'installation pas à pas du serveur et de l'application Android, voir [INSTALLATION-3.10.92.md](INSTALLATION-3.10.92.md).
 
 Ce guide installe Ticket Nde Biso de bout en bout :
 
