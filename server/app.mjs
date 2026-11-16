@@ -30,6 +30,8 @@ import { FilterError } from './filters.mjs';
 import { archiveOverview, buildArchive, commitArchive, readArchiveFile, restoreArchive, writeArchiveFile } from './archives.mjs';
 
 const COOKIE = 'kp_session';
+// Version de l'application : source unique = package.json (affichée par /api/health pour la supervision).
+const APP_VERSION = (() => { try { return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version || ''; } catch { return ''; } })();
 // Au-delà de ce nombre d'échecs sur un même compte (toutes adresses confondues), les essais sur ce compte
 // sont RALENTIS (un essai toutes les ACCOUNT_SLOW_MS) au lieu d'être bloqués : une attaque répartie sur
 // plusieurs adresses ne peut plus empêcher le vrai titulaire de se connecter, et reste très lente.
@@ -584,7 +586,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (p === '/api/health' && m === 'GET') {
       // 503 si la base (MySQL) n'accepte plus les enregistrements : visible par la supervision.
       const healthy = store.healthy ? store.healthy() : true;
-      return send(res, healthy ? 200 : 503, { ok: healthy });
+      return send(res, healthy ? 200 : 503, { ok: healthy, version: APP_VERSION });
     }
 
     // 2.13.0 : modèles d'invitation (organisateurs et administrateur).
@@ -768,7 +770,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     // ----- Hôtes : invitations numériques payantes (mariage, fêtes, gala, conférence, réunion d'affaires) -----
     // Organisateur sans compte : premier pas (coordonnées + événement), puis gestion par lien personnel.
     if (p === '/api/public/invitations/config' && m === 'GET') {
-      return send(res, 200, { categories: HOST_CATEGORIES, priceUSD: invitationPricing(store.read().settings).baseUSD, priceTiers: invitationPricing(store.read().settings).tiers, publishFeeUSD: invitationPricing(store.read().settings).publishFeeUSD, publishFeeUSD: invitationPricing(store.read().settings).publishFeeUSD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, paymentAvailable: !payment.configProblem });
+      return send(res, 200, { categories: HOST_CATEGORIES, priceUSD: invitationPricing(store.read().settings).baseUSD, priceTiers: invitationPricing(store.read().settings).tiers, publishFeeUSD: invitationPricing(store.read().settings).publishFeeUSD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, paymentAvailable: !payment.configProblem });
     }
     if (p === '/api/public/invitations/start' && m === 'POST') {
       const body = await readBody(req, 6 * 1024 * 1024);

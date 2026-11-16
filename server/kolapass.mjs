@@ -137,6 +137,9 @@ export const MAX_EVENT_CAPACITY = 120_000;
 export const MAX_ISSUED_PER_DAY = 30_000;
 /** Contrat, article 7.3 : avant la date de l'événement, part du solde reversable (en %). */
 export const DEFAULT_PAYOUT_BEFORE_EVENT_PERCENT = 50;
+/** Report d'événement avec billets vendus (3.10.93) : durée maximale d'un report et nombre de reports par l'organisateur. */
+export const POSTPONE_MAX_DAYS = 365;
+export const POSTPONE_MAX_COUNT = 3;
 
 /** Organisateur : statut de son compte (validé par l'administrateur). Comptes créés par l'admin : validés. */
 export const organizerStatusOf = u => (u?.role === 'organizer' ? u.organizerStatus || 'approved' : null);
@@ -437,6 +440,20 @@ export function updateEvent(db, u, id, body) {
     if (!isAdmin(u) && d.getTime() < Date.now() - 6 * 3600_000 && ev.tiers.some(t => t.sold > 0)) {
       throw new HttpError(409, 'Date passée impossible pour un événement dont des billets sont vendus.');
     }
+    // 3.10.93 : la date d'un événement annulé, dont la fin est signalée ou qui est déclaré clos ne change plus
+    // (sinon, un événement clos reporté dans le futur retarderait les remboursements et fausserait le plafond
+    // des reversements avant l'événement).
+    if (d.getTime() !== Date.parse(ev.eventDate)) {
+      if (ev.cancelled) throw new HttpError(409, 'Événement annulé : sa date ne peut plus être modifiée.');
+      if (ev.closed || ev.endSignaled) throw new HttpError(409, 'Événement clos (ou fin signalée) : sa date ne peut plus être modifiée.');
+      // Report encadré : au plus 365 jours d'un coup et 3 reports par événement dès que des billets sont vendus
+      // (l'administrateur peut déroger).
+      if (!isAdmin(u) && ev.tiers.some(t => t.sold > 0) && d.getTime() > Date.parse(ev.eventDate)) {
+        if (d.getTime() - Date.parse(ev.eventDate) > POSTPONE_MAX_DAYS * DAY_MS) throw new HttpError(409, `Report limité à ${POSTPONE_MAX_DAYS} jours : au-delà, contactez l'administrateur (les acheteurs doivent être prévenus).`);
+        if ((ev.postponements || []).length >= POSTPONE_MAX_COUNT) throw new HttpError(409, `Cet événement a déjà été reporté ${POSTPONE_MAX_COUNT} fois : contactez l'administrateur.`);
+      }
+      if (d.getTime() > Date.parse(ev.eventDate)) next.postponements = [...(ev.postponements || []), { from: ev.eventDate, to: d.toISOString(), at: nowIso(), by: u.name }];
+    }
     next.eventDate = d.toISOString();
   }
   if (body.status !== undefined && !['upcoming', 'completed'].includes(body.status)) throw new HttpError(400, 'Statut invalide.');
@@ -491,7 +508,7 @@ export function updateEvent(db, u, id, body) {
   }
   if (Object.keys(next).length) {
     Object.assign(ev, next);
-    changes.push(...Object.keys(next).map(k => ({ title: 'titre', venue: 'lieu', city: 'ville', category: 'catégorie', eventDate: 'date' })[k]));
+    changes.push(...Object.keys(next).filter(k => k !== 'postponements').map(k => ({ title: 'titre', venue: 'lieu', city: 'ville', category: 'catégorie', eventDate: 'date' })[k]));
     const copy = {};
     if (next.title) copy.eventTitle = next.title;
     if (next.venue) copy.venue = next.venue;
@@ -1495,9 +1512,9 @@ export function requestPayout(db, u, input) {
   if (!(amount > 0)) throw new HttpError(400, 'Montant invalide.');
   const available = payoutBalance(db, ev.id);
   if (amount > available) throw new HttpError(409, `Montant supérieur au solde reversable (${available} $ : ventes en ligne et ventes encaissées par l'administration, moins les reversements déjà demandés).`);
-  // Contrat, article 7.3 : avant l'événement, l'organisateur inscrit en ligne ne retire qu'une part du solde
+  // Contrat, article 7.3 : avant l'événement, tout organisateur ou partenaire ne retire qu'une part du solde
   // (le reste couvre d'éventuels remboursements aux acheteurs). L'administrateur peut toujours décider autrement.
-  if (beneficiary && isControlledOrganizer(beneficiary) && Date.parse(ev.eventDate) > Date.now()) {
+  if (beneficiary && Date.parse(ev.eventDate) > Date.now()) {
     const pct = Number.isFinite(db.settings.payoutBeforeEventPercent) ? db.settings.payoutBeforeEventPercent : DEFAULT_PAYOUT_BEFORE_EVENT_PERCENT;
     const requested = db.payouts.filter(p => p.eventId === ev.id && p.status !== 'rejected').reduce((n, p) => n + p.amountUSD, 0);
     const cap = round2(Math.max(0, (available + requested) * pct / 100 - requested));
@@ -1672,7 +1689,25 @@ export function decidePayout(db, u, id, input) {
     // 2.9.0 : on ne reverse que l'argent réellement arrivé sur le compte d'encaissement : ventes en ligne, plus les
     // espèces du guichet de l'administration DÉJÀ versées sur le compte d'encaissement (sinon une vente fictive au guichet gonflerait
     // le reversement, payé avec l'argent des autres organisateurs).
+    // 3.10.93 : le paiement revérifie l'état au moment du transfert (et pas seulement à la demande) : événement
+    // annulé ou plus clos depuis, coordonnées de l'organisateur modifiées ou retirées, plafond d'avant événement.
+    const evNow = db.events.find(x => x.id === p.eventId);
+    if (evNow) {
+      const closureNow = payoutClosureProblem(db, evNow);
+      if (closureNow) throw new HttpError(409, `${closureNow} Ne payez pas ; rejetez la demande si elle n'a plus lieu d'être.`);
+    }
+    const benef = db.users.find(x => x.id === p.beneficiaryId);
+    if (p.beneficiaryId && !benef) throw new HttpError(409, 'Le bénéficiaire de ce reversement n\'existe plus : ne payez pas, rejetez la demande.');
+    if (benef) {
+      if (organizerStatusOf(benef) !== 'approved') throw new HttpError(409, 'Le compte du bénéficiaire n\'est plus validé : ne payez pas, rejetez la demande.');
+      if (!benef.payoutInfo?.verifiedAt || payoutLabel(benef.payoutInfo) !== p.destinationAccount) throw new HttpError(409, 'Les coordonnées de transfert du bénéficiaire ont changé (ou ne sont plus vérifiées) depuis la demande : ne payez pas ; rejetez la demande, une nouvelle sera lancée vers les coordonnées vérifiées.');
+    }
     const due = duesOf(db, new Set([p.eventId])).events[0];
+    if (due && evNow && Date.parse(evNow.eventDate) > Date.now()) {
+      const pct = Number.isFinite(db.settings.payoutBeforeEventPercent) ? db.settings.payoutBeforeEventPercent : DEFAULT_PAYOUT_BEFORE_EVENT_PERCENT;
+      const ceiling = round2(due.netUSD * pct / 100);
+      if (due.paidOutUSD + p.amountUSD > ceiling + 0.005) throw new HttpError(409, `L'événement n'a pas encore eu lieu (date reportée depuis la demande ?) : les reversements sont limités à ${pct} % du net (${ceiling} $ au total, contrat 7.3). Rejetez la demande ou attendez l'événement.`);
+    }
     if (due) {
       const depositedShare = due.adminCash.grossUSD > 0 ? Math.min(1, due.cashDepositedUSD / due.adminCash.grossUSD) : 0;
       const payable = round2(due.online.netUSD + due.adminCash.netUSD * depositedShare - due.paidOutUSD);
@@ -1950,9 +1985,12 @@ export function treasuryOf(db) {
       paidOutUSD, inProgressUSD, commissionTransferredUSD, commissionToTransferUSD: Math.max(0, commissionUSD - commissionTransferredUSD),
       // Commissions déjà virées sur des billets annulés depuis : à ramener du compte 2 vers le compte 1 pour rembourser.
       commissionToReturnUSD: Math.max(0, commissionTransferredUSD - commissionUSD),
-      // Solde attendu sur le compte d'encaissement (espèces du guichet déposées) : encaissé − reversé − commissions virées.
-      // + argent reçu pour des commandes à rembourser, qui n'a pas encore été rendu aux clients.
+      // Solde ATTENDU sur le compte d'encaissement, une fois toutes les espèces du guichet déposées :
+      // encaissé − reversé − commissions virées, + argent reçu pour des commandes à rembourser, pas encore rendu.
       expectedCollectionBalanceUSD: online.collectedUSD + cash.collectedUSD - paidOutUSD - commissionTransferredUSD + refundDueUSD,
+      // 3.10.93 — Solde RÉEL attendu aujourd'hui (seules les espèces réellement déposées y comptent) : c'est lui
+      // qu'il faut rapprocher du relevé Mobile Money ; l'écart avec le précédent = espèces encore à déposer.
+      realCollectionBalanceUSD: online.collectedUSD + Math.min(cashDepositedUSD, cash.collectedUSD) - paidOutUSD - commissionTransferredUSD + refundDueUSD,
       refundDueUSD, refundedUSD,
       owedToOrganizersUSD: online.organizersShareUSD + cash.organizersShareUSD - paidOutUSD,
       cashDepositedUSD, cashNotDepositedUSD: Math.max(0, cash.collectedUSD - cashDepositedUSD),

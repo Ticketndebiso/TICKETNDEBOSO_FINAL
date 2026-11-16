@@ -36,7 +36,9 @@ export class PaymentError extends Error {}
 export const callbackTokenOf = reference => integrityTag(`flexpay-callback|${reference}`)?.slice(0, 24) || '';
 export function callbackTokenValid(reference, given) {
   const want = callbackTokenOf(reference);
-  if (!want) return true; // essais sans clé de chiffrement
+  // Sans clé de chiffrement : accepté seulement hors exploitation (essais, développement). En exploitation
+  // (APP_ENV ou NODE_ENV = production), un rappel sans jeton valable est refusé même si la clé a disparu.
+  if (!want) return process.env.APP_ENV !== 'production' && process.env.NODE_ENV !== 'production';
   const a = Buffer.from(String(given || '')), b = Buffer.from(want);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }

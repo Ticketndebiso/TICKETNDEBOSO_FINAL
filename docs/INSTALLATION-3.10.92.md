@@ -372,6 +372,9 @@ Fonctions : **Saisir un code** (QR abîmé), **Lampe**, **Synchro**. **Hors lign
 
 Le dépôt contient **47 suites autonomes** (2 141 vérifications, 0 échec le 13 novembre 2026). Chaque suite se lance seule avec Node, sans service externe ; certaines (`api`, `android`) demandent un serveur démarré (`BASE_URL`, `SETUP_CODE`).
 
+> **Mise à jour du 16 novembre 2026 (3.10.93)** : le dépôt compte désormais **53 suites** ; 50 d'entre elles (hors API et Android, qui demandent un serveur actif, et MySQL, qui demande une base) ont été rejouées une à une : **0 échec, environ 2 180 vérifications**. Les chiffres datés du 13 novembre ci-dessus restent ceux de la 3.10.92.
+
+
 ## 14. Dépannage
 
 | Symptôme | Cause probable | Solution |

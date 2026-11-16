@@ -39,6 +39,16 @@ Guide d'utilisation illustré (Word et PowerPoint ; pour le personnel, voir le G
 
 La page publique des invitations annonce les frais de publication (3 $, une seule fois) et les textes de paiement des acheteurs ne citent plus que M-Pesa, Orange Money et Airtel Money.
 
+## Nouveautés 3.10.93 — cohérence et sécurité de l'argent (audit du 16 novembre 2026)
+
+- **Report de date encadré** : avec des billets vendus, l'organisateur reporte de 365 jours au plus d'un coup et au plus 3 fois (l'administrateur peut déroger) ; l'historique des reports est conservé. La date d'un événement **clos, dont la fin est signalée, ou annulé** ne peut plus changer (sinon un événement clos reporté dans le futur retardait les remboursements et contournait la logique du plafond d'avant événement).
+- **Plafond d'avant événement pour tous** : les 50 % (contrat, article 7.3) s'appliquent à tout organisateur ou partenaire, y compris les comptes ouverts par l'administration (ils en étaient exclus).
+- **Paiement d'un reversement revérifié au moment du transfert** : événement toujours clos et non annulé, bénéficiaire toujours validé, coordonnées de transfert inchangées et vérifiées, plafond d'avant événement sur le total payé. Un reversement qui ne passe plus ces contrôles est refusé à l'Admin financier (il le rejette).
+- **Trésorerie** : nouveau « solde réel » (espèces réellement déposées) à comparer au relevé Mobile Money, à côté du « solde attendu » (une fois toutes les espèces déposées) ; l'écran Finance affiche l'écart quand des espèces restent à déposer.
+- **Sans clé de chiffrement en exploitation** (`APP_ENV` ou `NODE_ENV` = production) : le rappel FlexPay et les sceaux d'intégrité sont refusés (avant : acceptés). L'installation de production refusait déjà de démarrer sans clé ; c'est une seconde barrière.
+- **Version** : source unique `package.json` (3.10.93), affichée par `/api/health` pour la supervision. Doublon de clé retiré dans la réponse des invitations publiques. Libellés des rapports de tests corrigés (« undefined »).
+- **Nouvelle suite** `server/tests/coherence-3-10-93.test.mjs` (`npm run test:coherence`, 27 vérifications).
+
 ## Nouveautés 3.10.92 — version finale
 
 - **Publication d'un événement : 3 $** (réglable 0–50 $ dans Administration → Tarifs), ajoutés une seule fois à la première commande d'invitations de l'événement ; **invitations : 0,60 $ pièce** par défaut. Un événement déjà payé est considéré comme publié. Pas de remboursement.

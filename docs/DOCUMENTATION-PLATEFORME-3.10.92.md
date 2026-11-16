@@ -347,6 +347,9 @@ Le dépôt contient **47 suites autonomes** (2 141 vérifications, 0 échec le 1
 
 *Résultats des 47 suites d'essais*
 
+> **Mise à jour du 16 novembre 2026 (3.10.93)** : le dépôt compte désormais **53 suites** ; 50 d'entre elles (hors API et Android, qui demandent un serveur actif, et MySQL, qui demande une base) ont été rejouées une à une : **0 échec, environ 2 180 vérifications**. Les chiffres datés du 13 novembre ci-dessus restent ceux de la 3.10.92.
+
+
 **Performance mesurée** : jusqu'à 1 million de billets, opérations courantes sous 25 ms ; paiement groupé de 300 invitations en 156 ms ; 3 000 scans par 12 portiques sans double entrée.
 
 ## 12. Limites connues

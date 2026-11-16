@@ -81,4 +81,4 @@ let ok = true;
 try { await big.write(d => { for (let i = 0; i < 150_000; i++) d.passes.push({ id: `big${i}`, passCode: `BG${i}`, eventId: 'x', status: 'valid' }); }); } catch { ok = false; }
 await new Promise(r => setTimeout(r, 1500));
 check(ok && big.read().passes.length === 150_000, 'écriture de 150 000 billets en un lot : sans dépassement de pile');
-finish();
+finish('Durcissement du module invitations (3.1.0)');

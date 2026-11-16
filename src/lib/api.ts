@@ -70,7 +70,7 @@ export interface TreasuryPart { tickets: number; collectedUSD: number; commissio
 export interface Treasury {
   online: TreasuryPart; cash: TreasuryPart; test: TreasuryPart;
   collectedUSD: number; commissionUSD: number; organizersShareUSD: number; paidOutUSD: number; inProgressUSD: number; inProgress: number;
-  commissionTransferredUSD: number; commissionToTransferUSD: number; commissionToReturnUSD?: number; expectedCollectionBalanceUSD: number; owedToOrganizersUSD: number;
+  commissionTransferredUSD: number; commissionToTransferUSD: number; commissionToReturnUSD?: number; expectedCollectionBalanceUSD: number; realCollectionBalanceUSD?: number; owedToOrganizersUSD: number;
   cashDepositedUSD?: number; cashNotDepositedUSD?: number;
   /** 2.10.0 : argent reçu pour des commandes sans billet, à rendre aux clients ; déjà remboursé. */
   refundDueUSD?: number; refundDue?: number; refundedUSD?: number;

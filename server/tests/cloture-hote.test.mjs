@@ -48,4 +48,4 @@ r = await start('Troisième', '0877777777', ev({ title: 'Troisième fête', cate
 await call('POST', `/api/host/events/${r.json.eventId}/cancel`, { reason: 'Imprévu' }, r.json.token);
 await store.write(d => { d.events.find(x => x.id === r.json.eventId).eventDate = new Date(Date.now() - 86400_000).toISOString(); });
 check((await call('POST', `/api/host/events/${r.json.eventId}/close`, {}, r.json.token)).status === 409, 'un événement annulé ne se clôture pas');
-finish();
+finish('Clôture d\'un événement d\'hôte (3.0.7)');

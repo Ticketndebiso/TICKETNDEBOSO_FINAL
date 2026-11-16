@@ -485,7 +485,7 @@ Chaque message affiche le nom, le sujet, la date, le texte et les moyens de rép
 | **Coordonnées** | E-mail, WhatsApp, adresse, horaires (onglet « Nous contacter » et pied de page). Le téléphone principal se règle dans la personnalisation. |
 | **Formules** | Pourcentage et description de « Concerts », « Concerts Pro », « Billetterie en ligne ». S'applique aux **nouveaux** événements ; ceux déjà créés gardent leur taux. Mettez le contrat (article 6.1) en cohérence. |
 | **Niveaux de partenariat** | Commission sur les événements du partenaire : Bronze, Argent, Or (8 / 7 / 5 % par défaut). |
-| **Reversements avant l'événement** (contrat, art. 7.3) | Part du solde reversable avant la date de l'événement pour les organisateurs inscrits en ligne (50 % par défaut) ; le reste couvre d'éventuels remboursements et devient reversable après l'événement. |
+| **Reversements avant l'événement** (contrat, art. 7.3) | Part du solde reversable avant la date de l'événement pour tous les organisateurs et partenaires (50 % par défaut ; depuis la 3.10.93, y compris les comptes ouverts par l'administration) ; le reste couvre d'éventuels remboursements et devient reversable après l'événement. Le plafond est revérifié par l'Admin financier au moment du transfert. |
 | **Invitations des hôtes** | **Prix d'une invitation (QR code)** : 0,60 $ par défaut, entre 0,05 et 50 $ ; **frais de publication d'un événement** : 3 $ par défaut, 0 = gratuit ; **tarif dégressif** facultatif (5 paliers au plus, par commande). |
 | **« Enregistrer »** | Les tarifs sont visibles tout de suite sur le site. |
 
@@ -1046,7 +1046,7 @@ Même zone que pour le Chef d'entreprise (4.1, zone 8) : un membre par rôle, **
 | Formule « Concerts » | **12 %** | idem |
 | Formule « Concerts Pro » | **22 %** | idem |
 | Partenaires Bronze / Argent / Or | **8 / 7 / 5 %** | idem |
-| Part reversable avant l'événement (inscrits en ligne) | **50 %** | idem |
+| Part reversable avant l'événement (tous les organisateurs, 3.10.93) | **50 %** | idem |
 | Invitations offertes par un organisateur | jusqu'à **10 %** de la capacité | Administration → Paramètres |
 | Conservation des données personnelles | à définir (0 = jamais ; de 6 à 120 mois) | Administration → Paramètres |
 | Mot de passe | 10 caractères minimum | Menu du compte |

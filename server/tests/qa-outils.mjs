@@ -14,7 +14,7 @@ export function check(cond, msg, extra) {
   console.error(`✗ ${msg}${extra !== undefined ? ` — ${JSON.stringify(extra).slice(0, 700)}` : ''}`);
   return false;
 }
-export function finish(label) {
+export function finish(label = String(process.argv[1] || 'suite').split('/').pop().replace(/\.test\.mjs$/, '')) {
   console.log(`\n${label} : ${results.passed} réussie(s), ${results.failed} échec(s).`);
   if (results.failed) { console.log('Défauts :'); for (const d of results.defects) console.log(`  - ${d}`); }
   process.exit(results.failed ? 1 : 0);

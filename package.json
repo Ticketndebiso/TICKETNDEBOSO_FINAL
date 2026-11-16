@@ -1,7 +1,7 @@
 {
   "name": "ticket-nde-biso",
   "private": true,
-  "version": "0.0.0",
+  "version": "3.10.93",
   "type": "module",
   "scripts": {
     "dev": "node server/index.mjs",
@@ -18,6 +18,7 @@
     "test:durcissement": "node server/tests/durcissement.test.mjs",
     "test:organisateurs": "node server/tests/organisateurs.test.mjs",
     "test:audit": "node server/tests/audit-final.test.mjs",
+    "test:coherence": "node server/tests/coherence-3-10-93.test.mjs",
     "test:journal": "node server/tests/journal-audit.test.mjs",
     "test:invitations": "node server/tests/invitations.test.mjs",
     "test:invitations-hotes": "node server/tests/invitations-hotes.test.mjs",

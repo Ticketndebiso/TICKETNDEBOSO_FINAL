@@ -130,7 +130,8 @@ export function sealRecord(name, rec) {
 }
 /** true si le sceau est présent et exact ; sans clé de chiffrement : toujours true (pas de contrôle possible). */
 export function checkSeal(name, rec) {
-  if (!hasDataKey()) return true;
+  // Sans clé : accepté hors exploitation seulement ; en exploitation, un sceau invérifiable est refusé.
+  if (!hasDataKey()) return process.env.APP_ENV !== 'production' && process.env.NODE_ENV !== 'production';
   return typeof rec.seal === 'string' && rec.seal === integrityTag(canonical(name, rec));
 }
 /**

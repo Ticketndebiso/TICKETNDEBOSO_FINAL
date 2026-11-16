@@ -562,3 +562,19 @@ Test : `node server/tests/verification.test.mjs` (73 vérifications).
 **Mise en production** : les prérequis sont inchangés (voir le rapport, section 5). Points de vigilance de cette version : SMS **et** e-mail obligatoires, crédit SMS à surveiller, copie hors serveur de `TNB_DATA_KEY` et des sauvegardes, exercice de restauration avant l'ouverture.
 
 Test : `node server/tests/capacite.test.mjs` (8 vérifications).
+
+## Audit du 16 novembre 2026 (3.10.93) : cohérence de l'argent
+
+Audit de la logique des paiements, reversements, billets et comptes, suivi de corrections (suite `coherence-3-10-93.test.mjs`).
+
+| N° | Constat | Risque | Correction |
+|---|---|---|---|
+| 26 | Un événement clos pouvait être reporté dans le futur par son organisateur | retard des remboursements ; plafond d'avant événement détourné | date figée dès qu'un événement est annulé, signalé terminé ou clos |
+| 27 | Report de date illimité (billets vendus) | acheteurs retenus sans fin | 365 jours et 3 reports au plus pour l'organisateur ; l'administrateur peut déroger |
+| 28 | Plafond de 50 % avant événement réservé aux organisateurs « contrôlés » | comptes ouverts par l'administration non plafonnés | plafond pour tous |
+| 29 | Le transfert ne revérifiait rien après la demande | paiement vers d'anciennes coordonnées, d'un événement plus clos ou d'un compte devenu non validé | revérification complète au moment du transfert |
+| 30 | « Solde attendu » ambigu (comptait les espèces non déposées) | écart apparent avec le relevé Mobile Money | solde réel (espèces déposées) affiché à côté |
+| 31 | Rappel FlexPay et sceaux acceptés sans clé de chiffrement | contrôle d'intégrité inopérant si la clé disparaît | refusés en exploitation |
+
+Constats examinés et **maintenus tels quels** : la reprise d'un compte jamais vérifié à l'inscription reste possible mais n'intervient qu'après un délai, sans commande ni événement, et seulement si la vérification est active ; la double authentification ne s'impose pas aux clients (acheteurs), mais les actions sensibles (remboursement) demandent une confirmation.
+
