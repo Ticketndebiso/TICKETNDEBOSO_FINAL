@@ -185,7 +185,7 @@ Pour ne pas se limiter aux tests internes, j'ai démarré un vrai serveur (`--pr
 | 3.1.0 | Élevée | hameçonnage par SMS : un hôte glissait un lien dans un texte envoyé | liens et adresses web refusés dans les textes saisis |
 | 3.1.0 | Moyenne | lien personnel d'hôte permanent et non révocable | « Renouveler mon lien » (5 par jour au plus) |
 | 3.10.92 | Moyenne | robots d'IA et copieurs aspiraient le site ; fichiers de correspondance du code publiés | blocage, `robots.txt`, aucun `.map` |
-| 3.10.93 | Faible | un événement déjà publié annonçait encore les 3 $ ; badge « 4 comptes » | texte et badge corrigés (non fusionné, CI bloquée) |
+| 3.10.92 (branche) | Faible | un événement déjà publié annonçait encore les 3 $ ; badge « 4 comptes » | texte et badge corrigés (non fusionné, CI bloquée) |
 
 ## 8. Risques restants et recommandations
 

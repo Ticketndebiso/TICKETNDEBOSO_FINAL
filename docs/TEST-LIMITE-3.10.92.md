@@ -13,10 +13,10 @@ Restent à valider **en réel**, ce que ce test limité sert à faire : FlexPay 
 | Prérequis | État au 13 novembre 2026 |
 | --- | --- |
 | Version 3.10.92 publiée (serveur prêt à lancer + APK) | oui (release v3.10.92) |
-| Corrections 3.10.93 (affichage des 3 $ et du badge « 3 comptes ») | non fusionnées : la CI GitHub est bloquée par la facturation du compte |
+| Corrections de la branche `version-3.10.93` (affichage des 3 $ et du badge « 3 comptes ») | non fusionnées : la CI GitHub est bloquée par la facturation du compte |
 | Contrat FlexPay, compte SMS, serveur et nom de domaine | à faire |
 
-**Décision à prendre avant de commencer** : régler la facturation GitHub, fusionner les corrections 3.10.93 et publier une version qui les contient (sinon l'espace hôte annonce encore 3 $ de publication pour un événement déjà publié, et le badge des comptes Mobile Money peut afficher « 4 comptes »). Ce sont des défauts d'affichage, sans effet sur les montants facturés.
+**Décision à prendre avant de commencer** : régler la facturation GitHub, fusionner les corrections de la branche `version-3.10.93` et publier une version qui les contient (sinon l'espace hôte annonce encore 3 $ de publication pour un événement déjà publié, et le badge des comptes Mobile Money peut afficher « 4 comptes »). Ce sont des défauts d'affichage, sans effet sur les montants facturés.
 
 ## 2. Cadre du test (à fixer avant de commencer)
 

@@ -106,7 +106,7 @@ Le reversement est le **fil rouge** de la formation : chaque rôle en tient une 
 3. Les **espèces du guichet** de l'administration sont **déposées** sur le compte d'encaissement et le dépôt est enregistré (sinon « Payable maintenant : 0 $ »).
 4. Les **trois comptes Mobile Money** (M-Pesa, Orange Money, Airtel Money) sont configurés.
 
-**Depuis la 3.10.93**, l'application **revérifie au moment du transfert** : événement toujours clos et non annulé, bénéficiaire toujours validé, coordonnées de transfert inchangées et vérifiées, et — tant que l'événement n'a pas eu lieu — plafond de 50 % sur le total payé. Si l'un de ces points ne tient plus, le transfert est **refusé** : l'Admin financier rejette la demande (motif) et une nouvelle demande est lancée vers les coordonnées vérifiées.
+**Depuis la 3.10.92**, l'application **revérifie au moment du transfert** : événement toujours clos et non annulé, bénéficiaire toujours validé, coordonnées de transfert inchangées et vérifiées, et — tant que l'événement n'a pas eu lieu — plafond de 50 % sur le total payé. Si l'un de ces points ne tient plus, le transfert est **refusé** : l'Admin financier rejette la demande (motif) et une nouvelle demande est lancée vers les coordonnées vérifiées.
 
 ### 2.4 Les quatre principes de la séparation des rôles
 
@@ -289,7 +289,7 @@ Quand la bannière « Modification en attente de la seconde validation » concer
 | **Encaissé** | Total des encaissements, « en ligne » et « guichet admin » |
 | **Commissions à virer** | Part de TNB encore sur le compte d'encaissement ; devient « Commissions à ramener au compte 1 » si des commissions ont été virées sur des billets annulés depuis |
 | **Dû aux organisateurs** | Somme restant due, « reversés » et « en validation » |
-| **Solde attendu compte 1** | Encaissé − reversé − commissions virées (+ remboursements dus) : ce que le compte d'encaissement doit contenir **une fois toutes les espèces déposées** ; le « solde réel » (3.10.93) ne compte que les espèces déposées |
+| **Solde attendu compte 1** | Encaissé − reversé − commissions virées (+ remboursements dus) : ce que le compte d'encaissement doit contenir **une fois toutes les espèces déposées** ; le « solde réel » (3.10.92) ne compte que les espèces déposées |
 
 **Tâche CEO-07 — Rapprocher les paiements en ligne**
 
@@ -346,7 +346,7 @@ Zone « Équipe de validation » → **« Réinitialiser »** sur le membre conc
 | Fiche d'événement | Billets vendus sur la capacité, remplissage en %, état, « Reste dû » |
 | États | « Dans n j » · « Passé, fin à signaler » · « Fin signalée, clôture à faire » · « Clos le … » · « Annulé le … » |
 
-> **Nouveauté de la version suivante.** Dans la 3.10.93 en préparation, un clic sur une fiche ouvre l'**aperçu de l'événement**. Dans la 3.10.92, la fiche n'est pas cliquable.
+> **Nouveauté de la version suivante.** Dans la 3.10.92 en préparation, un clic sur une fiche ouvre l'**aperçu de l'événement**. Dans la 3.10.92, la fiche n'est pas cliquable.
 
 **Tâche CEO-12 — Suivre les événements et relancer**
 
@@ -595,7 +595,7 @@ Réussite : **16 points sur 20** ou plus, et aucune erreur de séparation des r�
 | Publication d'un événement par un hôte | 3 $ une seule fois, avec la première commande (0 = gratuit) |
 | Formules | Billetterie en ligne 8 % · Concerts 12 % · Concerts Pro 22 % |
 | Partenaires Bronze / Argent / Or | 8 / 7 / 5 % |
-| Part reversable avant l'événement (tous les organisateurs, 3.10.93) | 50 % |
+| Part reversable avant l'événement (tous les organisateurs, 3.10.92) | 50 % |
 | Invitations offertes | jusqu'à 10 % de la capacité |
 | Mot de passe | 10 caractères minimum |
 | Comptes Mobile Money de l'entreprise | 3 : M-Pesa, Orange Money, Airtel Money |
@@ -618,5 +618,5 @@ Réussite : **16 points sur 20** ou plus, et aucune erreur de séparation des r�
 1. **Instance d'entraînement.** Les captures viennent d'une instance de démonstration (données fictives, paiements simulés). Les zones « Remboursements aux clients » et « Coordonnées de transfert à vérifier » ne sont pas photographiées. Aucune validation avec de l'argent réel n'a été faite : FlexPay, SMS, e-mail, MySQL et l'hébergeur n'ont pas été essayés en conditions réelles.
 2. **Corrections par rapport aux fascicules de formation précédents.** Pour le Chef d'entreprise : pas de tableau de bord de supervision général, pas de création de comptes du personnel (l'Administrateur crée, le Chef confirme). Pour le Responsable commercial : pas de liste d'organisateurs, pas de menu « Finance (reversements) » (c'est celui de l'Administrateur ; le sien se nomme « Tableau de bord financier »), région = étiquette seulement. Ce document remplace ces passages.
 3. **Textes de l'interface à corriger** (sans conséquence sur le fonctionnement) : le panneau « Reversements en cours de validation » de l'Administration dit que l'administrateur ne valide pas les reversements, ce qui est inexact (il donne la validation finale, étape 3) ; les libellés « validation 1, 2, 3 » de la création de comptes sont mal numérotés ; l'alerte « par undefined » ; la phrase « 10,0 % de marge brute » de la page Rentabilité.
-4. **Aperçu d'un événement.** Le clic sur une fiche d'événement qui ouvre l'aperçu est prévu pour la version 3.10.93 et n'est pas encore compilé ni essayé à l'écran.
+4. **Aperçu d'un événement.** Le clic sur une fiche d'événement qui ouvre l'aperçu est prévu pour la version 3.10.92 et n'est pas encore compilé ni essayé à l'écran.
 5. **Nouvelles versions.** Un bouton ou un libellé peut changer d'une version à l'autre : en cas de doute, le texte à l'écran fait foi.

@@ -75,7 +75,7 @@ La **clé de chiffrement** (`TNB_DATA_KEY`, 64 caractères hexadécimaux) protè
 
 Le paquet contient l'application compilée (`dist/`), le serveur (`server/`), les scripts d'installation en production (`deploy/`), les guides (`docs/`), les fichiers `Dockerfile` et `docker-compose.yml`, et les lanceurs `demarrer-windows.bat`, `demarrer-xampp.bat` et `demarrer.sh`. Les fichiers de test (`server/tests`) n'y sont pas : ils sont dans le code source.
 
-> **Version.** Ce document décrit la **version 3.10.92**. Les corrections de la 3.10.93 préparées sur la branche `version-3.10.93` attendent le contrôle automatique (GitHub Actions, bloqué pour un problème de facturation GitHub) : tant qu'il n'est pas relancé, prenez la dernière release publiée.
+> **Version.** Ce document décrit la **version 3.10.92**. Les corrections préparées sur la branche `version-3.10.93` attendent le contrôle automatique (GitHub Actions, bloqué pour un problème de facturation GitHub) : tant qu'il n'est pas relancé, prenez la dernière release publiée.
 
 ## 5. Installer le serveur pour un essai
 
@@ -372,7 +372,7 @@ Fonctions : **Saisir un code** (QR abîmé), **Lampe**, **Synchro**. **Hors lign
 
 Le dépôt contient **47 suites autonomes** (2 141 vérifications, 0 échec le 13 novembre 2026). Chaque suite se lance seule avec Node, sans service externe ; certaines (`api`, `android`) demandent un serveur démarré (`BASE_URL`, `SETUP_CODE`).
 
-> **Mise à jour du 16 novembre 2026 (3.10.93)** : le dépôt compte désormais **53 suites** ; 50 d'entre elles (hors API et Android, qui demandent un serveur actif, et MySQL, qui demande une base) ont été rejouées une à une : **0 échec, environ 2 180 vérifications**. Les chiffres datés du 13 novembre ci-dessus restent ceux de la 3.10.92.
+> **Mise à jour du 16 novembre 2026 (3.10.92)** : le dépôt compte désormais **53 suites** ; 50 d'entre elles (hors API et Android, qui demandent un serveur actif, et MySQL, qui demande une base) ont été rejouées une à une : **0 échec, environ 2 180 vérifications**. Les chiffres datés du 13 novembre ci-dessus restent ceux de la 3.10.92.
 
 
 ## 14. Dépannage
@@ -417,4 +417,4 @@ Les journaux : la fenêtre du terminal (essai), `docker logs` (Docker), `journal
 - **Essais réels non faits** : l'installation sous Windows (paquet, XAMPP), sous Linux et macOS n'a pas été rejouée sur ces systèmes pour la rédaction ; les commandes et les messages viennent du code et des guides du dépôt, et du vrai démarrage sous Linux avec Node 22. L'**application Android** n'a pas été installée sur un téléphone pour cette rédaction.
 - **Services externes** : FlexPay, les SMS (Africa's Talking), l'envoi d'e-mails, MySQL, Docker et l'hébergement n'ont **pas** été essayés en réel ici ; ils relèvent du document de mise en production et du test limité.
 - **Interface compilée** : l'application web n'a pas pu être recompilée pour la rédaction (installation de paquets impossible sur la machine de rédaction) ; les écrans proviennent des captures déjà prises.
-- **Contrôle automatique** : les corrections de la 3.10.93 et les demandes d'intégration restent à valider quand la facturation GitHub sera rétablie.
+- **Contrôle automatique** : les corrections de la branche `version-3.10.93` et les demandes d'intégration restent à valider quand la facturation GitHub sera rétablie.

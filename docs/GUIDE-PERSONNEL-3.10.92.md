@@ -485,7 +485,7 @@ Chaque message affiche le nom, le sujet, la date, le texte et les moyens de rép
 | **Coordonnées** | E-mail, WhatsApp, adresse, horaires (onglet « Nous contacter » et pied de page). Le téléphone principal se règle dans la personnalisation. |
 | **Formules** | Pourcentage et description de « Concerts », « Concerts Pro », « Billetterie en ligne ». S'applique aux **nouveaux** événements ; ceux déjà créés gardent leur taux. Mettez le contrat (article 6.1) en cohérence. |
 | **Niveaux de partenariat** | Commission sur les événements du partenaire : Bronze, Argent, Or (8 / 7 / 5 % par défaut). |
-| **Reversements avant l'événement** (contrat, art. 7.3) | Part du solde reversable avant la date de l'événement pour tous les organisateurs et partenaires (50 % par défaut ; depuis la 3.10.93, y compris les comptes ouverts par l'administration) ; le reste couvre d'éventuels remboursements et devient reversable après l'événement. Le plafond est revérifié par l'Admin financier au moment du transfert. |
+| **Reversements avant l'événement** (contrat, art. 7.3) | Part du solde reversable avant la date de l'événement pour tous les organisateurs et partenaires (50 % par défaut ; depuis la 3.10.92, y compris les comptes ouverts par l'administration) ; le reste couvre d'éventuels remboursements et devient reversable après l'événement. Le plafond est revérifié par l'Admin financier au moment du transfert. |
 | **Invitations des hôtes** | **Prix d'une invitation (QR code)** : 0,60 $ par défaut, entre 0,05 et 50 $ ; **frais de publication d'un événement** : 3 $ par défaut, 0 = gratuit ; **tarif dégressif** facultatif (5 paliers au plus, par commande). |
 | **« Enregistrer »** | Les tarifs sont visibles tout de suite sur le site. |
 
@@ -692,7 +692,7 @@ L'entreprise encaisse et verse **uniquement par Mobile Money**. Trois opérateur
 | **Encaissé** | Total des encaissements, avec le détail « en ligne » et « guichet admin ». |
 | **Commissions à virer** | Part de Ticket Nde Biso encore sur le compte d'encaissement, à virer vers le compte des commissions ; devient « Commissions à ramener au compte 1 » si des commissions ont été virées sur des billets annulés depuis. |
 | **Dû aux organisateurs** | Somme restant due, avec « reversés » et « en validation ». |
-| **Solde attendu compte 1** | Encaissé − reversé − commissions virées (+ remboursements dus) : ce que le compte d'encaissement doit contenir une fois toutes les espèces déposées ; le « solde réel » (3.10.93) ne compte que les espèces déposées. |
+| **Solde attendu compte 1** | Encaissé − reversé − commissions virées (+ remboursements dus) : ce que le compte d'encaissement doit contenir une fois toutes les espèces déposées ; le « solde réel » (3.10.92) ne compte que les espèces déposées. |
 
 La ligne orange « Paiements simulés (MODE TEST) … jamais comptés » rappelle que les essais ne comptent pas. En dessous, le **tableau des virements** (date, montant, référence, de → vers, par qui) enregistre les dépôts d'espèces et les virements de commissions.
 
@@ -1046,7 +1046,7 @@ Même zone que pour le Chef d'entreprise (4.1, zone 8) : un membre par rôle, **
 | Formule « Concerts » | **12 %** | idem |
 | Formule « Concerts Pro » | **22 %** | idem |
 | Partenaires Bronze / Argent / Or | **8 / 7 / 5 %** | idem |
-| Part reversable avant l'événement (tous les organisateurs, 3.10.93) | **50 %** | idem |
+| Part reversable avant l'événement (tous les organisateurs, 3.10.92) | **50 %** | idem |
 | Invitations offertes par un organisateur | jusqu'à **10 %** de la capacité | Administration → Paramètres |
 | Conservation des données personnelles | à définir (0 = jamais ; de 6 à 120 mois) | Administration → Paramètres |
 | Mot de passe | 10 caractères minimum | Menu du compte |

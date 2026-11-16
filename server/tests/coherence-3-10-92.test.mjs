@@ -1,11 +1,11 @@
-// Version 3.10.93 — cohérence et sécurité de l'argent (suite à l'audit du 16 novembre 2026) :
+// Version 3.10.92 — cohérence et sécurité de l'argent (suite à l'audit du 16 novembre 2026) :
 //   - report de date : encadré (365 jours, 3 reports) et impossible sur un événement clos, signalé ou annulé ;
 //   - plafond des reversements avant l'événement : pour tout organisateur (pas seulement ceux inscrits en ligne) ;
 //   - paiement d'un reversement : revérification au moment du transfert (clôture, coordonnées, plafond) ;
 //   - trésorerie : solde attendu / solde réel (espèces réellement déposées) ;
 //   - sans clé de chiffrement en exploitation : rappel FlexPay et sceaux refusés ;
 //   - /api/health indique la version (source unique : package.json).
-// Autonome : node server/tests/coherence-3-10-93.test.mjs
+// Autonome : node server/tests/coherence-3-10-92.test.mjs
 import http from 'node:http';
 import fs from 'node:fs';
 import { createApp } from '../app.mjs';
@@ -18,7 +18,7 @@ import { TEAM, approveAll, createOrganizer, teamClients, closeForPayout } from '
 
 let passed = 0;
 const ok = (c, m, x) => { if (!c) { console.error(`✗ ${m}`, x !== undefined ? JSON.stringify(x).slice(0, 700) : ''); process.exit(1); } passed++; console.log(`✓ ${m}`); };
-setDataKey('cle-de-test-coherence-3-10-93-2026-longue');
+setDataKey('cle-de-test-coherence-3-10-92-2026-longue');
 
 const notifier = { mode: 'off', mailReady: true, problems: [], describe: 'test', sms: async () => {}, mail: async () => {} };
 const store = createMemoryStore();
@@ -139,5 +139,5 @@ if (saved.app === undefined) delete process.env.APP_ENV; else process.env.APP_EN
 if (saved.node !== undefined) process.env.NODE_ENV = saved.node;
 
 srv.close();
-console.log(`\n${passed} vérifications réussies (cohérence et sécurité 3.10.93).`);
+console.log(`\n${passed} vérifications réussies (cohérence et sécurité 3.10.92).`);
 process.exit(0);

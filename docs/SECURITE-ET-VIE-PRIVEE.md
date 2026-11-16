@@ -563,9 +563,9 @@ Test : `node server/tests/verification.test.mjs` (73 vérifications).
 
 Test : `node server/tests/capacite.test.mjs` (8 vérifications).
 
-## Audit du 16 novembre 2026 (3.10.93) : cohérence de l'argent
+## Audit du 16 novembre 2026 (3.10.92) : cohérence de l'argent
 
-Audit de la logique des paiements, reversements, billets et comptes, suivi de corrections (suite `coherence-3-10-93.test.mjs`).
+Audit de la logique des paiements, reversements, billets et comptes, suivi de corrections (suite `coherence-3-10-92.test.mjs`).
 
 | N° | Constat | Risque | Correction |
 |---|---|---|---|

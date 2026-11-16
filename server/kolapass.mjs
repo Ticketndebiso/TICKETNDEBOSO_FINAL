@@ -137,7 +137,7 @@ export const MAX_EVENT_CAPACITY = 120_000;
 export const MAX_ISSUED_PER_DAY = 30_000;
 /** Contrat, article 7.3 : avant la date de l'événement, part du solde reversable (en %). */
 export const DEFAULT_PAYOUT_BEFORE_EVENT_PERCENT = 50;
-/** Report d'événement avec billets vendus (3.10.93) : durée maximale d'un report et nombre de reports par l'organisateur. */
+/** Report d'événement avec billets vendus (3.10.92) : durée maximale d'un report et nombre de reports par l'organisateur. */
 export const POSTPONE_MAX_DAYS = 365;
 export const POSTPONE_MAX_COUNT = 3;
 
@@ -440,7 +440,7 @@ export function updateEvent(db, u, id, body) {
     if (!isAdmin(u) && d.getTime() < Date.now() - 6 * 3600_000 && ev.tiers.some(t => t.sold > 0)) {
       throw new HttpError(409, 'Date passée impossible pour un événement dont des billets sont vendus.');
     }
-    // 3.10.93 : la date d'un événement annulé, dont la fin est signalée ou qui est déclaré clos ne change plus
+    // 3.10.92 : la date d'un événement annulé, dont la fin est signalée ou qui est déclaré clos ne change plus
     // (sinon, un événement clos reporté dans le futur retarderait les remboursements et fausserait le plafond
     // des reversements avant l'événement).
     if (d.getTime() !== Date.parse(ev.eventDate)) {
@@ -1689,7 +1689,7 @@ export function decidePayout(db, u, id, input) {
     // 2.9.0 : on ne reverse que l'argent réellement arrivé sur le compte d'encaissement : ventes en ligne, plus les
     // espèces du guichet de l'administration DÉJÀ versées sur le compte d'encaissement (sinon une vente fictive au guichet gonflerait
     // le reversement, payé avec l'argent des autres organisateurs).
-    // 3.10.93 : le paiement revérifie l'état au moment du transfert (et pas seulement à la demande) : événement
+    // 3.10.92 : le paiement revérifie l'état au moment du transfert (et pas seulement à la demande) : événement
     // annulé ou plus clos depuis, coordonnées de l'organisateur modifiées ou retirées, plafond d'avant événement.
     const evNow = db.events.find(x => x.id === p.eventId);
     if (evNow) {
@@ -1988,7 +1988,7 @@ export function treasuryOf(db) {
       // Solde ATTENDU sur le compte d'encaissement, une fois toutes les espèces du guichet déposées :
       // encaissé − reversé − commissions virées, + argent reçu pour des commandes à rembourser, pas encore rendu.
       expectedCollectionBalanceUSD: online.collectedUSD + cash.collectedUSD - paidOutUSD - commissionTransferredUSD + refundDueUSD,
-      // 3.10.93 — Solde RÉEL attendu aujourd'hui (seules les espèces réellement déposées y comptent) : c'est lui
+      // 3.10.92 — Solde RÉEL attendu aujourd'hui (seules les espèces réellement déposées y comptent) : c'est lui
       // qu'il faut rapprocher du relevé Mobile Money ; l'écart avec le précédent = espèces encore à déposer.
       realCollectionBalanceUSD: online.collectedUSD + Math.min(cashDepositedUSD, cash.collectedUSD) - paidOutUSD - commissionTransferredUSD + refundDueUSD,
       refundDueUSD, refundedUSD,

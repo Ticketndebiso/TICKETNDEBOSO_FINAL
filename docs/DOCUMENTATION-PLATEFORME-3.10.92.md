@@ -347,7 +347,7 @@ Le dépôt contient **47 suites autonomes** (2 141 vérifications, 0 échec le 1
 
 *Résultats des 47 suites d'essais*
 
-> **Mise à jour du 16 novembre 2026 (3.10.93)** : le dépôt compte désormais **53 suites** ; 50 d'entre elles (hors API et Android, qui demandent un serveur actif, et MySQL, qui demande une base) ont été rejouées une à une : **0 échec, environ 2 180 vérifications**. Les chiffres datés du 13 novembre ci-dessus restent ceux de la 3.10.92.
+> **Mise à jour du 16 novembre 2026 (3.10.92)** : le dépôt compte désormais **53 suites** ; 50 d'entre elles (hors API et Android, qui demandent un serveur actif, et MySQL, qui demande une base) ont été rejouées une à une : **0 échec, environ 2 180 vérifications**. Les chiffres datés du 13 novembre ci-dessus restent ceux de la 3.10.92.
 
 
 **Performance mesurée** : jusqu'à 1 million de billets, opérations courantes sous 25 ms ; paiement groupé de 300 invitations en 156 ms ; 3 000 scans par 12 portiques sans double entrée.
@@ -356,7 +356,7 @@ Le dépôt contient **47 suites autonomes** (2 141 vérifications, 0 échec le 1
 
 - **Un seul serveur par base** : pas de mise à l'échelle horizontale ; la reprise après panne passe par la sauvegarde.
 - **PostgreSQL** n'est pas pris en charge (MySQL 8 / MariaDB seulement).
-- **Contrôle automatique bloqué** : l'intégration continue GitHub est arrêtée pour un problème de facturation ; les corrections de la 3.10.93 et les demandes d'intégration n° 69 et n° 70 attendent son rétablissement.
+- **Contrôle automatique bloqué** : l'intégration continue GitHub est arrêtée pour un problème de facturation ; les corrections de la branche `version-3.10.93` et les demandes d'intégration n° 69 et n° 70 attendent son rétablissement.
 - **Essais réels à faire** : FlexPay en réel, SMS, SMTP, MySQL géré, Docker et hébergement n'ont pas été essayés en réel ; ils relèvent du test limité.
 - **Interface** : la compilation ne vérifie pas les types TypeScript ; l'interface s'appuie sur ses captures et sur les tests du serveur.
 - **Application Android** : non réinstallée sur un téléphone pour cette documentation.
@@ -373,7 +373,7 @@ Le dépôt contient **47 suites autonomes** (2 141 vérifications, 0 échec le 1
 | 3.0.9 | « aucun remboursement » expliqué partout |
 | 3.1.0 et 3.1.1 | audit des invitations, performance mesurée jusqu'à 1 million de billets ; arrêt propre du serveur ; test de bout en bout |
 | **3.10.92** | **publication d'un événement à 3 $** ; invitations 0,60 $ ; trois comptes Mobile Money ; aperçu avant paiement ; 13 modèles ; protection contre la copie ; quatre validations de reversement |
-| 3.10.93 | corrections préparées sur la branche, en attente du contrôle automatique |
+| corrections | préparées sur la branche `version-3.10.93`, en attente du contrôle automatique |
 
 ## 14. Glossaire
 

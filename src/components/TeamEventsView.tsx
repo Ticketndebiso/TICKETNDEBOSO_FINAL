@@ -30,7 +30,7 @@ function stageOf(e: TicketingEvent, now: number): Stage {
 
 const timeOf = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '');
 
-/** 3.10.93 — Aperçu d'un événement : ce que voit le public (photo, date, lieu, présentation, tarifs) puis la situation financière. Aucune donnée d'acheteur. */
+/** 3.10.92 — Aperçu d'un événement : ce que voit le public (photo, date, lieu, présentation, tarifs) puis la situation financière. Aucune donnée d'acheteur. */
 const EventPreview: React.FC<{ ev: TicketingEvent; due?: Dues['events'][number]; stage: Stage; money: (usd: number) => string; onClose: () => void }> = ({ ev, due, stage, money, onClose }) => {
   useEffect(() => {
     const onKey = (k: KeyboardEvent) => { if (k.key === 'Escape') onClose(); };

@@ -586,7 +586,7 @@ Les **archives des événements** (`deploy/data/sauvegardes/archives`) ne sont p
 
 ### 9.5 Mettre à jour avec retour arrière automatique
 
-Avec un dossier obtenu par `git clone` : `bash mettre-a-jour.sh v3.10.93` (l'étiquette ou la branche à installer ; `v3.10.93` est un exemple : indiquez la version réellement publiée). Avec le zip, il n'y a pas de dépôt `git` : **déposez d'abord les fichiers de la nouvelle version par-dessus le dossier** (votre `deploy/.env.production`, `deploy/data` et `deploy/sauvegardes` ne sont pas dans le zip et sont conservés), puis lancez le script sans argument.
+Avec un dossier obtenu par `git clone` : `bash mettre-a-jour.sh v3.10.92` (l'étiquette ou la branche à installer ; `v3.10.92` est un exemple : indiquez la version réellement publiée). Avec le zip, il n'y a pas de dépôt `git` : **déposez d'abord les fichiers de la nouvelle version par-dessus le dossier** (votre `deploy/.env.production`, `deploy/data` et `deploy/sauvegardes` ne sont pas dans le zip et sont conservés), puis lancez le script sans argument.
 
 ```bash
 cd ~/TicketNdeBiso-serveur-v3.10.92/deploy
@@ -644,7 +644,7 @@ Installez `TicketNdeBiso-Scan-v3.10.92.apk` (Releases) sur chaque téléphone (A
 - [ ] Achat réel de 1 $ confirmé et billet scanné avec l'application Android
 - [ ] Un client test reçoit son code SMS **et** son lien e-mail
 - [ ] Sonde de surveillance externe sur `/api/health` avec alerte à deux personnes
-- [ ] Version déployée notée : 3.10.92 (les corrections d'affichage 3.10.93, publication à 3 $ et badge « 3 comptes », attendent la CI GitHub : voir la procédure de test limité)
+- [ ] Version déployée notée : 3.10.92 (les corrections d'affichage de la branche `version-3.10.93`, publication à 3 $ et badge « 3 comptes », attendent la CI GitHub : voir la procédure de test limité)
 - [ ] Un **test limité** (un événement, quelques dizaines de personnes, petits montants) avant le grand public
 
 ## 11. Sauvegardes et restauration

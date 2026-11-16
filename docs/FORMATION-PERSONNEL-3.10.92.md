@@ -106,7 +106,7 @@ Le reversement est le **fil rouge** de la formation : chaque rôle en tient une 
 3. Les **espèces du guichet** de l'administration sont **déposées** sur le compte d'encaissement et le dépôt est enregistré (sinon « Payable maintenant : 0 $ »).
 4. Les **trois comptes Mobile Money** (M-Pesa, Orange Money, Airtel Money) sont configurés.
 
-**Depuis la 3.10.93**, l'application **revérifie au moment du transfert** : événement toujours clos et non annulé, bénéficiaire toujours validé, coordonnées de transfert inchangées et vérifiées, et — tant que l'événement n'a pas eu lieu — plafond de 50 % sur le total payé. Si l'un de ces points ne tient plus, le transfert est **refusé** : l'Admin financier rejette la demande (motif) et une nouvelle demande est lancée vers les coordonnées vérifiées.
+**Depuis la 3.10.92**, l'application **revérifie au moment du transfert** : événement toujours clos et non annulé, bénéficiaire toujours validé, coordonnées de transfert inchangées et vérifiées, et — tant que l'événement n'a pas eu lieu — plafond de 50 % sur le total payé. Si l'un de ces points ne tient plus, le transfert est **refusé** : l'Admin financier rejette la demande (motif) et une nouvelle demande est lancée vers les coordonnées vérifiées.
 
 ### 2.4 Les quatre principes de la séparation des rôles
 
@@ -310,7 +310,7 @@ L'équipe doit compter **un membre de chaque rôle** (Chef d'entreprise, Respons
 | Invitation numérique : 0,60 $ (entre 0,05 et 50 $) | Administration → Tarifs et contact |
 | Publication d'un événement : 3 $, une seule fois (0 = gratuit) | idem |
 | Formules : 8 % · 12 % · 22 % ; partenaires 8 / 7 / 5 % | idem |
-| Part reversable avant l'événement : 50 % (tous les organisateurs, 3.10.93) | idem |
+| Part reversable avant l'événement : 50 % (tous les organisateurs, 3.10.92) | idem |
 
 Cliquer sur **« Enregistrer »** : les tarifs sont visibles tout de suite sur le site.
 
@@ -340,7 +340,7 @@ Modifier le texte du contrat ou de l'accord (Markdown), compléter les passages 
 
 *La liste des événements : statut, capacité, catégories et actions*
 
-> **Nouveauté de la version suivante.** Dans la 3.10.92, les fiches de la liste « Événements en cours et passés » (Chef d'entreprise, Responsable commercial, Admin financier) ne sont pas cliquables. Dans la version 3.10.93 en préparation, un clic sur une fiche ouvre l'**aperçu de l'événement** : photo, date, lieu, organisateur, présentation, tarifs, remplissage, ventes, reversé et reste dû. Cette formation décrit la 3.10.92 ; l'aperçu sera ajouté au guide à la prochaine mise à jour.
+> **Nouveauté de la version suivante.** Dans la 3.10.92, les fiches de la liste « Événements en cours et passés » (Chef d'entreprise, Responsable commercial, Admin financier) ne sont pas cliquables. Dans la version 3.10.92 en préparation, un clic sur une fiche ouvre l'**aperçu de l'événement** : photo, date, lieu, organisateur, présentation, tarifs, remplissage, ventes, reversé et reste dû. Cette formation décrit la 3.10.92 ; l'aperçu sera ajouté au guide à la prochaine mise à jour.
 
 **Tâche ADM-11 — Créer et publier un événement pour un organisateur**
 
@@ -354,7 +354,7 @@ Modifier le texte du contrat ou de l'accord (Markdown), compléter les passages 
 | **Où** | Événements & Vente → « Créer Événement » |
 | **Étapes** | 1. Titre. 2. **Organisateur responsable** (créer d'abord son compte s'il n'existe pas). 3. Catégorie, date et heure, lieu, ville. 4. Présentation et photo (paysage 16/9). 5. Cocher « Mettre en vente en ligne ». 6. Choisir « Payant » ou « Free » et le droit aux invitations. 7. Prix et places pour Standard, VIP, VVIP. 8. **« Publier l'événement »**. |
 | **Résultat attendu** | La carte de l'événement apparaît avec son code (ex. EVT-2026-06) |
-| **Piège** | Changer une date en pleine vente sans prévenir les acheteurs. **Depuis la 3.10.93**, avec des billets vendus, l'organisateur reporte de 365 jours au plus et 3 fois au plus (vous pouvez déroger, motif et acheteurs prévenus) ; il ne peut ni avancer la date ni la modifier une fois l'événement clos ou annulé |
+| **Piège** | Changer une date en pleine vente sans prévenir les acheteurs. **Depuis la 3.10.92**, avec des billets vendus, l'organisateur reporte de 365 jours au plus et 3 fois au plus (vous pouvez déroger, motif et acheteurs prévenus) ; il ne peut ni avancer la date ni la modifier une fois l'événement clos ou annulé |
 
 **Tâche ADM-12 — Vendre des billets au guichet de l'administration**
 
@@ -469,7 +469,7 @@ Filtrer par résultat (**Refusés**, **Inconnus**), repérer les doublons répé
 | **Où** | Finance (reversements) → carte de l'événement |
 | **Étapes** | 1. Vérifier que l'événement est terminé et que le message indique « Fin signalée, clôture à faire ». 2. Cliquer sur **« Déclarer l'événement clos »**. 3. Confirmer. |
 | **Résultat attendu** | « Clos le … : reversement possible » ; la vente et le portique sont fermés |
-| **Piège** | Clôturer trop tôt : l'événement n'apparaît plus aux portiques. **Depuis la 3.10.93**, la date d'un événement clos, annulé ou dont la fin est signalée ne peut plus être modifiée (même par l'Administrateur) |
+| **Piège** | Clôturer trop tôt : l'événement n'apparaît plus aux portiques. **Depuis la 3.10.92**, la date d'un événement clos, annulé ou dont la fin est signalée ne peut plus être modifiée (même par l'Administrateur) |
 
 **Tâche ADM-21 — Donner la validation finale d'un reversement (étape 3)**
 
@@ -759,7 +759,7 @@ Quand la bannière « Modification en attente de la seconde validation » concer
 | **Encaissé** | Total des encaissements, « en ligne » et « guichet admin » |
 | **Commissions à virer** | Part de TNB encore sur le compte d'encaissement ; devient « Commissions à ramener au compte 1 » si des commissions ont été virées sur des billets annulés depuis |
 | **Dû aux organisateurs** | Somme restant due, « reversés » et « en validation » |
-| **Solde attendu compte 1** | Encaissé − reversé − commissions virées (+ remboursements dus) : ce que le compte d'encaissement doit contenir **une fois toutes les espèces déposées** ; le « solde réel » (3.10.93) ne compte que les espèces déposées |
+| **Solde attendu compte 1** | Encaissé − reversé − commissions virées (+ remboursements dus) : ce que le compte d'encaissement doit contenir **une fois toutes les espèces déposées** ; le « solde réel » (3.10.92) ne compte que les espèces déposées |
 
 **Tâche CEO-07 — Rapprocher les paiements en ligne**
 
@@ -816,7 +816,7 @@ Zone « Équipe de validation » → **« Réinitialiser »** sur le membre conc
 | Fiche d'événement | Billets vendus sur la capacité, remplissage en %, état, « Reste dû » |
 | États | « Dans n j » · « Passé, fin à signaler » · « Fin signalée, clôture à faire » · « Clos le … » · « Annulé le … » |
 
-> **Nouveauté de la version suivante.** Dans la 3.10.93 en préparation, un clic sur une fiche ouvre l'**aperçu de l'événement**. Dans la 3.10.92, la fiche n'est pas cliquable.
+> **Nouveauté de la version suivante.** Dans la 3.10.92 en préparation, un clic sur une fiche ouvre l'**aperçu de l'événement**. Dans la 3.10.92, la fiche n'est pas cliquable.
 
 **Tâche CEO-12 — Suivre les événements et relancer**
 
@@ -987,7 +987,7 @@ Onglet « Passés » : pour chaque événement « Passé, fin à signaler », ap
 
 Les jours d'événement : vérifier le remplissage et s'assurer que l'équipe de l'organisateur a ses billets, ses plages et ses portiques.
 
-> **Nouveauté de la version suivante.** Dans la 3.10.93 en préparation, un clic sur une fiche d'événement ouvre l'**aperçu de l'événement** (photo, date, lieu, organisateur et son téléphone cliquable, présentation, tarifs, remplissage, ventes, reste dû). Dans la 3.10.92, la fiche n'est pas cliquable.
+> **Nouveauté de la version suivante.** Dans la 3.10.92 en préparation, un clic sur une fiche d'événement ouvre l'**aperçu de l'événement** (photo, date, lieu, organisateur et son téléphone cliquable, présentation, tarifs, remplissage, ventes, reste dû). Dans la 3.10.92, la fiche n'est pas cliquable.
 
 ### Séquence M4 — Les rapports
 
@@ -1022,7 +1022,7 @@ Services par événement : kit portique 100 $, mise en avant 50 $ (montants rég
 2. Retirer la commission de sa formule (ex. 12 % pour « Concerts »).
 3. Lui dire que le reversement se fait **après** l'événement, après clôture, en quatre étapes de validation.
 4. Lui rappeler : coordonnées de transfert vérifiées, espèces du guichet déposées.
-5. Lui rappeler (3.10.93) : avant la date de l'événement, au plus 50 % du solde est reversable ; un report de date est limité à 365 jours et 3 fois, et la date ne change plus une fois l'événement clos.
+5. Lui rappeler (3.10.92) : avant la date de l'événement, au plus 50 % du solde est reversable ; un report de date est limité à 365 jours et 3 fois, et la date ne change plus une fois l'événement clos.
 
 *Résultat attendu :* l'organisateur comprend sa part nette et le délai. *Piège :* promettre une date de paiement : le circuit dépend de quatre personnes.
 
@@ -1200,7 +1200,7 @@ En cas de problème (numéro douteux, titulaire différent, solde insuffisant) :
 
 **Tâche FIN-09 — Contrôler le solde attendu**
 
-Comparer le **« solde réel »** (3.10.93 : espèces réellement déposées) au relevé du compte d'encaissement ; le « Solde attendu compte 1 » (encaissé − reversé − commissions virées + remboursements dus) suppose **toutes** les espèces déjà déposées, l'écart entre les deux est le montant « à déposer ». *Résultat attendu :* aucun écart entre le solde réel et le relevé. *Piège :* comparer le relevé au « solde attendu » tant que des espèces restent à déposer, ou ignorer un écart qui se transforme en manque lors du prochain reversement.
+Comparer le **« solde réel »** (3.10.92 : espèces réellement déposées) au relevé du compte d'encaissement ; le « Solde attendu compte 1 » (encaissé − reversé − commissions virées + remboursements dus) suppose **toutes** les espèces déjà déposées, l'écart entre les deux est le montant « à déposer ». *Résultat attendu :* aucun écart entre le solde réel et le relevé. *Piège :* comparer le relevé au « solde attendu » tant que des espèces restent à déposer, ou ignorer un écart qui se transforme en manque lors du prochain reversement.
 
 ### Séquence F7 — Rembourser les clients
 
@@ -1258,7 +1258,7 @@ Zone « Membres de l'équipe à confirmer » : vérifier la personne, puis **« 
 
 Chaque mois : **Bon de reversement** et **État des reversements** (pièces comptables), **Trésorerie et virements** (justificatif de la période). Enregistrer en PDF et classer. *Résultat attendu :* un dossier mensuel par période. *Piège :* ne pas archiver les justificatifs de dépôts d'espèces et de virements.
 
-> **Nouveauté de la version suivante.** Dans la 3.10.93 en préparation, un clic sur une fiche de « Événements en cours et passés » ouvre l'**aperçu de l'événement**. Dans la 3.10.92, la fiche n'est pas cliquable.
+> **Nouveauté de la version suivante.** Dans la 3.10.92 en préparation, un clic sur une fiche de « Événements en cours et passés » ouvre l'**aperçu de l'événement**. Dans la 3.10.92, la fiche n'est pas cliquable.
 
 ### 6.2 Calendrier des tâches de l'Admin financier
 
@@ -1481,7 +1481,7 @@ Réussite : **16 points sur 20** ou plus, et aucune erreur de séparation des r�
 | Publication d'un événement par un hôte | 3 $ une seule fois, avec la première commande (0 = gratuit) |
 | Formules | Billetterie en ligne 8 % · Concerts 12 % · Concerts Pro 22 % |
 | Partenaires Bronze / Argent / Or | 8 / 7 / 5 % |
-| Part reversable avant l'événement (tous les organisateurs, 3.10.93) | 50 % |
+| Part reversable avant l'événement (tous les organisateurs, 3.10.92) | 50 % |
 | Invitations offertes | jusqu'à 10 % de la capacité |
 | Mot de passe | 10 caractères minimum |
 | Comptes Mobile Money de l'entreprise | 3 : M-Pesa, Orange Money, Airtel Money |
@@ -1504,5 +1504,5 @@ Réussite : **16 points sur 20** ou plus, et aucune erreur de séparation des r�
 1. **Instance d'entraînement.** Les captures viennent d'une instance de démonstration (données fictives, paiements simulés). Les zones « Remboursements aux clients » et « Coordonnées de transfert à vérifier » ne sont pas photographiées. Aucune validation avec de l'argent réel n'a été faite : FlexPay, SMS, e-mail, MySQL et l'hébergeur n'ont pas été essayés en conditions réelles.
 2. **Corrections par rapport aux fascicules de formation précédents.** Pour le Chef d'entreprise : pas de tableau de bord de supervision général, pas de création de comptes du personnel (l'Administrateur crée, le Chef confirme). Pour le Responsable commercial : pas de liste d'organisateurs, pas de menu « Finance (reversements) » (c'est celui de l'Administrateur ; le sien se nomme « Tableau de bord financier »), région = étiquette seulement. Ce document remplace ces passages.
 3. **Textes de l'interface à corriger** (sans conséquence sur le fonctionnement) : le panneau « Reversements en cours de validation » de l'Administration dit que l'administrateur ne valide pas les reversements, ce qui est inexact (il donne la validation finale, étape 3) ; les libellés « validation 1, 2, 3 » de la création de comptes sont mal numérotés ; l'alerte « par undefined » ; la phrase « 10,0 % de marge brute » de la page Rentabilité.
-4. **Aperçu d'un événement.** Le clic sur une fiche d'événement qui ouvre l'aperçu est prévu pour la version 3.10.93 et n'est pas encore compilé ni essayé à l'écran.
+4. **Aperçu d'un événement.** Le clic sur une fiche d'événement qui ouvre l'aperçu est prévu pour la version 3.10.92 et n'est pas encore compilé ni essayé à l'écran.
 5. **Nouvelles versions.** Un bouton ou un libellé peut changer d'une version à l'autre : en cas de doute, le texte à l'écran fait foi.

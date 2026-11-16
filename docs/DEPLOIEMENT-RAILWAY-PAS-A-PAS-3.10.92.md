@@ -1,6 +1,6 @@
 # Ticket Nde Biso — Mise en ligne sur Railway, pas à pas
 
-Chris Kamanda · 16 novembre 2026 · application en version 3.10.93
+Chris Kamanda · 16 novembre 2026 · application en version 3.10.92
 
 Ce guide met **Ticket Nde Biso en production sur Railway**, sans serveur à administrer. Il suit les fichiers du dépôt (`deploy/railway/railway.json`, `deploy/railway/variables.exemple`) et le chapitre « Méthode 5 » de la mise en production. Comptez **une heure** la première fois, moins de dix minutes pour une mise à jour.
 
@@ -148,7 +148,7 @@ Ne touchez pas aux lignes `APP_ENV=production`, `REQUIRE_2FA=true`, `COOKIE_SECU
 
 Ensuite, dans un navigateur, ouvrez :
 
-- `https://VOTRE-ADRESSE/api/health` → doit afficher `{"ok":true,"version":"3.10.93"}` ;
+- `https://VOTRE-ADRESSE/api/health` → doit afficher `{"ok":true,"version":"3.10.92"}` ;
 - `https://VOTRE-ADRESSE/` → la billetterie publique, avec le cadenas ;
 - `https://VOTRE-ADRESSE/pro` → l'écran d'installation.
 

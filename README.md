@@ -31,7 +31,7 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
-## Nouveautés 3.10.93
+## Nouveautés 3.10.92
 
 Business plan, présentation du projet global et présentation aux investisseurs et partenaires mis à jour en 3.10.92 (Word et PowerPoint, avec captures) : voir [docs/entreprise/README.md](docs/entreprise/README.md).
 
@@ -39,15 +39,15 @@ Guide d'utilisation illustré (Word et PowerPoint ; pour le personnel, voir le G
 
 La page publique des invitations annonce les frais de publication (3 $, une seule fois) et les textes de paiement des acheteurs ne citent plus que M-Pesa, Orange Money et Airtel Money.
 
-## Nouveautés 3.10.93 — cohérence et sécurité de l'argent (audit du 16 novembre 2026)
+## Nouveautés 3.10.92 (suite) — cohérence et sécurité de l'argent (audit du 16 novembre 2026)
 
 - **Report de date encadré** : avec des billets vendus, l'organisateur reporte de 365 jours au plus d'un coup et au plus 3 fois (l'administrateur peut déroger) ; l'historique des reports est conservé. La date d'un événement **clos, dont la fin est signalée, ou annulé** ne peut plus changer (sinon un événement clos reporté dans le futur retardait les remboursements et contournait la logique du plafond d'avant événement).
 - **Plafond d'avant événement pour tous** : les 50 % (contrat, article 7.3) s'appliquent à tout organisateur ou partenaire, y compris les comptes ouverts par l'administration (ils en étaient exclus).
 - **Paiement d'un reversement revérifié au moment du transfert** : événement toujours clos et non annulé, bénéficiaire toujours validé, coordonnées de transfert inchangées et vérifiées, plafond d'avant événement sur le total payé. Un reversement qui ne passe plus ces contrôles est refusé à l'Admin financier (il le rejette).
 - **Trésorerie** : nouveau « solde réel » (espèces réellement déposées) à comparer au relevé Mobile Money, à côté du « solde attendu » (une fois toutes les espèces déposées) ; l'écran Finance affiche l'écart quand des espèces restent à déposer.
 - **Sans clé de chiffrement en exploitation** (`APP_ENV` ou `NODE_ENV` = production) : le rappel FlexPay et les sceaux d'intégrité sont refusés (avant : acceptés). L'installation de production refusait déjà de démarrer sans clé ; c'est une seconde barrière.
-- **Version** : source unique `package.json` (3.10.93), affichée par `/api/health` pour la supervision. Doublon de clé retiré dans la réponse des invitations publiques. Libellés des rapports de tests corrigés (« undefined »).
-- **Nouvelle suite** `server/tests/coherence-3-10-93.test.mjs` (`npm run test:coherence`, 27 vérifications).
+- **Version** : source unique `package.json` (3.10.92), affichée par `/api/health` pour la supervision. Doublon de clé retiré dans la réponse des invitations publiques. Libellés des rapports de tests corrigés (« undefined »).
+- **Nouvelle suite** `server/tests/coherence-3-10-92.test.mjs` (`npm run test:coherence`, 27 vérifications).
 
 ## Nouveautés 3.10.92 — version finale
 
@@ -111,7 +111,7 @@ L'hôte peut désormais composer, en plus de la carte QR, une **page d'invitatio
 - **Filigrane et rendu** : le logo Ticket Nde Biso (celui que l'administrateur a téléversé, sinon le logo intégré) apparaît en arrière-plan de toute l'application, à très faible visibilité (6 %), fixe, sans gêner la lecture ni les clics, masqué à l'impression ; fonds enrichis, focus visible, icône de l'onglet.
 - **Modèles d'invitation perfectionnés** : cadre à double filet et coins ornés, fleurs d'angle, séparateurs, billet détachable pour le QR code, logo TNB discret dans la carte ; contrastes des 12 modèles portés à 4,5:1 au moins.
 - **Revenus des invitations** : le Chef d'entreprise et l'administrateur ont un onglet « Revenus invitations » (total, par événement associé, par créateur avec nom et téléphone, par jour, export CSV) ; paiements simulés comptés à part ; consultation tracée au journal d'audit.
-- **Mise en ligne sur Railway, pas à pas (3.10.93)** : [docs/DEPLOIEMENT-RAILWAY-PAS-A-PAS-3.10.93.md](docs/DEPLOIEMENT-RAILWAY-PAS-A-PAS-3.10.93.md) ; [Word](docs/word/TNB-3.10.93-Mise-en-ligne-Railway.docx) · [PDF](docs/pdf/TNB-3.10.93-Mise-en-ligne-Railway.pdf) · [PowerPoint](docs/presentation/TNB-3.10.93-Mise-en-ligne-Railway.pptx)
+- **Mise en ligne sur Railway, pas à pas (3.10.92)** : [docs/DEPLOIEMENT-RAILWAY-PAS-A-PAS-3.10.92.md](docs/DEPLOIEMENT-RAILWAY-PAS-A-PAS-3.10.92.md) ; [Word](docs/word/TNB-3.10.92-Mise-en-ligne-Railway.docx) · [PDF](docs/pdf/TNB-3.10.92-Mise-en-ligne-Railway.pdf) · [PowerPoint](docs/presentation/TNB-3.10.92-Mise-en-ligne-Railway.pptx)
 - **Guide d'utilisation du personnel (3.10.92)** : [docs/GUIDE-PERSONNEL-3.10.92.md](docs/GUIDE-PERSONNEL-3.10.92.md) ; Word, PDF et PowerPoint : [docs/word/TNB-3.10.92-Guide-d-utilisation-du-personnel.docx](docs/word/TNB-3.10.92-Guide-d-utilisation-du-personnel.docx) (toutes les options de l'Administrateur, du Chef d'entreprise, du Responsable commercial et de l'Admin financier, avec captures ; remplace les chapitres « administrateur » et « finance » de l'ancien Guide d'utilisation).
 - **Formation détaillée du personnel (3.10.92)** : [docs/FORMATION-PERSONNEL-3.10.92.md](docs/FORMATION-PERSONNEL-3.10.92.md) ; Word, PDF et PowerPoint : [docs/word/TNB-3.10.92-Formation-detaillee-du-personnel.docx](docs/word/TNB-3.10.92-Formation-detaillee-du-personnel.docx) (72 tâches à exécuter par rôle, travaux pratiques, QCM corrigés, simulation à quatre et attestation ; corrige les fascicules 3 et 5 de l'ancienne formation pour les quatre rôles du personnel).
   Un guide de formation séparé par personnel :
