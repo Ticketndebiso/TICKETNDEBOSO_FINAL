@@ -692,7 +692,7 @@ L'entreprise encaisse et verse **uniquement par Mobile Money**. Trois opérateur
 | **Encaissé** | Total des encaissements, avec le détail « en ligne » et « guichet admin ». |
 | **Commissions à virer** | Part de Ticket Nde Biso encore sur le compte d'encaissement, à virer vers le compte des commissions ; devient « Commissions à ramener au compte 1 » si des commissions ont été virées sur des billets annulés depuis. |
 | **Dû aux organisateurs** | Somme restant due, avec « reversés » et « en validation ». |
-| **Solde attendu compte 1** | Encaissé − reversé − commissions virées (+ remboursements dus) : ce que le compte d'encaissement doit contenir. |
+| **Solde attendu compte 1** | Encaissé − reversé − commissions virées (+ remboursements dus) : ce que le compte d'encaissement doit contenir une fois toutes les espèces déposées ; le « solde réel » (3.10.93) ne compte que les espèces déposées. |
 
 La ligne orange « Paiements simulés (MODE TEST) … jamais comptés » rappelle que les essais ne comptent pas. En dessous, le **tableau des virements** (date, montant, référence, de → vers, par qui) enregistre les dépôts d'espèces et les virements de commissions.
 

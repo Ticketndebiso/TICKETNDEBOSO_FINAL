@@ -106,6 +106,8 @@ Le reversement est le **fil rouge** de la formation : chaque rôle en tient une 
 3. Les **espèces du guichet** de l'administration sont **déposées** sur le compte d'encaissement et le dépôt est enregistré (sinon « Payable maintenant : 0 $ »).
 4. Les **trois comptes Mobile Money** (M-Pesa, Orange Money, Airtel Money) sont configurés.
 
+**Depuis la 3.10.93**, l'application **revérifie au moment du transfert** : événement toujours clos et non annulé, bénéficiaire toujours validé, coordonnées de transfert inchangées et vérifiées, et — tant que l'événement n'a pas eu lieu — plafond de 50 % sur le total payé. Si l'un de ces points ne tient plus, le transfert est **refusé** : l'Admin financier rejette la demande (motif) et une nouvelle demande est lancée vers les coordonnées vérifiées.
+
 ### 2.4 Les quatre principes de la séparation des rôles
 
 1. **Personne ne s'auto-valide** : on ne confirme pas sa propre demande, on ne se confirme pas soi-même comme membre, on ne paie pas la demande qu'on a lancée.
@@ -237,7 +239,7 @@ La carte apparaît quand la demande a reçu les **trois validations**. Elle affi
 | **Où** | Tableau de bord financier → « À traiter par vous » |
 | **Étapes** | 1. **Contrôler le numéro et le titulaire** de la carte : comparer avec les coordonnées validées (FIN-02). 2. Vérifier que les **espèces de l'événement sont déposées** (FIN-03) et que le compte d'encaissement a le solde nécessaire. 3. Faire le **transfert Mobile Money** depuis le compte d'encaissement vers le compte de l'organisateur. 4. Saisir la **« Référence du transfert »** (celle du SMS de l'opérateur). 5. Cliquer sur **« Transfert effectué »**. 6. Imprimer le **« Bon »** si besoin. |
 | **Résultat attendu** | La demande passe à « Payé » et la référence est enregistrée |
-| **Piège** | Une erreur de numéro est **irréversible**. Ne transférez **jamais** avant la validation finale. Si vous oubliez la référence, la demande reste « à traiter » et le paiement n'est pas tracé |
+| **Piège** | Une erreur de numéro est **irréversible**. Ne transférez **jamais** avant la validation finale. Si l'application refuse le transfert (coordonnées modifiées depuis la demande, événement plus clos, plafond), **ne cherchez pas à contourner** : rejetez la demande avec un motif. Si vous oubliez la référence, la demande reste « à traiter » et le paiement n'est pas tracé |
 
 **Tâche FIN-05 — Refuser au moment du transfert**
 
@@ -287,7 +289,7 @@ En cas de problème (numéro douteux, titulaire différent, solde insuffisant) :
 
 **Tâche FIN-09 — Contrôler le solde attendu**
 
-Comparer « Solde attendu compte 1 » (encaissé − reversé − commissions virées + remboursements dus) au solde réel du compte d'encaissement. *Résultat attendu :* aucun écart. *Piège :* un écart ignoré se transforme en manque lors du prochain reversement.
+Comparer le **« solde réel »** (3.10.93 : espèces réellement déposées) au relevé du compte d'encaissement ; le « Solde attendu compte 1 » (encaissé − reversé − commissions virées + remboursements dus) suppose **toutes** les espèces déjà déposées, l'écart entre les deux est le montant « à déposer ». *Résultat attendu :* aucun écart entre le solde réel et le relevé. *Piège :* comparer le relevé au « solde attendu » tant que des espèces restent à déposer, ou ignorer un écart qui se transforme en manque lors du prochain reversement.
 
 ### Séquence F7 — Rembourser les clients
 
@@ -548,7 +550,7 @@ Réussite : **16 points sur 20** ou plus, et aucune erreur de séparation des r�
 | Publication d'un événement par un hôte | 3 $ une seule fois, avec la première commande (0 = gratuit) |
 | Formules | Billetterie en ligne 8 % · Concerts 12 % · Concerts Pro 22 % |
 | Partenaires Bronze / Argent / Or | 8 / 7 / 5 % |
-| Part reversable avant l'événement | 50 % |
+| Part reversable avant l'événement (tous les organisateurs, 3.10.93) | 50 % |
 | Invitations offertes | jusqu'à 10 % de la capacité |
 | Mot de passe | 10 caractères minimum |
 | Comptes Mobile Money de l'entreprise | 3 : M-Pesa, Orange Money, Airtel Money |

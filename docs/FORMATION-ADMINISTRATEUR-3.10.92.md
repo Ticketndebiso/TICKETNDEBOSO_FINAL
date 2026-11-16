@@ -106,6 +106,8 @@ Le reversement est le **fil rouge** de la formation : chaque rôle en tient une 
 3. Les **espèces du guichet** de l'administration sont **déposées** sur le compte d'encaissement et le dépôt est enregistré (sinon « Payable maintenant : 0 $ »).
 4. Les **trois comptes Mobile Money** (M-Pesa, Orange Money, Airtel Money) sont configurés.
 
+**Depuis la 3.10.93**, l'application **revérifie au moment du transfert** : événement toujours clos et non annulé, bénéficiaire toujours validé, coordonnées de transfert inchangées et vérifiées, et — tant que l'événement n'a pas eu lieu — plafond de 50 % sur le total payé. Si l'un de ces points ne tient plus, le transfert est **refusé** : l'Admin financier rejette la demande (motif) et une nouvelle demande est lancée vers les coordonnées vérifiées.
+
 ### 2.4 Les quatre principes de la séparation des rôles
 
 1. **Personne ne s'auto-valide** : on ne confirme pas sa propre demande, on ne se confirme pas soi-même comme membre, on ne paie pas la demande qu'on a lancée.
@@ -309,7 +311,7 @@ L'équipe doit compter **un membre de chaque rôle** (Chef d'entreprise, Respons
 | Invitation numérique : 0,60 $ (entre 0,05 et 50 $) | Administration → Tarifs et contact |
 | Publication d'un événement : 3 $, une seule fois (0 = gratuit) | idem |
 | Formules : 8 % · 12 % · 22 % ; partenaires 8 / 7 / 5 % | idem |
-| Part reversable avant l'événement : 50 % | idem |
+| Part reversable avant l'événement : 50 % (tous les organisateurs, 3.10.93) | idem |
 
 Cliquer sur **« Enregistrer »** : les tarifs sont visibles tout de suite sur le site.
 
@@ -353,7 +355,7 @@ Modifier le texte du contrat ou de l'accord (Markdown), compléter les passages 
 | **Où** | Événements & Vente → « Créer Événement » |
 | **Étapes** | 1. Titre. 2. **Organisateur responsable** (créer d'abord son compte s'il n'existe pas). 3. Catégorie, date et heure, lieu, ville. 4. Présentation et photo (paysage 16/9). 5. Cocher « Mettre en vente en ligne ». 6. Choisir « Payant » ou « Free » et le droit aux invitations. 7. Prix et places pour Standard, VIP, VVIP. 8. **« Publier l'événement »**. |
 | **Résultat attendu** | La carte de l'événement apparaît avec son code (ex. EVT-2026-06) |
-| **Piège** | Changer une date en pleine vente sans prévenir les acheteurs |
+| **Piège** | Changer une date en pleine vente sans prévenir les acheteurs. **Depuis la 3.10.93**, avec des billets vendus, l'organisateur reporte de 365 jours au plus et 3 fois au plus (vous pouvez déroger, motif et acheteurs prévenus) ; il ne peut ni avancer la date ni la modifier une fois l'événement clos ou annulé |
 
 **Tâche ADM-12 — Vendre des billets au guichet de l'administration**
 
@@ -468,7 +470,7 @@ Filtrer par résultat (**Refusés**, **Inconnus**), repérer les doublons répé
 | **Où** | Finance (reversements) → carte de l'événement |
 | **Étapes** | 1. Vérifier que l'événement est terminé et que le message indique « Fin signalée, clôture à faire ». 2. Cliquer sur **« Déclarer l'événement clos »**. 3. Confirmer. |
 | **Résultat attendu** | « Clos le … : reversement possible » ; la vente et le portique sont fermés |
-| **Piège** | Clôturer trop tôt : l'événement n'apparaît plus aux portiques |
+| **Piège** | Clôturer trop tôt : l'événement n'apparaît plus aux portiques. **Depuis la 3.10.93**, la date d'un événement clos, annulé ou dont la fin est signalée ne peut plus être modifiée (même par l'Administrateur) |
 
 **Tâche ADM-21 — Donner la validation finale d'un reversement (étape 3)**
 
@@ -786,7 +788,7 @@ Réussite : **16 points sur 20** ou plus, et aucune erreur de séparation des r�
 | Publication d'un événement par un hôte | 3 $ une seule fois, avec la première commande (0 = gratuit) |
 | Formules | Billetterie en ligne 8 % · Concerts 12 % · Concerts Pro 22 % |
 | Partenaires Bronze / Argent / Or | 8 / 7 / 5 % |
-| Part reversable avant l'événement | 50 % |
+| Part reversable avant l'événement (tous les organisateurs, 3.10.93) | 50 % |
 | Invitations offertes | jusqu'à 10 % de la capacité |
 | Mot de passe | 10 caractères minimum |
 | Comptes Mobile Money de l'entreprise | 3 : M-Pesa, Orange Money, Airtel Money |

@@ -106,6 +106,8 @@ Le reversement est le **fil rouge** de la formation : chaque rôle en tient une 
 3. Les **espèces du guichet** de l'administration sont **déposées** sur le compte d'encaissement et le dépôt est enregistré (sinon « Payable maintenant : 0 $ »).
 4. Les **trois comptes Mobile Money** (M-Pesa, Orange Money, Airtel Money) sont configurés.
 
+**Depuis la 3.10.93**, l'application **revérifie au moment du transfert** : événement toujours clos et non annulé, bénéficiaire toujours validé, coordonnées de transfert inchangées et vérifiées, et — tant que l'événement n'a pas eu lieu — plafond de 50 % sur le total payé. Si l'un de ces points ne tient plus, le transfert est **refusé** : l'Admin financier rejette la demande (motif) et une nouvelle demande est lancée vers les coordonnées vérifiées.
+
 ### 2.4 Les quatre principes de la séparation des rôles
 
 1. **Personne ne s'auto-valide** : on ne confirme pas sa propre demande, on ne se confirme pas soi-même comme membre, on ne paie pas la demande qu'on a lancée.
@@ -287,7 +289,7 @@ Quand la bannière « Modification en attente de la seconde validation » concer
 | **Encaissé** | Total des encaissements, « en ligne » et « guichet admin » |
 | **Commissions à virer** | Part de TNB encore sur le compte d'encaissement ; devient « Commissions à ramener au compte 1 » si des commissions ont été virées sur des billets annulés depuis |
 | **Dû aux organisateurs** | Somme restant due, « reversés » et « en validation » |
-| **Solde attendu compte 1** | Encaissé − reversé − commissions virées (+ remboursements dus) : ce que le compte d'encaissement doit contenir |
+| **Solde attendu compte 1** | Encaissé − reversé − commissions virées (+ remboursements dus) : ce que le compte d'encaissement doit contenir **une fois toutes les espèces déposées** ; le « solde réel » (3.10.93) ne compte que les espèces déposées |
 
 **Tâche CEO-07 — Rapprocher les paiements en ligne**
 
@@ -301,7 +303,7 @@ Quand la bannière « Modification en attente de la seconde validation » concer
 
 **Tâche CEO-08 — Contrôler la cohérence de la trésorerie**
 
-Comparer le « Solde attendu compte 1 » au solde réel du compte d'encaissement. Un écart non expliqué est à signaler à l'Admin financier **le jour même**.
+Comparer le **solde réel** (espèces réellement déposées, affiché à côté du « Solde attendu compte 1 » quand des espèces restent à déposer) au relevé du compte d'encaissement. Un écart non expliqué est à signaler à l'Admin financier **le jour même**.
 
 **Tâche CEO-09 — Suivre les demandes de reversement**
 
@@ -593,7 +595,7 @@ Réussite : **16 points sur 20** ou plus, et aucune erreur de séparation des r�
 | Publication d'un événement par un hôte | 3 $ une seule fois, avec la première commande (0 = gratuit) |
 | Formules | Billetterie en ligne 8 % · Concerts 12 % · Concerts Pro 22 % |
 | Partenaires Bronze / Argent / Or | 8 / 7 / 5 % |
-| Part reversable avant l'événement | 50 % |
+| Part reversable avant l'événement (tous les organisateurs, 3.10.93) | 50 % |
 | Invitations offertes | jusqu'à 10 % de la capacité |
 | Mot de passe | 10 caractères minimum |
 | Comptes Mobile Money de l'entreprise | 3 : M-Pesa, Orange Money, Airtel Money |

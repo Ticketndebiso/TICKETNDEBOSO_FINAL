@@ -106,6 +106,8 @@ Le reversement est le **fil rouge** de la formation : chaque rôle en tient une 
 3. Les **espèces du guichet** de l'administration sont **déposées** sur le compte d'encaissement et le dépôt est enregistré (sinon « Payable maintenant : 0 $ »).
 4. Les **trois comptes Mobile Money** (M-Pesa, Orange Money, Airtel Money) sont configurés.
 
+**Depuis la 3.10.93**, l'application **revérifie au moment du transfert** : événement toujours clos et non annulé, bénéficiaire toujours validé, coordonnées de transfert inchangées et vérifiées, et — tant que l'événement n'a pas eu lieu — plafond de 50 % sur le total payé. Si l'un de ces points ne tient plus, le transfert est **refusé** : l'Admin financier rejette la demande (motif) et une nouvelle demande est lancée vers les coordonnées vérifiées.
+
 ### 2.4 Les quatre principes de la séparation des rôles
 
 1. **Personne ne s'auto-valide** : on ne confirme pas sa propre demande, on ne se confirme pas soi-même comme membre, on ne paie pas la demande qu'on a lancée.
@@ -271,6 +273,7 @@ Services par événement : kit portique 100 $, mise en avant 50 $ (montants rég
 2. Retirer la commission de sa formule (ex. 12 % pour « Concerts »).
 3. Lui dire que le reversement se fait **après** l'événement, après clôture, en quatre étapes de validation.
 4. Lui rappeler : coordonnées de transfert vérifiées, espèces du guichet déposées.
+5. Lui rappeler (3.10.93) : avant la date de l'événement, au plus 50 % du solde est reversable ; un report de date est limité à 365 jours et 3 fois, et la date ne change plus une fois l'événement clos.
 
 *Résultat attendu :* l'organisateur comprend sa part nette et le délai. *Piège :* promettre une date de paiement : le circuit dépend de quatre personnes.
 
@@ -476,7 +479,7 @@ Réussite : **16 points sur 20** ou plus, et aucune erreur de séparation des r�
 | Publication d'un événement par un hôte | 3 $ une seule fois, avec la première commande (0 = gratuit) |
 | Formules | Billetterie en ligne 8 % · Concerts 12 % · Concerts Pro 22 % |
 | Partenaires Bronze / Argent / Or | 8 / 7 / 5 % |
-| Part reversable avant l'événement | 50 % |
+| Part reversable avant l'événement (tous les organisateurs, 3.10.93) | 50 % |
 | Invitations offertes | jusqu'à 10 % de la capacité |
 | Mot de passe | 10 caractères minimum |
 | Comptes Mobile Money de l'entreprise | 3 : M-Pesa, Orange Money, Airtel Money |

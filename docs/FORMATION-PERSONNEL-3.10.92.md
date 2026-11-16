@@ -106,6 +106,8 @@ Le reversement est le **fil rouge** de la formation : chaque rôle en tient une 
 3. Les **espèces du guichet** de l'administration sont **déposées** sur le compte d'encaissement et le dépôt est enregistré (sinon « Payable maintenant : 0 $ »).
 4. Les **trois comptes Mobile Money** (M-Pesa, Orange Money, Airtel Money) sont configurés.
 
+**Depuis la 3.10.93**, l'application **revérifie au moment du transfert** : événement toujours clos et non annulé, bénéficiaire toujours validé, coordonnées de transfert inchangées et vérifiées, et — tant que l'événement n'a pas eu lieu — plafond de 50 % sur le total payé. Si l'un de ces points ne tient plus, le transfert est **refusé** : l'Admin financier rejette la demande (motif) et une nouvelle demande est lancée vers les coordonnées vérifiées.
+
 ### 2.4 Les quatre principes de la séparation des rôles
 
 1. **Personne ne s'auto-valide** : on ne confirme pas sa propre demande, on ne se confirme pas soi-même comme membre, on ne paie pas la demande qu'on a lancée.
@@ -308,7 +310,7 @@ L'équipe doit compter **un membre de chaque rôle** (Chef d'entreprise, Respons
 | Invitation numérique : 0,60 $ (entre 0,05 et 50 $) | Administration → Tarifs et contact |
 | Publication d'un événement : 3 $, une seule fois (0 = gratuit) | idem |
 | Formules : 8 % · 12 % · 22 % ; partenaires 8 / 7 / 5 % | idem |
-| Part reversable avant l'événement : 50 % | idem |
+| Part reversable avant l'événement : 50 % (tous les organisateurs, 3.10.93) | idem |
 
 Cliquer sur **« Enregistrer »** : les tarifs sont visibles tout de suite sur le site.
 
@@ -352,7 +354,7 @@ Modifier le texte du contrat ou de l'accord (Markdown), compléter les passages 
 | **Où** | Événements & Vente → « Créer Événement » |
 | **Étapes** | 1. Titre. 2. **Organisateur responsable** (créer d'abord son compte s'il n'existe pas). 3. Catégorie, date et heure, lieu, ville. 4. Présentation et photo (paysage 16/9). 5. Cocher « Mettre en vente en ligne ». 6. Choisir « Payant » ou « Free » et le droit aux invitations. 7. Prix et places pour Standard, VIP, VVIP. 8. **« Publier l'événement »**. |
 | **Résultat attendu** | La carte de l'événement apparaît avec son code (ex. EVT-2026-06) |
-| **Piège** | Changer une date en pleine vente sans prévenir les acheteurs |
+| **Piège** | Changer une date en pleine vente sans prévenir les acheteurs. **Depuis la 3.10.93**, avec des billets vendus, l'organisateur reporte de 365 jours au plus et 3 fois au plus (vous pouvez déroger, motif et acheteurs prévenus) ; il ne peut ni avancer la date ni la modifier une fois l'événement clos ou annulé |
 
 **Tâche ADM-12 — Vendre des billets au guichet de l'administration**
 
@@ -467,7 +469,7 @@ Filtrer par résultat (**Refusés**, **Inconnus**), repérer les doublons répé
 | **Où** | Finance (reversements) → carte de l'événement |
 | **Étapes** | 1. Vérifier que l'événement est terminé et que le message indique « Fin signalée, clôture à faire ». 2. Cliquer sur **« Déclarer l'événement clos »**. 3. Confirmer. |
 | **Résultat attendu** | « Clos le … : reversement possible » ; la vente et le portique sont fermés |
-| **Piège** | Clôturer trop tôt : l'événement n'apparaît plus aux portiques |
+| **Piège** | Clôturer trop tôt : l'événement n'apparaît plus aux portiques. **Depuis la 3.10.93**, la date d'un événement clos, annulé ou dont la fin est signalée ne peut plus être modifiée (même par l'Administrateur) |
 
 **Tâche ADM-21 — Donner la validation finale d'un reversement (étape 3)**
 
@@ -757,7 +759,7 @@ Quand la bannière « Modification en attente de la seconde validation » concer
 | **Encaissé** | Total des encaissements, « en ligne » et « guichet admin » |
 | **Commissions à virer** | Part de TNB encore sur le compte d'encaissement ; devient « Commissions à ramener au compte 1 » si des commissions ont été virées sur des billets annulés depuis |
 | **Dû aux organisateurs** | Somme restant due, « reversés » et « en validation » |
-| **Solde attendu compte 1** | Encaissé − reversé − commissions virées (+ remboursements dus) : ce que le compte d'encaissement doit contenir |
+| **Solde attendu compte 1** | Encaissé − reversé − commissions virées (+ remboursements dus) : ce que le compte d'encaissement doit contenir **une fois toutes les espèces déposées** ; le « solde réel » (3.10.93) ne compte que les espèces déposées |
 
 **Tâche CEO-07 — Rapprocher les paiements en ligne**
 
@@ -771,7 +773,7 @@ Quand la bannière « Modification en attente de la seconde validation » concer
 
 **Tâche CEO-08 — Contrôler la cohérence de la trésorerie**
 
-Comparer le « Solde attendu compte 1 » au solde réel du compte d'encaissement. Un écart non expliqué est à signaler à l'Admin financier **le jour même**.
+Comparer le **solde réel** (espèces réellement déposées, affiché à côté du « Solde attendu compte 1 » quand des espèces restent à déposer) au relevé du compte d'encaissement. Un écart non expliqué est à signaler à l'Admin financier **le jour même**.
 
 **Tâche CEO-09 — Suivre les demandes de reversement**
 
@@ -1020,6 +1022,7 @@ Services par événement : kit portique 100 $, mise en avant 50 $ (montants rég
 2. Retirer la commission de sa formule (ex. 12 % pour « Concerts »).
 3. Lui dire que le reversement se fait **après** l'événement, après clôture, en quatre étapes de validation.
 4. Lui rappeler : coordonnées de transfert vérifiées, espèces du guichet déposées.
+5. Lui rappeler (3.10.93) : avant la date de l'événement, au plus 50 % du solde est reversable ; un report de date est limité à 365 jours et 3 fois, et la date ne change plus une fois l'événement clos.
 
 *Résultat attendu :* l'organisateur comprend sa part nette et le délai. *Piège :* promettre une date de paiement : le circuit dépend de quatre personnes.
 
@@ -1147,7 +1150,7 @@ La carte apparaît quand la demande a reçu les **trois validations**. Elle affi
 | **Où** | Tableau de bord financier → « À traiter par vous » |
 | **Étapes** | 1. **Contrôler le numéro et le titulaire** de la carte : comparer avec les coordonnées validées (FIN-02). 2. Vérifier que les **espèces de l'événement sont déposées** (FIN-03) et que le compte d'encaissement a le solde nécessaire. 3. Faire le **transfert Mobile Money** depuis le compte d'encaissement vers le compte de l'organisateur. 4. Saisir la **« Référence du transfert »** (celle du SMS de l'opérateur). 5. Cliquer sur **« Transfert effectué »**. 6. Imprimer le **« Bon »** si besoin. |
 | **Résultat attendu** | La demande passe à « Payé » et la référence est enregistrée |
-| **Piège** | Une erreur de numéro est **irréversible**. Ne transférez **jamais** avant la validation finale. Si vous oubliez la référence, la demande reste « à traiter » et le paiement n'est pas tracé |
+| **Piège** | Une erreur de numéro est **irréversible**. Ne transférez **jamais** avant la validation finale. Si l'application refuse le transfert (coordonnées modifiées depuis la demande, événement plus clos, plafond), **ne cherchez pas à contourner** : rejetez la demande avec un motif. Si vous oubliez la référence, la demande reste « à traiter » et le paiement n'est pas tracé |
 
 **Tâche FIN-05 — Refuser au moment du transfert**
 
@@ -1197,7 +1200,7 @@ En cas de problème (numéro douteux, titulaire différent, solde insuffisant) :
 
 **Tâche FIN-09 — Contrôler le solde attendu**
 
-Comparer « Solde attendu compte 1 » (encaissé − reversé − commissions virées + remboursements dus) au solde réel du compte d'encaissement. *Résultat attendu :* aucun écart. *Piège :* un écart ignoré se transforme en manque lors du prochain reversement.
+Comparer le **« solde réel »** (3.10.93 : espèces réellement déposées) au relevé du compte d'encaissement ; le « Solde attendu compte 1 » (encaissé − reversé − commissions virées + remboursements dus) suppose **toutes** les espèces déjà déposées, l'écart entre les deux est le montant « à déposer ». *Résultat attendu :* aucun écart entre le solde réel et le relevé. *Piège :* comparer le relevé au « solde attendu » tant que des espèces restent à déposer, ou ignorer un écart qui se transforme en manque lors du prochain reversement.
 
 ### Séquence F7 — Rembourser les clients
 
@@ -1478,7 +1481,7 @@ Réussite : **16 points sur 20** ou plus, et aucune erreur de séparation des r�
 | Publication d'un événement par un hôte | 3 $ une seule fois, avec la première commande (0 = gratuit) |
 | Formules | Billetterie en ligne 8 % · Concerts 12 % · Concerts Pro 22 % |
 | Partenaires Bronze / Argent / Or | 8 / 7 / 5 % |
-| Part reversable avant l'événement | 50 % |
+| Part reversable avant l'événement (tous les organisateurs, 3.10.93) | 50 % |
 | Invitations offertes | jusqu'à 10 % de la capacité |
 | Mot de passe | 10 caractères minimum |
 | Comptes Mobile Money de l'entreprise | 3 : M-Pesa, Orange Money, Airtel Money |
