@@ -381,8 +381,12 @@ Dans le tableau « Remplissage prévu des événements à venir », le risque es
 | Menu | Contenu | Particularité |
 | ------------------ | ---------------------------------------------------- | ------------------------------- |
 | Rapports et impressions | Bon de reversement · État des reversements · Sommes dues par événement · Trésorerie et virements · Bilan d'un événement · Analyse et objectifs | Sans les rapports liés aux scans |
-| Revenus invitations | Total, revenu par jour, par événement, par créateur, export CSV | La consultation des créateurs est tracée |
+| Revenus invitations | Total, revenu par jour, par événement, par créateur, export CSV ; carte « Paiement de publication » | La consultation des créateurs est tracée ; vous décidez, avec l'Administrateur, d'activer le paiement de 3 $ |
 | Journal d'audit | Filtres, « Vérifier l'intégrité », « Exporter (CSV) » | Votre **contre-pouvoir** sur l'Administrateur |
+
+**À faire à chaque début et à chaque fin de trimestre — décider du paiement de publication (3 $)**
+
+Ouvrir **Revenus invitations** (un bandeau orange vous y envoie pendant les 15 premiers et 15 derniers jours du trimestre), lire la carte « Paiement de publication d'un événement », puis cliquer sur **Activer le paiement**, **Désactiver le paiement** ou **Maintenir l'état actuel**, ajouter si besoin un motif, et confirmer l'identité (mot de passe et code 2FA). *Résultat attendu :* l'état voulu est en vigueur sur le site, le bandeau disparaît et la décision apparaît dans « Décisions précédentes » et dans le journal d'audit. *Piège :* décider hors fenêtre est possible mais est signalé « hors période » dans l'historique ; l'Administrateur a le même droit : coordonnez-vous pour ne pas inverser mutuellement vos décisions.
 
 **Tâche CEO-15 — Produire le rapport mensuel**
 
@@ -592,7 +596,7 @@ Réussite : **16 points sur 20** ou plus, et aucune erreur de séparation des r�
 | Sujet | Valeur par défaut en 3.10.92 |
 | ------------------------------------ | ---------------------------------------------------------------- |
 | Invitation numérique (QR code) | 0,60 $ (entre 0,05 et 50 $) ; pas de remboursement des invitations payées |
-| Publication d'un événement par un hôte | 3 $ une seule fois, avec la première commande (0 = gratuit) |
+| Publication d'un événement par un hôte | 3 $ une seule fois, avec la première commande (0 = gratuit) ; activé ou désactivé par l'Administrateur ou le Chef d'entreprise en début ou fin de trimestre |
 | Formules | Billetterie en ligne 8 % · Concerts 12 % · Concerts Pro 22 % |
 | Partenaires Bronze / Argent / Or | 8 / 7 / 5 % |
 | Part reversable avant l'événement (tous les organisateurs, 3.10.92) | 50 % |

@@ -512,7 +512,7 @@ Filtrer par résultat (**Refusés**, **Inconnus**), repérer les doublons répé
 | ------------------ | --------------------------------------------------- | ------------------------------- |
 | KYC des hôtes | « Voir (tracé) », valider (3 attestations), refuser (motif), « Retirer la validation » | Contrôle d'identité d'un hôte d'invitations |
 | Journal d'audit | Filtres, « Vérifier l'intégrité », « Exporter (CSV) » | Historique chaîné et non modifiable |
-| Revenus invitations | Par événement / par créateur, export CSV | Ce que rapportent les invitations payantes |
+| Revenus invitations | Par événement / par créateur, export CSV ; carte « Paiement de publication » (activer ou désactiver les 3 $, début et fin de trimestre) | Ce que rapportent les invitations payantes ; décision partagée avec le Chef d'entreprise |
 | Messages | « Marquer comme traité » | Répondre au formulaire « Nous contacter » |
 | Archives | « Archiver… », « Restaurer » | Alléger la base |
 
@@ -785,7 +785,7 @@ Réussite : **16 points sur 20** ou plus, et aucune erreur de séparation des r�
 | Sujet | Valeur par défaut en 3.10.92 |
 | ------------------------------------ | ---------------------------------------------------------------- |
 | Invitation numérique (QR code) | 0,60 $ (entre 0,05 et 50 $) ; pas de remboursement des invitations payées |
-| Publication d'un événement par un hôte | 3 $ une seule fois, avec la première commande (0 = gratuit) |
+| Publication d'un événement par un hôte | 3 $ une seule fois, avec la première commande (0 = gratuit) ; activé ou désactivé par l'Administrateur ou le Chef d'entreprise en début ou fin de trimestre |
 | Formules | Billetterie en ligne 8 % · Concerts 12 % · Concerts Pro 22 % |
 | Partenaires Bronze / Argent / Or | 8 / 7 / 5 % |
 | Part reversable avant l'événement (tous les organisateurs, 3.10.92) | 50 % |

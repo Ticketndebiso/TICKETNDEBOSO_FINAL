@@ -5,7 +5,7 @@
 // plusieurs portiques scannent en même temps.
 import crypto from 'node:crypto';
 import { appendAudit } from './audit.mjs';
-import { cleanInvitationPricing } from './invitation-pricing.mjs';
+import { cleanInvitationPricing, publishFeeIsEnabled, publishFeeStatus, quarterInfo } from './invitation-pricing.mjs';
 import { INVITATION_TEMPLATES, templateById } from './invitation-templates.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -198,6 +198,7 @@ export function stateFor(db, u, opts = {}) {
   // 2.12.0 : les numéros Mobile Money de l'entreprise sont chiffrés en base ; seuls le Chef d'entreprise et l'Admin
   // financier les reçoivent en clair (pour les modifier). Tous les autres rôles n'en voient que le libellé masqué.
   const settings = { ...db.settings, ...brandOf(db.settings) };
+  settings.publishFee = publishFeeStatus(db.settings); // 3.10.92 : paiement de publication (activé / désactivé, trimestre, rappel)
   if (u && (u.role === 'ceo' || u.role === 'finance')) {
     if (Array.isArray(settings.momoAccounts)) settings.momoAccounts = momoPlain(db.settings);
     if (settings.momoPending) settings.momoPending = { ...settings.momoPending, accounts: momoPlain({ momoAccounts: settings.momoPending.accounts }) };
@@ -2231,6 +2232,38 @@ export function recordCommissionTransfer(db, u, input = {}) {
 // ---------------------------------------------------------------------------
 // Paramètres
 // ---------------------------------------------------------------------------
+/**
+ * 3.10.92 — Paiement de publication d'un événement d'hôte (3 $ par défaut) : l'Administrateur ou le Chef d'entreprise
+ * l'active ou le désactive, en début ou en fin de trimestre (rappel dans l'application). Chaque décision est journalisée
+ * (qui, quand, trimestre, motif) et l'historique garde les 20 dernières. Le montant réglé est conservé quand il est désactivé.
+ * Body : { enabled: boolean, amountUSD?: nombre (0 à 50), reason?: texte }.
+ */
+export function setPublishFee(db, u, body = {}) {
+  requireRole(u, 'admin', 'ceo');
+  if (u.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
+  if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'Indiquez si le paiement de publication est activé (true) ou désactivé (false).');
+  const reason = str(body.reason, 200);
+  const before = publishFeeStatus(db.settings);
+  let amount = before.amountUSD;
+  if (body.amountUSD !== undefined) {
+    const c = cleanInvitationPricing({ eventPublishFeeUSD: body.amountUSD }, db.settings, m => { throw new HttpError(400, m); });
+    amount = c.eventPublishFeeUSD;
+  }
+  // Sans changement : accepté seulement pour confirmer l'état en début ou en fin de trimestre (ce qui lève le rappel) ; sinon 409.
+  const unchanged = body.enabled === before.enabled && amount === before.amountUSD;
+  if (unchanged && !before.dueNow) throw new HttpError(409, `Aucun changement : le paiement de publication est déjà ${before.enabled ? `activé (${amount} $)` : 'désactivé'}.`);
+  if (body.enabled && amount <= 0) throw new HttpError(400, 'Pour activer le paiement de publication, le montant doit être supérieur à 0 $ (0 revient à la gratuité : désactivez-le plutôt).');
+  const qi = quarterInfo();
+  const decision = { enabled: body.enabled, amountUSD: amount, at: nowIso(), by: u.name, byId: u.id, byRole: u.role, quarter: qi.label, ...(unchanged ? { confirmed: true } : {}), ...(qi.windowKind ? { window: qi.windowKind } : { outsideWindow: true }), ...(reason ? { reason } : {}) };
+  db.settings.eventPublishFeeEnabled = body.enabled;
+  db.settings.eventPublishFeeUSD = amount;
+  db.settings.publishFeeDecision = decision;
+  db.settings.publishFeeHistory = [decision, ...(Array.isArray(db.settings.publishFeeHistory) ? db.settings.publishFeeHistory : [])].slice(0, 20);
+  audit(db, u, unchanged ? (body.enabled ? 'Paiement de publication maintenu activé' : 'Paiement de publication maintenu désactivé') : body.enabled ? 'Paiement de publication activé' : 'Paiement de publication désactivé',
+    `${amount} $ — ${qi.label}${qi.windowKind ? ` (${qi.windowKind} de trimestre)` : ' (hors fenêtre de début ou de fin de trimestre)'}${reason ? ` — ${reason}` : ''}`);
+  return publishFeeStatus(db.settings);
+}
+
 export function updateSettings(db, u, body) {
   requireRole(u, 'admin');
   // Tout est validé sur une copie, puis appliqué d'un coup (pas de réglage à moitié enregistré).

@@ -157,7 +157,9 @@ export interface ServerSettings extends Partial<Brand> {
   plans?: Plan[]; partnerLevels?: PartnerLevel[];
   /** 3.0.8 : prix des invitations des hôtes et paliers dégressifs par commande. */
   invitationPriceUSD?: number; eventPublishFeeUSD?: number; invitationTiers?: Array<{ min: number; priceUSD: number }>;
-  /** Contrat, article 7.3 : part du solde reversable avant l'événement (organisateurs inscrits en ligne). */
+  /** 3.10.92 : paiement de publication d'un événement d'hôte, activé ou désactivé par l'Administrateur ou le Chef d'entreprise. */
+  publishFee?: PublishFeeStatus;
+  /** Contrat, article 7.3 : part du solde reversable avant l'événement (tous les organisateurs). */
   payoutBeforeEventPercent?: number;
   /** Comptes Mobile Money de l'entreprise (équipe et administrateur seulement). */
   momoAccounts?: MomoAccount[]; collectionOperator?: string; commissionOperator?: string;
@@ -205,6 +207,8 @@ export interface OnlineOrder {
 
 export interface OrderStats { paid: number; tickets: number; totalUSD: number; pending: number; failed: number; refund: number }
 
+export interface PublishFeeDecision { enabled: boolean; amountUSD: number; at: string; by: string; byId: string; byRole: string; quarter: string; window?: 'début' | 'fin'; outsideWindow?: boolean; confirmed?: boolean; reason?: string }
+export interface PublishFeeStatus { enabled: boolean; amountUSD: number; effectiveUSD: number; quarter: string; windowKind: 'début' | 'fin' | null; inWindow: boolean; dueNow: boolean; decision: PublishFeeDecision | null; history: PublishFeeDecision[] }
 export interface ServerState {
   version: number;
   orders?: OnlineOrder[];

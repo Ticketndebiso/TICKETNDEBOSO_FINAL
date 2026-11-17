@@ -11,7 +11,7 @@ import {
 import {
   CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
-  cancelEvent, cancelInvitation, createInvitations, INVITATION_TEMPLATES, invitationCardOf, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, stateFor, syncOfflineScans, updateEvent, updateSettings,
+  cancelEvent, cancelInvitation, createInvitations, INVITATION_TEMPLATES, invitationCardOf, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, setPublishFee, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
   setBrandLogo, setMomoAccounts, decideMomoChange, reconciliationCsv, setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
   TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, setObjectives, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
@@ -1744,6 +1744,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       ['POST', /^\/api\/deposits$/, (d, u, b) => recordCashDeposit(d, u, b)],
       ['PUT', /^\/api\/objectives$/, (d, u, b) => setObjectives(d, u, b)],
       ['PUT', /^\/api\/settings$/, (d, u, b) => updateSettings(d, u, b)],
+      // 3.10.92 : paiement de publication des hôtes, activé ou désactivé par l'Administrateur ou le Chef d'entreprise (double authentification reconfirmée).
+      ['PUT', /^\/api\/settings\/publish-fee$/, (d, u, b) => setPublishFee(d, u, b)],
     ];
     for (const [method, re, fn, after] of routes) {
       const match = re.exec(p);
@@ -1752,7 +1754,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const { user } = s;
         const body = await readBody(req);
         // Décision d'un reversement (argent), ou levée de la double authentification obligatoire.
-        if ((/^\/api\/(payouts|transfers|deposits)(\/|$)/.test(p) || /^\/api\/(orders|sales)\/[\w-]+\/refunded$/.test(p) || /^\/api\/events\/[\w-]+\/cancel$/.test(p)) || (p === '/api/settings' && (body.require2fa === false || body.financeEmail !== undefined))) requireConfirmed(s);
+        if ((/^\/api\/(payouts|transfers|deposits)(\/|$)/.test(p) || /^\/api\/(orders|sales)\/[\w-]+\/refunded$/.test(p) || /^\/api\/events\/[\w-]+\/cancel$/.test(p)) || (p === '/api/settings' && (body.require2fa === false || body.financeEmail !== undefined)) || p === '/api/settings/publish-fee') requireConfirmed(s);
         let result = await store.write(d => fn(d, d.users.find(x => x.id === user.id), body, match[1]));
         if (after) await after(result);
         if (user.role === 'agent') result = redactForAgent(result);

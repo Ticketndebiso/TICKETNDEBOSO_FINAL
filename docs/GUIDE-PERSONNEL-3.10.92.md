@@ -486,10 +486,12 @@ Chaque message affiche le nom, le sujet, la date, le texte et les moyens de rép
 | **Formules** | Pourcentage et description de « Concerts », « Concerts Pro », « Billetterie en ligne ». S'applique aux **nouveaux** événements ; ceux déjà créés gardent leur taux. Mettez le contrat (article 6.1) en cohérence. |
 | **Niveaux de partenariat** | Commission sur les événements du partenaire : Bronze, Argent, Or (8 / 7 / 5 % par défaut). |
 | **Reversements avant l'événement** (contrat, art. 7.3) | Part du solde reversable avant la date de l'événement pour tous les organisateurs et partenaires (50 % par défaut ; depuis la 3.10.92, y compris les comptes ouverts par l'administration) ; le reste couvre d'éventuels remboursements et devient reversable après l'événement. Le plafond est revérifié par l'Admin financier au moment du transfert. |
-| **Invitations des hôtes** | **Prix d'une invitation (QR code)** : 0,60 $ par défaut, entre 0,05 et 50 $ ; **frais de publication d'un événement** : 3 $ par défaut, 0 = gratuit ; **tarif dégressif** facultatif (5 paliers au plus, par commande). |
+| **Invitations des hôtes** | **Prix d'une invitation (QR code)** : 0,60 $ par défaut, entre 0,05 et 50 $ ; **frais de publication d'un événement** : 3 $ par défaut, 0 = gratuit (le montant se règle ici ; l'**activation** se décide dans *Revenus invitations*, voir ci-dessous) ; **tarif dégressif** facultatif (5 paliers au plus, par commande). |
 | **« Enregistrer »** | Les tarifs sont visibles tout de suite sur le site. |
 
 > **À savoir.** Un nouveau tarif ne s'applique qu'aux **commandes futures** ; les commandes déjà passées gardent leur prix du jour. Les événements déjà publiés ne repaient pas les frais de publication. Chaque changement est journalisé.
+
+> **Activer ou désactiver le paiement de publication (3 $) — Administrateur ou Chef d'entreprise, chaque début et chaque fin de trimestre.** Ouvrez **Revenus invitations** : la carte « Paiement de publication d'un événement » indique l'état (activé ou désactivé), le trimestre en cours et les décisions précédentes. Cliquez sur **Activer le paiement** ou **Désactiver le paiement** (motif facultatif), puis confirmez votre identité (mot de passe et code à 6 chiffres). Pendant les 15 premiers et les 15 derniers jours du trimestre, un bandeau orange vous rappelle de décider tant que rien n'a été décidé : si l'état convient, cliquez sur **Maintenir l'état actuel**. Désactivé, la publication est gratuite sur le site, dans la commande et chez l'hôte ; le montant est conservé. Les commerciaux, les financiers et les organisateurs n'ont pas accès à ce réglage.
 
 **e) Contrat et partenariat.**
 

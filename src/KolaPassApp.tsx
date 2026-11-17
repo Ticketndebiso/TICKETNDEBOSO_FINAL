@@ -261,6 +261,12 @@ export const KolaPassApp: React.FC = () => {
               onSignalEnd={eventId => mutate(() => op('POST', `/api/events/${eventId}/end`), 'Fin de l\'événement signalée : l\'administrateur va le déclarer clos.').catch(() => {})} />
           </div>
         )}
+        {(user.role === 'admin' || user.role === 'ceo') && state.settings.publishFee?.dueNow && tab !== 'inv-revenue' && (
+          <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
+            <span>{state.settings.publishFee.windowKind === 'début' ? 'Début' : 'Fin'} de trimestre ({state.settings.publishFee.quarter}) : décidez d'activer ou non le paiement de publication des événements d'hôtes.</span>
+            <button type="button" onClick={() => setTab('inv-revenue')} className="rounded bg-amber-700 px-2 py-1 text-white">Décider maintenant</button>
+          </div>
+        )}
         {tab === 'dashboard' ? (
           <DashboardView
             events={state.events} passes={state.passes} logs={state.logs} orders={state.orders || []}
@@ -281,7 +287,7 @@ export const KolaPassApp: React.FC = () => {
         ) : tab === 'invitations' ? (
           <InvitationsView state={state} onChanged={() => refresh(true)} onNotify={notify} />
         ) : tab === 'inv-revenue' ? (
-          <InvitationRevenueView onNotify={notify} />
+          <InvitationRevenueView onNotify={notify} publishFee={state.settings.publishFee} onChanged={() => refresh(true)} />
         ) : tab === 'kyc' ? (
           <KycReviewView onNotify={notify} />
         ) : tab === 'audit' ? (
