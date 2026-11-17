@@ -20,6 +20,7 @@
     "test:audit": "node server/tests/audit-final.test.mjs",
     "test:coherence": "node server/tests/coherence-3-10-92.test.mjs",
     "test:frais-publication": "node server/tests/frais-publication.test.mjs",
+    "test:tout": "node server/tests/tout.mjs",
     "test:journal": "node server/tests/journal-audit.test.mjs",
     "test:invitations": "node server/tests/invitations.test.mjs",
     "test:invitations-hotes": "node server/tests/invitations-hotes.test.mjs",
