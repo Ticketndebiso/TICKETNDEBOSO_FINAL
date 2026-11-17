@@ -226,7 +226,7 @@ La formule d'un organisateur est **fixée par l'administrateur** (proposée d'ap
 | Règle | Valeur |
 | --- | --- |
 | Prix d'une invitation | **0,60 $** par défaut ; réglable de 0,05 à 50 $, jusqu'à 5 paliers dégressifs |
-| Frais de publication d'un événement | **3 $**, une seule fois, avec la première commande (réglable de 0 à 50 $) |
+| Frais de publication d'un événement | **3 $** une seule fois avec la première commande, **désactivés par défaut** : l'Administrateur ou le Chef d'entreprise les active (début ou fin de trimestre) ; montant réglable de 0 à 50 $ |
 | Taille d'une commande | jusqu'à 300 invitations ; 3 000 invités par hôte ; 20 événements d'hôte |
 | Modèles de carte | **13** (dont Art Déco Or, Damas Bordeaux, Or et Noir) ; faire-part complet |
 | Réponse (RSVP) | échéance de 3 jours ; QR régénérable 3 fois |

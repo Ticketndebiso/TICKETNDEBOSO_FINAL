@@ -27,7 +27,7 @@ Restent à valider **en réel**, ce que ce test limité sert à faire : FlexPay 
 | Participants | 30 à 200 billets ou invitations |
 | Agents de contrôle | 2 ou 3, avec leur téléphone Android |
 | Argent | montants faibles ; premier paiement de 1 $ ou moins, fait par vous-même |
-| Invitations | 1 hôte pilote, 20 à 50 invitations : **3 $ de publication (une seule fois) + 0,60 $ par invitation** (pour 30 invitations : 3 + 18 = 21 $) |
+| Invitations | 1 hôte pilote, 20 à 50 invitations : **0,60 $ par invitation** (30 invitations : 18 $) ; si l'Administrateur ou le Chef d'entreprise a **activé le paiement de publication** (désactivé par défaut), **+ 3 $ une seule fois** (21 $) |
 | Reversement | un reversement d'essai de petit montant à la fin, pour tester les quatre validations |
 | Équipe d'astreinte | 1 personne technique joignable pendant l'événement |
 
@@ -75,7 +75,7 @@ Informez les participants qu'il s'agit d'une phase pilote (message SMS ou affich
 1. Ouvrez le site, créez le premier administrateur avec le `SETUP_CODE`, activez sa double authentification.
 2. Créez le Chef d'entreprise et l'Admin financier.
 3. Dans Finance, ouvrez « Modifier les comptes » et renseignez les **trois comptes Mobile Money** (numéro et titulaire pour M-Pesa, Orange Money, Airtel Money). Choisissez le compte d'encaissement des achats en ligne et le compte des commissions : ils doivent être sur deux opérateurs différents. Aucun versement n'est possible tant que les trois comptes ne sont pas configurés.
-4. Dans Administration → Tarifs et contact, vérifiez les commissions (8, 12 et 22 %), le **prix d'une invitation (0,60 $)** et les **frais de publication (3 $)**.
+4. Dans Administration → Tarifs et contact, vérifiez les commissions (8, 12 et 22 %), le **prix d'une invitation (0,60 $)** et les **frais de publication (3 $, désactivés par défaut : décidez de les activer ou non dans Revenus invitations)**.
 5. Créez l'organisateur pilote et validez son compte (KYC).
 6. Créez les comptes des agents et leur mot de passe provisoire.
 7. Faites une **sauvegarde** manuelle, copiez-la hors du serveur, puis testez sa restauration sur une autre machine.
@@ -118,7 +118,7 @@ Faites chaque scénario avec de vrais téléphones et notez le résultat.
 | 10 | Régénérer le QR d'une invitation, scanner l'ancien | L'ancien QR est refusé |
 | 11 | Couper le Wi-Fi du téléphone de l'agent | « CONNEXION REQUISE » (sauf si le hors ligne est autorisé pour l'événement) |
 | 12 | Se connecter avec 6 mauvais mots de passe | Limitation de débit, pas de blocage définitif du compte légitime |
-| 13 | Ouvrir « Revenus invitations » (Chef d'entreprise ou administrateur) après le paiement du scénario 3 | Revenu = 3 $ de publication + 0,60 $ × invitations payées ; l'événement et son créateur (nom, téléphone) apparaissent ; l'export CSV s'ouvre |
+| 13 | Ouvrir « Revenus invitations » (Chef d'entreprise ou administrateur) après le paiement du scénario 3 | Revenu = 3 $ de publication (si le paiement est activé) + 0,60 $ × invitations payées ; l'événement et son créateur (nom, téléphone) apparaissent ; l'export CSV s'ouvre |
 | 14 | Créer un compte client avec une adresse Gmail | Compte bloqué ; SMS reçu avec un code à 6 chiffres et e-mail reçu avec un lien ; code saisi puis « Confirmer » sur la page : l'achat devient possible |
 | 15 | Idem, puis « Vérifier avec Google » avec le compte Google de la même adresse | E-mail validé tout de suite (une autre adresse Google est refusée) ; le code SMS reste à saisir |
 | 16 | Dans l'espace hôte, essayer de payer sans avoir coché « J'ai vérifié l'aperçu » | Paiement impossible tant que la case n'est pas cochée |
@@ -188,7 +188,7 @@ Si un paiement réel n'est pas confirmé ou n'émet pas le billet, **arrêtez** 
 - **Surveillez le crédit SMS** : sans SMS, ni vérification de compte ni envoi des invitations. Prévoyez 3 à 4 SMS par invitation (lien, rappel, éventuelle régénération).
 - **Invitations sans compte** : le risque d'abus (créations en masse) est limité par des plafonds, le paiement préalable et la purge à 24 h. Pendant le pilote, surveillez le nombre d'hôtes non payés dans le tableau de bord ; si un abus apparaît, ajoutez un code SMS avant paiement.
 - **Remboursements** : décidez avant le pilote de la règle (les invitations émises ne sont pas remboursées ; l'annulation d'un événement rembourse les billets). Affichez-la sur la page Tarifs.
-- **Frais de publication** : expliquez à l'hôte pilote que les 3 $ sont dus une seule fois par événement, avec la première commande, et qu'ils ne sont pas remboursés.
+- **Frais de publication** : si le paiement de publication est activé, expliquez à l'hôte pilote que les 3 $ sont dus une seule fois par événement, avec la première commande, et qu'ils ne sont pas remboursés.
 - **Mises à jour** : n'installez aucune mise à jour dans les 48 h avant l'événement. Pour le reste, utilisez `deploy/mettre-a-jour.sh` (sauvegarde et retour arrière automatiques).
 - **Sauvegardes** : une avant l'événement, une juste après, une copie hors serveur à chaque fois.
 - **Vos propres outils de contrôle** : donnez-leur un nom de navigateur normal pour qu'ils ne soient pas bloqués par la protection anti-copie.
@@ -214,7 +214,7 @@ Si un paiement réel n'est pas confirmé ou n'émet pas le billet, **arrêtez** 
 | Doubles entrées constatées au portique | 0 |
 | Écart entre relevé FlexPay et rapprochement | 0 |
 | Revenu affiché dans « Revenus invitations » = paiements FlexPay d'invitations (publication comprise) | écart 0 |
-| Frais de publication demandés une seule fois par événement | oui |
+| Frais de publication demandés une seule fois par événement (s'ils sont activés) | oui |
 | SMS d'invitation reçus dans les 2 minutes | 95 % ou plus |
 | Reversement d'essai passé par les 4 étapes, avec référence du transfert | oui |
 | Incidents bloquants non résolus | 0 |

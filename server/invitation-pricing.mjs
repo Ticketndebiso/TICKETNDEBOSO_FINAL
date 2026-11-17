@@ -26,8 +26,8 @@ export function invitationPricing(settings = {}) {
   return { baseUSD, tiers, publishFeeUSD: publishFeeEnabled ? publishFeeAmountUSD : 0, publishFeeAmountUSD, publishFeeEnabled };
 }
 
-/** Le paiement de publication est-il actif ? Actif par défaut (comportement d'avant l'interrupteur). */
-export function publishFeeIsEnabled(settings = {}) { return settings?.eventPublishFeeEnabled !== false; }
+/** Le paiement de publication est-il actif ? Désactivé par défaut : l'Administrateur ou le Chef d'entreprise l'active (début ou fin de trimestre). */
+export function publishFeeIsEnabled(settings = {}) { return settings?.eventPublishFeeEnabled === true; }
 
 const KINSHASA_OFFSET_MS = 3600_000; // UTC+1 toute l'année (pas d'heure d'été)
 export const PUBLISH_FEE_REVIEW_DAYS = 15; // fenêtre de décision : les 15 premiers et les 15 derniers jours du trimestre

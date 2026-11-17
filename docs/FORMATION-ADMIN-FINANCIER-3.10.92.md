@@ -547,7 +547,7 @@ Réussite : **16 points sur 20** ou plus, et aucune erreur de séparation des r�
 | Sujet | Valeur par défaut en 3.10.92 |
 | ------------------------------------ | ---------------------------------------------------------------- |
 | Invitation numérique (QR code) | 0,60 $ (entre 0,05 et 50 $) ; pas de remboursement des invitations payées |
-| Publication d'un événement par un hôte | 3 $ une seule fois, avec la première commande (0 = gratuit) ; activé ou désactivé par l'Administrateur ou le Chef d'entreprise en début ou fin de trimestre |
+| Publication d'un événement par un hôte | 3 $ une seule fois, avec la première commande (0 = gratuit) ; **désactivé par défaut**, activé ou désactivé par l'Administrateur ou le Chef d'entreprise en début ou fin de trimestre |
 | Formules | Billetterie en ligne 8 % · Concerts 12 % · Concerts Pro 22 % |
 | Partenaires Bronze / Argent / Or | 8 / 7 / 5 % |
 | Part reversable avant l'événement (tous les organisateurs, 3.10.92) | 50 % |

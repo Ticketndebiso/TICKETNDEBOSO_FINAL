@@ -575,7 +575,7 @@ Audit de la logique des paiements, reversements, billets et comptes, suivi de co
 | 29 | Le transfert ne revérifiait rien après la demande | paiement vers d'anciennes coordonnées, d'un événement plus clos ou d'un compte devenu non validé | revérification complète au moment du transfert |
 | 30 | « Solde attendu » ambigu (comptait les espèces non déposées) | écart apparent avec le relevé Mobile Money | solde réel (espèces déposées) affiché à côté |
 | 31 | Rappel FlexPay et sceaux acceptés sans clé de chiffrement | contrôle d'intégrité inopérant si la clé disparaît | refusés en exploitation |
-| 32 | Le paiement de publication (3 $) ne pouvait être supprimé que par une modification de tarif réservée à l'administrateur, sans cadre | décision commerciale sans contre-pouvoir ni trace de période | interrupteur réservé à l'Administrateur et au Chef d'entreprise, confirmation d'identité, journal d'audit, historique, rappel de début et de fin de trimestre ; refusé aux autres rôles |
+| 32 | Le paiement de publication (3 $) ne pouvait être supprimé que par une modification de tarif réservée à l'administrateur, sans cadre | décision commerciale sans contre-pouvoir ni trace de période | interrupteur **désactivé par défaut**, réservé à l'Administrateur et au Chef d'entreprise, confirmation d'identité, journal d'audit, historique, rappel de début et de fin de trimestre ; refusé aux autres rôles |
 
 Constats examinés et **maintenus tels quels** : la reprise d'un compte jamais vérifié à l'inscription reste possible mais n'intervient qu'après un délai, sans commande ni événement, et seulement si la vérification est active ; la double authentification ne s'impose pas aux clients (acheteurs), mais les actions sensibles (remboursement) demandent une confirmation.
 

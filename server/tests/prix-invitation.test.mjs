@@ -2,7 +2,7 @@
 // Autonome : TNB_VERIFY_TRACKING=1 node server/tests/prix-invitation.test.mjs
 import { readFileSync } from 'node:fs';
 import { createPaymentProvider } from '../payments.mjs';
-import { updateSettings } from '../kolapass.mjs';
+import { updateSettings, setPublishFee } from '../kolapass.mjs';
 import { invitationPricing, unitPriceFor, cleanInvitationPricing } from '../invitation-pricing.mjs';
 import { bootApp, check, finish } from './qa-outils.mjs';
 
@@ -10,7 +10,7 @@ const fail = m => { const e = new Error(m); e.status = 400; throw e; };
 const clean = (b, cur = {}) => { try { return cleanInvitationPricing(b, cur, fail); } catch (e) { return { error: e.message }; } };
 
 // ----- Module pur -----
-check(invitationPricing({}).baseUSD === 0.6 && invitationPricing({}).publishFeeUSD === 3 && invitationPricing(undefined).tiers.length === 0, 'sans réglage : 0,60 $, 3 $ de publication et aucun palier');
+check(invitationPricing({}).baseUSD === 0.6 && invitationPricing({}).publishFeeUSD === 0 && invitationPricing({}).publishFeeAmountUSD === 3 && invitationPricing(undefined).tiers.length === 0, 'sans réglage : 0,60 $, paiement de publication désactivé (montant 3 $ prêt) et aucun palier');
 check(invitationPricing({ invitationPriceUSD: 'abc' }).baseUSD === 0.6 && invitationPricing({ invitationPriceUSD: 9999 }).baseUSD === 0.6, 'réglage corrompu : retour au prix par défaut');
 const pr = { baseUSD: 0.6, tiers: [{ min: 100, priceUSD: 0.5 }, { min: 300, priceUSD: 0.4 }] };
 check(unitPriceFor(pr, 1) === 0.6 && unitPriceFor(pr, 99) === 0.6 && unitPriceFor(pr, 100) === 0.5 && unitPriceFor(pr, 299) === 0.5 && unitPriceFor(pr, 300) === 0.4, 'palier le plus élevé atteint');
@@ -43,7 +43,11 @@ const guests = n => Array.from({ length: n }, (_, i) => ({ name: `Invité ${i + 
 
 check(admin(), 'un administrateur existe pour le test');
 let cfg = await call('GET', '/api/public/invitations/config');
-check(cfg.json.priceUSD === 0.6 && cfg.json.publishFeeUSD === 3 && cfg.json.priceTiers.length === 0, 'par défaut : 0,60 $ l\'invitation et 3 $ de publication, affichés à tout le monde', cfg.json);
+check(cfg.json.priceUSD === 0.6 && cfg.json.publishFeeUSD === 0 && cfg.json.priceTiers.length === 0, 'par défaut : 0,60 $ l\'invitation, publication gratuite (paiement désactivé)', cfg.json);
+const eAct = await store.write(d => setPublishFee(d, d.users.find(u => u.role === 'admin'), { enabled: true })).then(() => null, e => e);
+check(!eAct, 'l\'administrateur active le paiement de publication', eAct?.message);
+cfg = await call('GET', '/api/public/invitations/config');
+check(cfg.json.publishFeeUSD === 3, 'activé : 3 $ de publication affichés à tout le monde', cfg.json);
 
 // --- Publication d'un événement (3 $) ajoutée à la première commande ---
 const h1 = await start('Papa Un', '0812345601'); const T1 = h1.json.token; const E1 = h1.json.eventId;

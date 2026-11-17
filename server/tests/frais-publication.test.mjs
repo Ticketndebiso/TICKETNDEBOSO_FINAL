@@ -28,12 +28,14 @@ check(quarterInfo(q4.start + 15 * DAY - 1).windowKind === 'début' && quarterInf
 check(quarterInfo(q4.end - 15 * DAY - 1).windowKind === null && quarterInfo(q4.end - 15 * DAY).windowKind === 'fin', 'la fenêtre de fin s\'ouvre 15 jours avant la fin');
 for (const [m, l] of [['2027-01-10', 'T1 2027'], ['2027-04-10', 'T2 2027'], ['2027-07-10', 'T3 2027'], ['2027-10-10', 'T4 2027']]) check(quarterInfo(at(`${m}T12:00:00+01:00`)).label === l, `${m} : ${l}`);
 
-// ----- Réglage : actif par défaut, montant conservé quand il est désactivé -----
-check(publishFeeIsEnabled({}) && publishFeeIsEnabled(undefined) && invitationPricing({}).publishFeeUSD === 3, 'par défaut : paiement de publication actif (3 $) — comportement d\'avant l\'interrupteur');
+// ----- Réglage : désactivé par défaut, montant conservé quand il est désactivé -----
+check(!publishFeeIsEnabled({}) && !publishFeeIsEnabled(undefined) && invitationPricing({}).publishFeeUSD === 0 && invitationPricing({}).publishFeeAmountUSD === 3, 'par défaut : paiement de publication DÉSACTIVÉ (0 $ effectif), montant de 3 $ prêt pour l\'activation')
+check(invitationPricing({ eventPublishFeeEnabled: true }).publishFeeUSD === 3 && publishFeeIsEnabled({ eventPublishFeeEnabled: true }), 'activé explicitement : 3 $');
+check(!publishFeeIsEnabled({ eventPublishFeeEnabled: 'true' }) && !publishFeeIsEnabled({ eventPublishFeeEnabled: 1 }), 'seule la valeur true active (une valeur douteuse reste désactivée)');
 const off = invitationPricing({ eventPublishFeeEnabled: false, eventPublishFeeUSD: 4 });
 check(off.publishFeeUSD === 0 && off.publishFeeAmountUSD === 4 && off.publishFeeEnabled === false, 'désactivé : frais effectifs 0 $, montant configuré (4 $) conservé', off);
 let st = publishFeeStatus({}, at('2026-11-17T12:00:00Z'));
-check(st.dueNow === false && st.enabled && st.amountUSD === 3 && st.quarter === 'T4 2026', 'mi-trimestre : aucun rappel', st);
+check(st.dueNow === false && st.enabled === false && st.amountUSD === 3 && st.effectiveUSD === 0 && st.quarter === 'T4 2026', 'mi-trimestre : désactivé par défaut, aucun rappel', st);
 st = publishFeeStatus({}, at('2026-10-03T12:00:00Z'));
 check(st.dueNow === true && st.windowKind === 'début', 'début de trimestre sans décision : à décider', st);
 st = publishFeeStatus({ publishFeeDecision: { enabled: true, at: '2026-10-02T09:00:00Z' } }, at('2026-10-03T12:00:00Z'));
@@ -61,54 +63,62 @@ const start = () => { seq++; return call('POST', '/api/public/invitations/start'
 const orderOf = async n => { const h = await start(); const o = await call('POST', `/api/host/events/${h.json.eventId}/orders`, { mode: 'individual', template: 'mariage-royal', guests: Array.from({ length: n }, (_, i) => ({ name: `Invité ${i + 1}`, phone: `08${String(10000000 + i + seq * 100).slice(0, 8)}` })) }, h.json.token); return o.json.order; };
 
 let cfg = await call('GET', '/api/public/invitations/config');
-check(cfg.json.publishFeeUSD === 3, 'par défaut : le catalogue public annonce 3 $ de publication', cfg.json);
+check(cfg.json.publishFeeUSD === 0, 'par défaut : le catalogue public n\'annonce aucun frais de publication', cfg.json);
 let o = await orderOf(2);
-check(o.publishFeeUSD === 3 && o.totalUSD === 4.2, 'par défaut : la première commande porte les 3 $ (3 + 2 × 0,60 = 4,20 $)', o);
+check(o.publishFeeUSD === 0 && o.totalUSD === 1.2, 'par défaut : la première commande ne porte que les invitations (2 × 0,60 = 1,20 $)', o);
 
 // Habilitations
 const stateAs = async c => (await c('GET', '/api/state')).json;
 const sAdmin = await stateAs(admin);
-check(sAdmin?.settings?.publishFee?.enabled === true && sAdmin.settings.publishFee.amountUSD === 3, 'l\'état de l\'administrateur contient l\'état du paiement de publication', sAdmin?.settings?.publishFee);
+check(sAdmin?.settings?.publishFee?.enabled === false && sAdmin.settings.publishFee.amountUSD === 3, 'l\'état de l\'administrateur contient l\'état du paiement de publication', sAdmin?.settings?.publishFee);
 const sCeo = await stateAs(team.ceo);
-check(sCeo?.settings?.publishFee?.enabled === true, 'l\'état du Chef d\'entreprise le contient aussi');
+check(sCeo?.settings?.publishFee?.enabled === false, 'l\'état du Chef d\'entreprise le contient aussi');
 const { c: orga } = await createOrganizer(admin, () => client(B), { name: 'Orga Frais', organizationName: 'Structure Frais', phone: '0813000099', email: `frais.${Date.now().toString(36)}@ex.cd` });
 const sOrga = await stateAs(orga);
 check(!sOrga?.settings?.publishFee, 'l\'organisateur ne voit pas ce réglage');
 for (const [who, c] of [['Responsable commercial', team.commercial], ['Admin financier', team.finance], ['organisateur', orga]]) {
-  const r = await c('PUT', '/api/settings/publish-fee', { enabled: false });
+  const r = await c('PUT', '/api/settings/publish-fee', { enabled: true });
   check(r.status === 403, `${who} : refusé (403)`, r);
 }
-check((await client(B)('PUT', '/api/settings/publish-fee', { enabled: false })).status === 401, 'sans connexion : refusé (401)');
+check((await client(B)('PUT', '/api/settings/publish-fee', { enabled: true })).status === 401, 'sans connexion : refusé (401)');
 check(store.read().settings.eventPublishFeeEnabled === undefined, 'les refus n\'ont rien modifié');
 
 // Entrées invalides et doublon
 for (const body of [{}, { enabled: 'oui' }, { enabled: 1 }, { enabled: null }]) check((await team.ceo('PUT', '/api/settings/publish-fee', body)).status === 400, `corps invalide refusé : ${JSON.stringify(body)}`);
-let r = await team.ceo('PUT', '/api/settings/publish-fee', { enabled: true });
-check(r.status === 409, 'déjà activé et rien ne change : 409', r.json);
+let r = await team.ceo('PUT', '/api/settings/publish-fee', { enabled: false });
+check(r.status === 409, 'déjà désactivé et rien ne change : 409', r.json);
 r = await team.ceo('PUT', '/api/settings/publish-fee', { enabled: true, amountUSD: 99 });
 check(r.status === 400, 'montant hors limites refusé', r.json);
 
 // Confirmation d'identité
 await store.write(d => { for (const s of d.sessions) s.confirmedAt = Date.now() - 6 * 60_000; });
-r = await team.ceo('PUT', '/api/settings/publish-fee', { enabled: false });
+r = await team.ceo('PUT', '/api/settings/publish-fee', { enabled: true });
 check(r.status === 403 && r.json?.needConfirm === true, 'sans confirmation d\'identité récente : demandée (needConfirm)', r);
 check(store.read().settings.eventPublishFeeEnabled === undefined, 'rien n\'est modifié tant que l\'identité n\'est pas confirmée');
 await store.write(d => { for (const s of d.sessions) s.confirmedAt = Date.now(); });
 
-// Le Chef d'entreprise désactive
-r = await team.ceo('PUT', '/api/settings/publish-fee', { enabled: false, reason: 'Promotion de fin de trimestre' });
-check(r.status === 200 && r.json?.result?.enabled === false && r.json?.result?.effectiveUSD === 0 && r.json?.result?.amountUSD === 3, 'le Chef d\'entreprise désactive : frais effectifs 0 $, montant 3 $ gardé', r.json);
-check(r.json?.result?.decision?.byRole === 'ceo' && r.json?.result?.decision.reason === 'Promotion de fin de trimestre' && r.json?.result?.decision.quarter === quarterInfo().label, 'décision enregistrée : qui, rôle, trimestre, motif', r.json?.result?.decision);
-check(store.read().audit.some(a => /Paiement de publication désactivé/.test(JSON.stringify(a))), 'journal d\'audit : désactivation');
+// Le Chef d'entreprise active
+r = await team.ceo('PUT', '/api/settings/publish-fee', { enabled: true, reason: 'Début de trimestre : lancement des frais' });
+check(r.status === 200 && r.json?.result?.enabled === true && r.json?.result?.effectiveUSD === 3 && r.json?.result?.amountUSD === 3, 'le Chef d\'entreprise active : 3 $ en vigueur', r.json);
+check(r.json?.result?.decision?.byRole === 'ceo' && r.json?.result?.decision.reason === 'Début de trimestre : lancement des frais' && r.json?.result?.decision.quarter === quarterInfo().label, 'décision enregistrée : qui, rôle, trimestre, motif', r.json?.result?.decision);
+check(store.read().audit.some(a => /Paiement de publication activé/.test(JSON.stringify(a))), 'journal d\'audit : activation');
+cfg = await call('GET', '/api/public/invitations/config');
+check(cfg.json.publishFeeUSD === 3, 'catalogue public : 3 $ de publication annoncés', cfg.json);
+o = await orderOf(2);
+check(o.publishFeeUSD === 3 && o.totalUSD === 4.2, 'première commande d\'un nouvel événement : 3 $ + 2 × 0,60 = 4,20 $', o);
+check(((await stateAs(admin)).settings.publishFee.enabled === true), 'l\'administrateur voit l\'état activé');
+r = await team.ceo('PUT', '/api/settings/publish-fee', { enabled: true });
+check(r.status === 409, 'activer à nouveau : 409');
+
+// L'administrateur désactive (montant conservé)
+r = await admin('PUT', '/api/settings/publish-fee', { enabled: false });
+check(r.status === 200 && r.json?.result?.enabled === false && r.json?.result?.effectiveUSD === 0 && r.json?.result?.amountUSD === 3 && r.json?.result?.decision.byRole === 'admin', 'l\'administrateur désactive : 0 $ effectif, montant 3 $ gardé', r.json);
 cfg = await call('GET', '/api/public/invitations/config');
 check(cfg.json.publishFeeUSD === 0, 'catalogue public : plus de ligne de publication (0 $)', cfg.json);
 o = await orderOf(2);
-check(o.publishFeeUSD === 0 && o.totalUSD === 1.2, 'nouvelle commande : seulement les invitations (2 × 0,60 = 1,20 $)', o);
-check(((await stateAs(admin)).settings.publishFee.enabled === false), 'l\'administrateur voit l\'état désactivé');
-r = await team.ceo('PUT', '/api/settings/publish-fee', { enabled: false });
-check(r.status === 409, 'désactiver à nouveau : 409');
+check(o.publishFeeUSD === 0 && o.totalUSD === 1.2, 'nouvelle commande : seulement les invitations (1,20 $)', o);
 
-// L'administrateur réactive (montant conservé)
+// L'administrateur réactive
 r = await admin('PUT', '/api/settings/publish-fee', { enabled: true });
 check(r.status === 200 && r.json?.result?.enabled && r.json?.result?.effectiveUSD === 3 && r.json?.result?.decision.byRole === 'admin', 'l\'administrateur réactive : 3 $ rétablis', r.json);
 cfg = await call('GET', '/api/public/invitations/config');
@@ -128,9 +138,9 @@ check(r.status === 200 && r.json?.result?.effectiveUSD === 3, 'retour à 3 $');
 
 // Historique
 const hist = store.read().settings.publishFeeHistory;
-check(Array.isArray(hist) && hist.length === 5 && hist[0].enabled === true && hist.at(-1).byRole === 'ceo', 'historique : 5 décisions, la plus récente en tête', hist.map(h => `${h.byRole}:${h.enabled}`));
+check(Array.isArray(hist) && hist.length === 6 && hist[0].enabled === true && hist.at(-1).byRole === 'ceo', 'historique : 6 décisions, la plus récente en tête', hist.map(h => `${h.byRole}:${h.enabled}`));
 const audits = store.read().audit.filter(a => /Paiement de publication/.test(JSON.stringify(a)));
-check(audits.length === 5, 'chaque décision est dans le journal d\'audit', audits.length);
+check(audits.length === 6, 'chaque décision est dans le journal d\'audit', audits.length);
 
 // Les anciennes commandes gardent leur prix ; un événement déjà publié ne repaie pas
 const oldOrders = store.read().orders.filter(x => x.kind === 'invitations');
