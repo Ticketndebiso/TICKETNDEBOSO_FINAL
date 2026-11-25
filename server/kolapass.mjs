@@ -2774,6 +2774,7 @@ export function eventDossier(db, u, eventId) {
   requireRole(u, ...DOSSIER_ROLES);
   const ev = findEvent(db, eventId);
   if (u.role === 'organizer' && ev.ownerId !== u.id) throw new HttpError(403, 'Vous ne pouvez ouvrir que le dossier de vos événements.');
+  if (u.role === 'organizer' && organizerStatusOf(u) !== 'approved') throw new HttpError(403, organizerStatusOf(u) === 'suspended' ? 'Compte organisateur suspendu : dossier indisponible, contactez l\'administrateur.' : 'Compte organisateur pas encore validé par l\'administrateur : dossier indisponible.');
   const admins = adminIds(db);
   const now = Date.now();
   const money = x => round2(x);

@@ -97,4 +97,15 @@ check(!/Client Guichet/.test(JSON.stringify(c2)), 'annulé : le nom de l\'achete
 const f2 = (await get(team.finance, ev2.id)).json.result;
 check(f2.refunds.items[0]?.userName === 'Client Guichet', 'annulé : l\'Admin financier voit le nom pour rembourser');
 
+// Compte organisateur suspendu ou pas encore validé : dossier refusé, rétabli à la validation
+for (const status of ['suspended', 'pending']) {
+  if (status === 'pending') await admin('PATCH', `/api/organizers/${A.id}`, { status });
+  else await store.write(d => { d.users.find(x => x.id === A.id).organizerStatus = status; }); // la suspension réelle ferme aussi les sessions
+  r = await get(A.c);
+  check(r.status === 403 && /pas encore validé|suspendu/.test(r.json.error || ''), `organisateur « ${status} » : dossier refusé`, r.json);
+  r = await get(team.ceo); check(r.status === 200, `organisateur « ${status} » : l'équipe garde l'accès au dossier`);
+}
+await store.write(d => { d.users.find(x => x.id === A.id).organizerStatus = 'approved'; });
+r = await get(A.c); check(r.status === 200, 'organisateur revalidé : dossier de nouveau ouvert', r.json);
+
 finish();
