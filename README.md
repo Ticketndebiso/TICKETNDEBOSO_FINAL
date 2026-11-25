@@ -39,6 +39,14 @@ Guide d'utilisation illustré (Word et PowerPoint ; pour le personnel, voir le G
 
 La page publique des invitations annonce les frais de publication (3 $, une seule fois) **lorsqu'ils sont activés** (ils sont désactivés par défaut) et les textes de paiement des acheteurs ne citent plus que M-Pesa, Orange Money et Airtel Money.
 
+## Nouveautés 3.10.92 (suite) — dossier de l'événement
+
+- **Un clic sur un événement, en cours ou passé, ouvre son dossier** pour l'administrateur, le Chef d'entreprise, l'Admin financier, le Responsable commercial et l'organisateur (les siens seulement). Sept rubriques : **Résumé** (chiffres clés, remplissage, points d'attention), **Ventes** (par canal : en ligne, guichet de l'administration, guichet de l'organisateur ; par catégorie ; paiements en ligne par moyen), **Portiques** (entrées par porte, doublons, liste noire, saisies manuelles, scans hors ligne, affluence par heure), **Commissions** de l'événement, **Reversements** (chaque demande avec son circuit de validation en quatre étapes et ce qui reste à faire), **Remboursements et espèces** (événement annulé, espèces du guichet versées ou non), **Historique** (chronologie et, pour l'administrateur et le Chef d'entreprise, journal d'audit de l'événement).
+- **Où cliquer** : onglet « Dossiers des événements » (administrateur, organisateur) ou « Événements en cours et passés » (équipe) ; bouton « Ouvrir le dossier » sur chaque carte d'événement ; titre de l'événement dans « Ce que Ticket Nde Biso doit » (organisateur) et dans les sommes dues de l'onglet Finance.
+- **Calculé par le serveur** (`GET /api/events/:id/dossier`) : l'équipe de validation n'a toujours ni billets, ni commandes, ni journal de scans en mémoire. Aucun nom, téléphone ni QR code d'acheteur n'est transmis à l'équipe (noms complets seulement pour l'Admin financier, pour rembourser) ; comptes de destination masqués sauf pour l'Admin financier ; un organisateur ne peut pas ouvrir le dossier d'un autre (403).
+- **Commissions** : celles de l'événement sont calculées sur ses ventes ; les virements de commissions vers le compte des commissions restent globaux (Finance → Trésorerie).
+- **Nouvelle suite** `server/tests/dossier-evenement.test.mjs` (`npm run test:dossier`, 39 vérifications). Version affichée inchangée : **3.10.92**.
+
 ## Nouveautés 3.10.92 (suite) — cohérence et sécurité de l'argent (audit du 16 novembre 2026)
 
 - **Report de date encadré** : avec des billets vendus, l'organisateur reporte de 365 jours au plus d'un coup et au plus 3 fois (l'administrateur peut déroger) ; l'historique des reports est conservé. La date d'un événement **clos, dont la fin est signalée, ou annulé** ne peut plus changer (sinon un événement clos reporté dans le futur retardait les remboursements et contournait la logique du plafond d'avant événement).
@@ -99,7 +107,7 @@ L'hôte peut désormais composer, en plus de la carte QR, une **page d'invitatio
 
 ## Nouveautés 3.0.1 — test global final, sécurité des données, capacité et performance
 
-- **Test global** : 43 suites autonomes, **1 933 vérifications, 0 échec** (l'API, Android et MySQL se rejouent en CI).
+- **Test global** : 52 suites autonomes (dont `dossier-evenement`), **0 échec** (l'API, Android et MySQL se rejouent en CI).
 - **Capacité et performance** (`npm run test:capacite`) : environ 1 500 lectures/s, 23 connexions/s sur 2 cœurs (hachage volontairement lent), 600 à 870 commandes/s, 150 acheteurs pour 100 places sans survente, 50 000 billets en base (15 à 28 Mo, rechargement 0,3 s). Dimensionnement conseillé dans [docs/PRODUCTION.md](docs/PRODUCTION.md) (7 bis).
 - **Correction** : les rappels FlexPay arrivés en pic (au-delà de 3 simultanés) étaient abandonnés puis rattrapés 30 s plus tard ; ils sont maintenant mis en file et traités 3 par 3, et le balayage de fond vérifie 60 commandes par passage (avant : 20). Test : 100 billets émis sur 100 (avant : 26 en 10 s).
 - **Sécurité des données** : audit final dans [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md) (3 septies) ; surveillance automatique des dépendances (`.github/dependabot.yml`) ; risque à traiter : générer le fichier `package-lock.json`.

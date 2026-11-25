@@ -22,6 +22,8 @@ interface Props {
   /** Administrateur : déclare l'événement clos. */
   onClose?: (eventId: string) => Promise<unknown> | void;
   onDeposit?: (eventId: string, amountUSD: number, reference: string) => Promise<unknown> | void;
+  /** 3.10.92 : ouvre le dossier complet de l'événement (ventes, portiques, commissions, reversements, clôture). */
+  onOpenEvent?: (eventId: string) => void;
 }
 
 // Couleurs de statut (lisibles, distinctes en daltonisme) : reversé, en validation, reste dû.
@@ -66,7 +68,7 @@ const Closure: React.FC<{ r: DuesRow; forOrganizer: boolean }> = ({ r, forOrgani
   return <p className="flex items-center gap-1.5 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-700"><Clock className="h-3.5 w-3.5 shrink-0" /> {past ? (r.needsAuthorSignal ? (forOrganizer ? 'Événement passé : signalez sa fin pour demander votre reversement.' : 'Événement passé : fin pas encore signalée par l\'organisateur.') : 'Événement passé : à déclarer clos par l\'administrateur.') : 'Événement à venir : reversement possible après sa clôture.'}</p>;
 };
 
-export const DuesSection: React.FC<Props> = ({ dues, money, mode, financeEmail, busy, onRequest, onDeposit, onSignalEnd, onClose }) => {
+export const DuesSection: React.FC<Props> = ({ dues, money, mode, financeEmail, busy, onRequest, onDeposit, onSignalEnd, onClose, onOpenEvent }) => {
   const [ask, setAsk] = useState<{ eventId: string; amount: string } | null>(null);
   const [dep, setDep] = useState<{ eventId: string; amount: string; reference: string } | null>(null);
   const [filter, setFilter] = useState('');
@@ -116,7 +118,9 @@ export const DuesSection: React.FC<Props> = ({ dues, money, mode, financeEmail, 
               <li key={r.eventId} className="min-w-0 space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-3 sm:p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-black text-slate-950">{r.title}</p>
+                    {onOpenEvent
+                      ? <button type="button" onClick={() => onOpenEvent(r.eventId)} aria-label={`Ouvrir le dossier de l'événement ${r.title}`} className="block max-w-full truncate text-left text-sm font-black text-slate-950 underline decoration-sky-400 decoration-2 underline-offset-2 hover:text-sky-800">{r.title}</button>
+                      : <p className="truncate text-sm font-black text-slate-950">{r.title}</p>}
                     <p className="truncate text-[11px] text-slate-500">{r.code} · {new Date(r.eventDate).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })}{forOrganizer ? '' : ` · ${r.organizerName}`} · commission {r.commissionRatePercent} %</p>
                   </div>
                   <div className="shrink-0 text-right">

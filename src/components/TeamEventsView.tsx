@@ -9,6 +9,8 @@ import type { TicketingEvent } from '../types';
 interface Props {
   state: ServerState;
   money: (usd: number) => string;
+  /** 3.10.92 : ouvre le dossier complet de l'événement ; sans lui, le clic ouvre l'aperçu public. */
+  onOpenDossier?: (eventId: string) => void;
 }
 
 const HOUR = 3600_000;
@@ -88,7 +90,7 @@ const EventPreview: React.FC<{ ev: TicketingEvent; due?: Dues['events'][number];
   );
 };
 
-export const TeamEventsView: React.FC<Props> = ({ state, money }) => {
+export const TeamEventsView: React.FC<Props> = ({ state, money, onOpenDossier }) => {
   const [view, setView] = useState<'current' | 'past'>('current');
   const [q, setQ] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -136,7 +138,7 @@ export const TeamEventsView: React.FC<Props> = ({ state, money }) => {
             const d = dueOf(e.id);
             return (
               <li key={e.id} className="min-w-0">
-               <div role="button" tabIndex={0} aria-label={`Ouvrir l'aperçu de l'événement ${e.title}`} onClick={() => setOpenId(e.id)} onKeyDown={k => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); setOpenId(e.id); } }} className="h-full min-w-0 cursor-pointer space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5 transition hover:border-sky-400 hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600">
+               <div role="button" tabIndex={0} aria-label={onOpenDossier ? `Ouvrir le dossier de l'événement ${e.title}` : `Ouvrir l'aperçu de l'événement ${e.title}`} onClick={() => (onOpenDossier ? onOpenDossier(e.id) : setOpenId(e.id))} onKeyDown={k => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); if (onOpenDossier) onOpenDossier(e.id); else setOpenId(e.id); } }} className="h-full min-w-0 cursor-pointer space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 p-3.5 transition hover:border-sky-400 hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-black text-slate-950">{e.title}</p>
@@ -156,7 +158,10 @@ export const TeamEventsView: React.FC<Props> = ({ state, money }) => {
                 </dl>
                 {e.cancelled && <p className="text-[10px] font-semibold text-rose-800">Annulé : {e.cancelled.reason}. Acheteurs remboursés, aucun reversement.</p>}
                 {e.closed && <p className="flex items-center gap-1 text-[10px] text-slate-500"><CheckCircle2 className="h-3 w-3" /> Fin signalée par {e.endSignaled?.by || '—'} · clos par {e.closed.by}</p>}
-                <p className="text-[10px] font-bold text-sky-800">Cliquer pour ouvrir l'aperçu</p>
+                <p className="flex items-center justify-between gap-2 text-[10px] font-bold text-sky-800">
+                  <span>{onOpenDossier ? 'Cliquer pour ouvrir le dossier' : 'Cliquer pour ouvrir l\'aperçu'}</span>
+                  {onOpenDossier && <button type="button" onClick={x => { x.stopPropagation(); setOpenId(e.id); }} className="rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-100">Aperçu public</button>}
+                </p>
                </div>
               </li>
             );

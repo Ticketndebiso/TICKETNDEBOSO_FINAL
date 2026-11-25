@@ -2758,5 +2758,181 @@ export function updateDocuments(db, admin, body) {
   return documentsOf(db);
 }
 
+// ---------------------------------------------------------------------------
+// Dossier d'événement (3.10.92) : toute l'administration d'un événement en un seul écran
+// ---------------------------------------------------------------------------
+/** Rôles qui ouvrent le dossier d'un événement : l'équipe de gestion (tous les événements) et l'organisateur (les siens). */
+export const DOSSIER_ROLES = ['admin', 'ceo', 'finance', 'commercial', 'organizer'];
+/**
+ * Dossier d'un événement, calculé côté serveur en chiffres agrégés : ventes par canal et par catégorie, entrées aux
+ * portiques, commissions, reversements (avec leur circuit de validation), remboursements, espèces du guichet,
+ * clôture, alertes. Les rôles d'équipe ne reçoivent ni billets, ni commandes, ni journal de scans (confidentialité,
+ * voir stateFor) : tout est calculé ici. Noms d'acheteurs : initiales seulement (noms complets pour l'Admin financier
+ * et l'administrateur, comme dans les remboursements) ; comptes de destination masqués sauf pour l'Admin financier.
+ */
+export function eventDossier(db, u, eventId) {
+  requireRole(u, ...DOSSIER_ROLES);
+  const ev = findEvent(db, eventId);
+  if (u.role === 'organizer' && ev.ownerId !== u.id) throw new HttpError(403, 'Vous ne pouvez ouvrir que le dossier de vos événements.');
+  const admins = adminIds(db);
+  const now = Date.now();
+  const money = x => round2(x);
+
+  // --- Ventes par canal et par catégorie ---------------------------------------------------------------
+  const z = () => ({ tickets: 0, grossUSD: 0, commissionUSD: 0, netUSD: 0 });
+  const channels = { online: z(), guichetAdmin: z(), organizer: z() };
+  const tierRows = new Map((ev.tiers || []).map(t => [t.name, { name: t.name, priceUSD: t.priceUSD || 0, capacity: t.capacity || 0, sold: t.sold || 0, issued: 0, grossUSD: 0, checkedIn: 0, invitations: 0, batch: 0 }]));
+  const gateIn = new Map(); // porte → entrées validées (billets)
+  let invitations = { issued: 0, checkedIn: 0 }, batches = { issued: 0, checkedIn: 0 }, cancelledTickets = 0, testTickets = 0, checkedIn = 0, paidTickets = 0;
+  for (const p of unwrap(db.passes)) {
+    if (p.eventId !== ev.id) continue;
+    if (p.status === 'cancelled') { cancelledTickets++; continue; }
+    if (p.testPayment) { testTickets++; continue; }
+    const row = tierRows.get(p.tierName) || tierRows.set(p.tierName, { name: p.tierName, priceUSD: 0, capacity: 0, sold: 0, issued: 0, grossUSD: 0, checkedIn: 0, invitations: 0, batch: 0 }).get(p.tierName);
+    row.issued++;
+    if (p.checkedInAt) { checkedIn++; row.checkedIn++; }
+    if (p.isInvitation) { invitations.issued++; row.invitations++; if (p.checkedInAt) invitations.checkedIn++; continue; }
+    if (p.isBatchTicket) { batches.issued++; row.batch++; if (p.checkedInAt) batches.checkedIn++; continue; }
+    paidTickets++;
+    row.grossUSD += p.pricePaidUSD || 0;
+    const ch = p.onlineSale ? channels.online : soldByAdmin(p, admins) ? channels.guichetAdmin : channels.organizer;
+    ch.tickets++; ch.grossUSD += p.pricePaidUSD || 0; ch.commissionUSD += p.platformFeeUSD || 0; ch.netUSD += p.netOrganizerUSD || 0;
+  }
+  for (const c of Object.values(channels)) for (const k of Object.keys(c)) if (k.endsWith('USD')) c[k] = money(c[k]);
+  const salesTotal = { tickets: paidTickets, grossUSD: money(channels.online.grossUSD + channels.guichetAdmin.grossUSD + channels.organizer.grossUSD) };
+  const capacity = (ev.tiers || []).reduce((n, t) => n + (t.capacity || 0), 0);
+  const sold = (ev.tiers || []).reduce((n, t) => n + (t.sold || 0), 0);
+
+  // --- Commandes en ligne ------------------------------------------------------------------------------
+  const orders = { paid: 0, pending: 0, failed: 0, refundRequired: 0, refunded: 0, paidUSD: 0, byMethod: {} };
+  for (const o of unwrap(db.orders || [])) {
+    if (o.eventId !== ev.id || o.testMode) continue;
+    if (o.status === 'paid') { orders.paid++; orders.paidUSD += o.totalUSD || 0; const m = orders.byMethod[o.method || '—'] ||= { orders: 0, tickets: 0, totalUSD: 0 }; m.orders++; m.tickets += o.quantity || 0; m.totalUSD += o.totalUSD || 0; }
+    else if (o.status === 'pending') orders.pending++;
+    else if (o.status === 'refund_required') orders.refundRequired++;
+    else if (o.status === 'refunded') orders.refunded++;
+    else orders.failed++;
+  }
+  orders.paidUSD = money(orders.paidUSD);
+  for (const m of Object.values(orders.byMethod)) m.totalUSD = money(m.totalUSD);
+
+  // --- Entrées aux portiques (journal des scans) -------------------------------------------------------
+  const scans = { total: 0, granted: 0, duplicates: 0, blacklisted: 0, unknown: 0, manual: 0, offlineSynced: 0, byGate: [], byHour: [], firstEntryAt: null, lastEntryAt: null, peakHour: null };
+  const gates = new Map(), hours = new Map();
+  for (const l of db.logs) {
+    if (l.eventId !== ev.id) continue;
+    scans.total++;
+    if (l.manual) scans.manual++;
+    if (l.offlineSynced) scans.offlineSynced++;
+    const g = gates.get(l.gate || '—') || gates.set(l.gate || '—', { gate: l.gate || '—', granted: 0, refused: 0, agents: new Set() }).get(l.gate || '—');
+    if (l.scannedBy) g.agents.add(l.scannedBy);
+    if (l.result === 'granted') {
+      scans.granted++; g.granted++;
+      if (!scans.firstEntryAt || l.timestamp < scans.firstEntryAt) scans.firstEntryAt = l.timestamp;
+      if (!scans.lastEntryAt || l.timestamp > scans.lastEntryAt) scans.lastEntryAt = l.timestamp;
+      const h = String(l.timestamp || '').slice(0, 13);
+      if (h) hours.set(h, (hours.get(h) || 0) + 1);
+    } else {
+      g.refused++;
+      if (l.result === 'duplicate_denied') scans.duplicates++;
+      else if (l.result === 'blacklisted_denied') scans.blacklisted++;
+      else scans.unknown++;
+    }
+  }
+  scans.byGate = [...gates.values()].map(g => ({ gate: g.gate, granted: g.granted, refused: g.refused, agents: g.agents.size })).sort((a, b) => b.granted - a.granted);
+  scans.byHour = [...hours].sort(([a], [b]) => a.localeCompare(b)).map(([hour, granted]) => ({ hour: `${hour}:00:00.000Z`, granted }));
+  const peak = [...hours].sort((a, b) => b[1] - a[1])[0];
+  scans.peakHour = peak ? { hour: `${peak[0]}:00:00.000Z`, granted: peak[1] } : null;
+  const eligible = paidTickets + invitations.issued + batches.issued;
+  const entries = { eligible, checkedIn, rate: eligible ? Math.round(checkedIn / eligible * 1000) / 10 : 0, invitations, batches, cancelledTickets, scans, plannedGates: (ev.gates || []).map(g => g.name) };
+
+  // --- Commissions de l'événement ----------------------------------------------------------------------
+  const commission = {
+    ratePercent: ev.commissionRatePercent,
+    onlineUSD: channels.online.commissionUSD, guichetAdminUSD: channels.guichetAdmin.commissionUSD, organizerUSD: channels.organizer.commissionUSD,
+    // La commission des ventes de l'organisateur n'est pas prélevée par la plateforme (l'argent n'est pas passé par elle).
+    collectedByPlatformUSD: money(channels.online.commissionUSD + channels.guichetAdmin.commissionUSD),
+    organizerNetUSD: money(channels.online.netUSD + channels.guichetAdmin.netUSD + channels.organizer.netUSD),
+    note: 'Les virements de commissions vers le compte des commissions sont faits en bloc pour toute la plateforme (Finance → Trésorerie), pas événement par événement.',
+  };
+
+  // --- Reversements ------------------------------------------------------------------------------------
+  const fullAccount = u.role === 'finance';
+  const payouts = db.payouts.filter(p => p.eventId === ev.id).map(p => ({
+    id: p.id, reference: p.reference, amountUSD: p.amountUSD, status: p.status, statusLabel: PAYOUT_STATUS_FR[p.status] || p.status,
+    nextStep: payoutStepOf(p)?.label || null, requestedAt: p.requestedAt, requestedBy: p.requestedBy, initiatedBy: p.initiatedBy,
+    paymentRail: p.paymentRail, destinationAccount: fullAccount ? p.destinationAccount : maskAccount(p.destinationAccount),
+    approvals: (p.approvals || []).map(a => ({ step: a.step, role: a.role, by: a.by, at: a.at, decision: a.decision, reason: a.reason })),
+    completedAt: p.completedAt, transferReference: ['admin', 'finance', 'ceo'].includes(u.role) || u.role === 'organizer' ? p.transferReference : undefined,
+  })).sort((a, b) => String(b.requestedAt).localeCompare(String(a.requestedAt)));
+  const due = duesOf(db, new Set([ev.id])).events[0];
+  const closureProblem = payoutClosureProblem(db, ev);
+  const balances = {
+    netUSD: due?.netUSD || 0, paidOutUSD: due?.paidOutUSD || 0, inProgressUSD: due?.inProgressUSD || 0, remainingUSD: due?.remainingUSD || 0,
+    reversibleUSD: ev.archived ? 0 : payoutBalance(db, ev.id), validatedNetUSD: due?.validated?.netUSD || 0,
+    payoutOpen: closureProblem === null, closureProblem,
+    beforeEventLimitPercent: Date.parse(ev.eventDate) > now ? (Number.isFinite(db.settings.payoutBeforeEventPercent) ? db.settings.payoutBeforeEventPercent : DEFAULT_PAYOUT_BEFORE_EVENT_PERCENT) : null,
+  };
+
+  // --- Remboursements ----------------------------------------------------------------------------------
+  const refundList = refundsView(db, u).filter(r => r.eventId === ev.id);
+  const refunds = {
+    toDo: refundList.filter(r => r.status === 'refund_required').length, done: refundList.filter(r => r.status === 'refunded').length,
+    toDoUSD: money(refundList.filter(r => r.status === 'refund_required').reduce((n, r) => n + (r.totalUSD || 0), 0)),
+    doneUSD: money(refundList.filter(r => r.status === 'refunded').reduce((n, r) => n + (r.totalUSD || 0), 0)),
+    items: refundList.slice(0, 50).map(r => ({ reference: r.reference, kind: r.kind, status: r.status, totalUSD: r.totalUSD, method: r.method, userName: r.userName, paidAt: r.paidAt, refundedAt: r.refundedAt, refundedBy: r.refundedBy, refundReference: r.refundReference })),
+  };
+
+  // --- Espèces du guichet de l'administration ----------------------------------------------------------
+  const deposits = (db.transfers || []).filter(t => t.kind === 'deposit' && t.eventId === ev.id).map(t => ({ at: t.at, by: t.by, amountUSD: t.amountUSD, reference: t.reference, toAccount: t.toAccount }));
+  const cash = { collectedUSD: channels.guichetAdmin.grossUSD, depositedUSD: money(deposits.reduce((n, t) => n + t.amountUSD, 0)), notDepositedUSD: due?.cashNotDepositedUSD || 0, deposits };
+
+  // --- Clôture et chronologie --------------------------------------------------------------------------
+  const timeline = [
+    { at: ev.createdAt, label: 'Événement créé', by: undefined },
+    ev.endSignaled && { at: ev.endSignaled.at, label: 'Fin signalée par l\'auteur', by: ev.endSignaled.by },
+    ev.closed && { at: ev.closed.at, label: 'Événement déclaré clos', by: ev.closed.by },
+    ev.cancelled && { at: ev.cancelled.at, label: `Événement annulé : ${ev.cancelled.reason || '—'}`, by: ev.cancelled.by },
+    ...payouts.flatMap(p => [{ at: p.requestedAt, label: `Demande de reversement ${p.reference || ''} : ${p.amountUSD} $`, by: p.requestedBy }, ...p.approvals.map(a => ({ at: a.at, label: `Reversement ${p.reference || ''} : ${a.decision === 'rejected' ? 'refusé' : a.decision === 'completed' ? 'transfert effectué' : 'confirmé'} (${TEAM_LABEL[a.role] || (a.role === 'admin' ? 'Administrateur' : a.role)})`, by: a.by }))]),
+    ...deposits.map(d => ({ at: d.at, label: `Espèces du guichet versées : ${d.amountUSD} $`, by: d.by })),
+  ].filter(Boolean).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+
+  // --- Alertes -----------------------------------------------------------------------------------------
+  const alerts = [];
+  const past = Date.parse(ev.eventDate) + 12 * 3600_000 < now;
+  if (ev.archived) alerts.push({ level: 'info', text: 'Événement archivé : billets et scans détaillés restaurables depuis Administration → Contrôle → Archives.' });
+  if (ev.cancelled) alerts.push({ level: 'danger', text: 'Événement annulé : acheteurs à rembourser, aucun reversement.' });
+  if (!ev.cancelled && past && !ev.endSignaled && hasAuthorAccount(db, ev)) alerts.push({ level: 'warn', text: 'Événement passé : l\'organisateur n\'a pas encore signalé la fin.' });
+  if (!ev.cancelled && past && !ev.closed && (ev.endSignaled || !hasAuthorAccount(db, ev))) alerts.push({ level: 'warn', text: 'Fin signalée : l\'administrateur doit déclarer l\'événement clos.' });
+  if (refunds.toDo) alerts.push({ level: 'danger', text: `${refunds.toDo} remboursement(s) à effectuer (${refunds.toDoUSD} $).` });
+  if (cash.notDepositedUSD > 0) alerts.push({ level: 'warn', text: `${cash.notDepositedUSD} $ d'espèces du guichet pas encore versés sur le compte d'encaissement.` });
+  const inCircuit = payouts.filter(p => PAYOUT_OPEN.has(p.status));
+  if (inCircuit.length) alerts.push({ level: 'info', text: `${inCircuit.length} demande(s) de reversement en cours de validation (${money(inCircuit.reduce((n, p) => n + p.amountUSD, 0))} $).` });
+  if (orders.pending) alerts.push({ level: 'info', text: `${orders.pending} commande(s) en ligne en attente de paiement.` });
+
+  const staff = ['admin', 'ceo'].includes(u.role);
+  const code = String(ev.code);
+  const journal = staff ? db.audit.filter(a => typeof a.details === 'string' && a.details.includes(code)).slice(0, 60).map(a => ({
+    at: a.at, by: a.userName, role: a.role, action: a.action,
+    // Pas de nom d'acheteur dans le dossier du Chef d'entreprise (« 3 × Standard — EVT-001 — Nom — référence » → sans les deux derniers segments).
+    details: u.role !== 'admin' && /^Vente billets/.test(a.action) ? a.details.split(' — ').slice(0, 2).join(' — ') : a.details,
+  })) : [];
+
+  return {
+    generatedAt: nowIso(), viewerRole: u.role,
+    event: {
+      id: ev.id, code: ev.code, title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, organizerName: ev.organizerName, organizerPhone: u.role === 'organizer' || staff || u.role === 'finance' ? ev.organizerPhone : undefined,
+      status: ev.status, approval: ev.approval, onlineSale: ev.onlineSale !== false, plan: ev.plan, admission: ev.admission, imageId: ev.imageId,
+      cancelled: ev.cancelled ? { at: ev.cancelled.at, by: ev.cancelled.by, reason: ev.cancelled.reason } : undefined,
+      endSignaled: ev.endSignaled ? { at: ev.endSignaled.at, by: ev.endSignaled.by } : undefined,
+      closed: ev.closed ? { at: ev.closed.at, by: ev.closed.by } : undefined, archived: !!ev.archived, isPast: past || !!ev.closed || ev.status === 'completed',
+    },
+    alerts,
+    sales: { capacity, sold, fillPercent: capacity ? Math.round(sold / capacity * 100) : 0, total: salesTotal, channels, tiers: [...tierRows.values()].map(t => ({ ...t, grossUSD: money(t.grossUSD) })), orders, testTickets },
+    entries, commission, payouts, balances, refunds, cash, timeline,
+    journal: staff ? journal : undefined,
+  };
+}
+
 /** Éléments internes partagés avec les modules voisins (invitations payantes des hôtes). */
 export const internals = { buildPass, findEvent, notArchived, usedPassCodes, gateNewPasses, attachEventImage, requireRole, railForPhone, round2, nowIso, str, num };

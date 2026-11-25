@@ -90,6 +90,42 @@ export interface DuesRow {
   needsAuthorSignal: boolean; payoutOpen: boolean;
 }
 export interface Dues { events: DuesRow[]; totals: { netUSD: number; validatedNetUSD: number; paidOutUSD: number; inProgressUSD: number; remainingUSD: number; cashNotDepositedUSD: number } }
+/** Dossier d'un événement (3.10.92) : GET /api/events/:id/dossier, calculé côté serveur, sans donnée d'acheteur pour l'équipe. */
+export interface DossierPayout {
+  id: string; reference?: string; amountUSD: number; status: string; statusLabel: string; nextStep: string | null; requestedAt: string; requestedBy: string;
+  initiatedBy?: 'organizer' | 'finance'; paymentRail?: string; destinationAccount?: string;
+  approvals: Array<{ step: string; role: string; by: string; at: string; decision: string; reason?: string }>;
+  completedAt?: string; transferReference?: string;
+}
+export interface DossierChannel { tickets: number; grossUSD: number; commissionUSD: number; netUSD: number }
+export interface EventDossier {
+  generatedAt: string; viewerRole: string;
+  event: {
+    id: string; code: string; title: string; category?: string; eventDate: string; venue: string; city?: string; organizerName: string; organizerPhone?: string;
+    status: string; approval?: string; onlineSale: boolean; plan?: string; admission?: string; imageId?: string;
+    cancelled?: { at: string; by?: string; reason?: string }; endSignaled?: { at: string; by: string }; closed?: { at: string; by: string }; archived: boolean; isPast: boolean;
+  };
+  alerts: Array<{ level: 'info' | 'warn' | 'danger'; text: string }>;
+  sales: {
+    capacity: number; sold: number; fillPercent: number; total: { tickets: number; grossUSD: number }; testTickets: number;
+    channels: { online: DossierChannel; guichetAdmin: DossierChannel; organizer: DossierChannel };
+    tiers: Array<{ name: string; priceUSD: number; capacity: number; sold: number; issued: number; grossUSD: number; checkedIn: number; invitations: number; batch: number }>;
+    orders: { paid: number; pending: number; failed: number; refundRequired: number; refunded: number; paidUSD: number; byMethod: Record<string, { orders: number; tickets: number; totalUSD: number }> };
+  };
+  entries: {
+    eligible: number; checkedIn: number; rate: number; cancelledTickets: number; plannedGates: string[];
+    invitations: { issued: number; checkedIn: number }; batches: { issued: number; checkedIn: number };
+    scans: { total: number; granted: number; duplicates: number; blacklisted: number; unknown: number; manual: number; offlineSynced: number; firstEntryAt: string | null; lastEntryAt: string | null;
+      byGate: Array<{ gate: string; granted: number; refused: number; agents: number }>; byHour: Array<{ hour: string; granted: number }>; peakHour: { hour: string; granted: number } | null };
+  };
+  commission: { ratePercent: number; onlineUSD: number; guichetAdminUSD: number; organizerUSD: number; collectedByPlatformUSD: number; organizerNetUSD: number; note: string };
+  payouts: DossierPayout[];
+  balances: { netUSD: number; paidOutUSD: number; inProgressUSD: number; remainingUSD: number; reversibleUSD: number; validatedNetUSD: number; payoutOpen: boolean; closureProblem: string | null; beforeEventLimitPercent: number | null };
+  refunds: { toDo: number; done: number; toDoUSD: number; doneUSD: number; items: Array<{ reference: string; kind: string; status: string; totalUSD: number; method?: string; userName?: string; paidAt?: string; refundedAt?: string; refundedBy?: string; refundReference?: string }> };
+  cash: { collectedUSD: number; depositedUSD: number; notDepositedUSD: number; deposits: Array<{ at: string; by: string; amountUSD: number; reference: string; toAccount?: string }> };
+  timeline: Array<{ at: string; label: string; by?: string }>;
+  journal?: Array<{ at: string; by: string; role?: string; action: string; details: string }>;
+}
 export type TeamStatus = Record<'ceo' | 'commercial' | 'finance', Array<{ id: string; name: string; login: string; region?: string; pending?: boolean; createdBy?: string }>>;
 /** Étapes du circuit de validation d'un reversement. */
 export const PAYOUT_STEPS = [

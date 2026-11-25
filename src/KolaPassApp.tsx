@@ -16,6 +16,7 @@ import { OnlineOrdersView } from './components/OnlineOrdersView';
 import { DashboardView } from './components/DashboardView';
 import { ReportsView } from './components/ReportsView';
 import { TeamEventsView } from './components/TeamEventsView';
+import { EventDossierModal } from './components/EventDossierModal';
 import { CeoAnalyticsView } from './components/CeoAnalyticsView';
 import { FinanceView } from './components/FinanceView';
 import { AuditView } from './components/AuditView';
@@ -44,7 +45,7 @@ function tabsFor(role: StaffRole, counts: { batches: number; passes: number; log
     { id: 'logs', label: `Journal des scans (${counts.logs})`, roles: ['admin', 'organizer', 'agent'] },
     { id: 'organizers', label: 'Reversements', roles: ['admin', 'organizer'] },
     { id: 'finance', label: role === 'admin' ? 'Finance (reversements)' : 'Tableau de bord financier', roles: ['ceo', 'commercial', 'finance', 'admin'] },
-    { id: 'team-events', label: 'Événements en cours et passés', roles: ['ceo', 'commercial', 'finance'] },
+    { id: 'team-events', label: role === 'admin' || role === 'organizer' ? 'Dossiers des événements' : 'Événements en cours et passés', roles: ['ceo', 'commercial', 'finance', 'admin', 'organizer'] },
     { id: 'analytics', label: 'Analyse et objectifs', roles: ['ceo', 'admin'] },
     { id: 'reports', label: 'Rapports et impressions', roles: ['admin', 'organizer', 'ceo', 'commercial', 'finance'] },
     { id: 'monetization', label: 'Rentabilité', roles: ['admin'] },
@@ -70,6 +71,8 @@ export const KolaPassApp: React.FC = () => {
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
+  // 3.10.92 : dossier d'événement ouvert (administration complète d'un événement, selon le rôle).
+  const [dossierId, setDossierId] = useState<string | null>(null);
   const [initialized, setInitialized] = useState<boolean | null>(null);
   const versionRef = useRef(0);
 
@@ -220,6 +223,7 @@ export const KolaPassApp: React.FC = () => {
   return (
     <div className="app-bg min-h-screen flex flex-col text-slate-900">
       {confirming && <ConfirmIdentityModal needOtp={!!user.totpEnabled} onDone={endConfirm} />}
+      {dossierId && user.role !== 'client' && user.role !== 'agent' && <EventDossierModal eventId={dossierId} money={n => formatMoney(n, currency, state.settings.rates)} onClose={() => setDossierId(null)} />}
       <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b-2 border-sky-300 bg-white/95 backdrop-blur-xs px-4 sm:px-6 py-3 shadow-2xs">
         <div className="flex items-center gap-2.5">
           <BrandMark logoUrl={state.settings.logoUrl} logoText={state.settings.logoText} brandName={state.settings.brandName} size={32} />
@@ -256,7 +260,7 @@ export const KolaPassApp: React.FC = () => {
         {tab === 'dashboard' && user.role === 'organizer' && <div className="mb-5"><OrganizerAccountPanel user={user} onUserChange={setUser} plans={state.settings.plans || []} /></div>}
         {tab === 'dashboard' && user.role === 'organizer' && state.dues && (
           <div className="mb-5">
-            <DuesSection dues={state.dues} mode="organizer" financeEmail={state.settings.financeEmail} money={n => formatMoney(n, currency, state.settings.rates)}
+            <DuesSection dues={state.dues} mode="organizer" onOpenEvent={setDossierId} financeEmail={state.settings.financeEmail} money={n => formatMoney(n, currency, state.settings.rates)}
               onRequest={(eventId, amountUSD) => mutate(() => op('POST', '/api/payouts', { eventId, amountUSD }), 'Demande de reversement envoyée : Chef d\'entreprise, Responsable commercial, administrateur, puis transfert par l\'Admin financier.').catch(() => {})}
               onSignalEnd={eventId => mutate(() => op('POST', `/api/events/${eventId}/end`), 'Fin de l\'événement signalée : l\'administrateur va le déclarer clos.').catch(() => {})} />
           </div>
@@ -277,9 +281,9 @@ export const KolaPassApp: React.FC = () => {
             organizersCount={user.role === 'admin' ? { approved: state.users.filter(u => u.role === 'organizer' && u.active && (u.organizerStatus || 'approved') === 'approved').length, total: state.users.filter(u => u.role === 'organizer').length } : undefined}
           />
         ) : tab === 'finance' ? (
-          <FinanceView state={state} user={user} onChanged={() => refresh(true)} onNotify={notify} money={n => formatMoney(n, currency, state.settings.rates)} />
+          <FinanceView state={state} user={user} onChanged={() => refresh(true)} onNotify={notify} money={n => formatMoney(n, currency, state.settings.rates)} onOpenDossier={setDossierId} />
         ) : tab === 'team-events' ? (
-          <TeamEventsView state={state} money={n => formatMoney(n, currency, state.settings.rates)} />
+          <TeamEventsView state={state} money={n => formatMoney(n, currency, state.settings.rates)} onOpenDossier={setDossierId} />
         ) : tab === 'analytics' && state.analytics ? (
           <CeoAnalyticsView analytics={state.analytics} canEdit={user.role === 'ceo'} money={n => formatMoney(n, currency, state.settings.rates)} onChanged={() => refresh(true)} onNotify={notify} />
         ) : tab === 'reports' ? (
@@ -337,6 +341,7 @@ export const KolaPassApp: React.FC = () => {
             }}
             onUpdateEvent={(id, data) => mutate(() => op('PATCH', `/api/events/${id}`, data), 'Événement modifié.')}
             onSetOnlineSale={(id, open) => { mutate(() => op('PATCH', `/api/events/${id}`, { onlineSale: open }), open ? 'Vente en ligne ouverte.' : 'Vente en ligne fermée.').catch(() => {}); }}
+            onOpenDossier={user.role === 'admin' || user.role === 'organizer' ? setDossierId : undefined}
             onCancelEvent={(id, reason, confirmCode) => { mutate(() => op('POST', `/api/events/${id}/cancel`, { reason, confirmCode }), 'Événement annulé : billets annulés, remboursements à faire dans l\'onglet Finance, acheteurs prévenus par SMS.').catch(() => {}); }}
             onSetOfflineScan={(id, allowed, gates) => { mutate(() => op('PATCH', `/api/events/${id}`, { offlineScan: allowed, offlineGates: gates }), allowed ? 'Contrôle hors ligne autorisé : chaque lot de billets est rattaché à un portique.' : 'Contrôle hors ligne retiré : scan uniquement en ligne.').catch(() => {}); }}
             onSetEventStatus={(id, status) => { mutate(() => op('PATCH', `/api/events/${id}`, { status }), status === 'completed' ? 'Événement clôturé.' : 'Événement rouvert.').catch(() => {}); }}

@@ -177,6 +177,8 @@ interface TicketingProjectViewProps {
   onSetOnlineSale?: (eventId: string, open: boolean) => void;
   /** 2.10.1 : annulation d'un événement (administrateur) : billets annulés, acheteurs remboursés. */
   onCancelEvent?: (eventId: string, reason: string, confirmCode: string) => void;
+  /** 3.10.92 : ouvre le dossier complet de l'événement (administrateur, organisateur). */
+  onOpenDossier?: (eventId: string) => void;
   /** 2.9.3 : autorise / retire le contrôle hors ligne d'un événement (administrateur seul) ; 2.9.5 : avec ses portiques. */
   onSetOfflineScan?: (eventId: string, allowed: boolean, gates?: string[]) => void;
   /** Modification d'un événement (titre, lieu, date…). */
@@ -292,6 +294,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   onSetOnlineSale,
   onSetOfflineScan,
   onCancelEvent,
+  onOpenDossier,
   balances,
   defaultCommissionPercent = 10,
   plans = [],
@@ -1304,6 +1307,16 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                     </div>
                     {ev.cancelled && (
                       <p className="rounded-lg border-2 border-rose-400 bg-rose-50 px-2 py-1.5 text-[11px] font-bold text-rose-900">ANNULÉ le {new Date(ev.cancelled.at).toLocaleDateString('fr-FR')} par {ev.cancelled.by} : {ev.cancelled.reason}. Billets annulés ; remboursements dans l'onglet Finance.</p>
+                    )}
+                    {onOpenDossier && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenDossier(ev.id)}
+                        aria-label={`Ouvrir le dossier de l'événement ${ev.title}`}
+                        className="w-full rounded-lg border-2 border-slate-800 bg-slate-800 px-2 py-1.5 text-[11px] font-bold text-white hover:bg-slate-700"
+                      >
+                        Ouvrir le dossier (ventes, portiques, commissions, reversements)
+                      </button>
                     )}
                     {role === 'admin' && onCancelEvent && !ev.cancelled && !ev.archived && (
                       <button

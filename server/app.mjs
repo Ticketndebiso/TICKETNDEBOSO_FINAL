@@ -13,7 +13,7 @@ import {
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
   cancelEvent, cancelInvitation, createInvitations, INVITATION_TEMPLATES, invitationCardOf, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, setPublishFee, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
-  setBrandLogo, setMomoAccounts, decideMomoChange, reconciliationCsv, setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
+  setBrandLogo, eventDossier, setMomoAccounts, decideMomoChange, reconciliationCsv, setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
   TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, setObjectives, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
 } from './kolapass.mjs';
 import { PaymentError, callbackTokenValid, createPaymentProvider, normalizePhone } from './payments.mjs';
@@ -1703,6 +1703,16 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const body = await readBody(req, 1024 * 1024);
       const brand = await store.write(d => setBrandLogo(d, d.users.find(x => x.id === user.id), body));
       return send(res, 200, { brand, version: store.read().version });
+    }
+    // 3.10.92 : dossier d'un événement (ventes, portiques, commissions, reversements, remboursements, clôture) —
+    // administrateur, Chef d'entreprise, Admin financier, Responsable commercial ; organisateur : ses événements.
+    const dossierMatch = /^\/api\/events\/([\w-]+)\/dossier$/.exec(p);
+    if (dossierMatch && m === 'GET') {
+      const s = await requireUser(req);
+      requireConfirmed(s);
+      const db = store.read();
+      const dossier = eventDossier(db, db.users.find(x => x.id === s.user.id) || s.user, dossierMatch[1]);
+      return send(res, 200, { result: dossier, version: db.version });
     }
     const imgMatch = /^\/api\/events\/([\w-]+)\/image$/.exec(p);
     if (imgMatch && m === 'PUT') {

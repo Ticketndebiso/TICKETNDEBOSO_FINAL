@@ -15,6 +15,8 @@ interface Props {
   onNotify: (type: 'success' | 'error', message: string) => void;
   /** Montants dans la devise d'affichage choisie (USD ou CDF). */
   money?: (usd: number) => string;
+  /** 3.10.92 : ouvre le dossier complet d'un événement. */
+  onOpenDossier?: (eventId: string) => void;
 }
 
 const box = 'rounded-2xl border-2 border-sky-200 bg-white p-5 shadow-xs space-y-4';
@@ -142,7 +144,7 @@ const ReconciliationSection: React.FC = () => {
   );
 };
 
-export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify, money }) => {
+export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify, money, onOpenDossier }) => {
   const usd = money || usdUSD;
   const [busy, setBusy] = useState(false);
   const [refs, setRefs] = useState<Record<string, string>>({});
@@ -219,7 +221,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
 
       {/* Sommes dues par événement */}
       {state.dues && (
-        <DuesSection dues={state.dues} money={usd} mode={isFinance ? 'finance' : isAdminUser ? 'admin' : 'team'} busy={busy}
+        <DuesSection dues={state.dues} money={usd} mode={isFinance ? 'finance' : isAdminUser ? 'admin' : 'team'} busy={busy} onOpenEvent={onOpenDossier}
           onDeposit={isFinance ? (eventId, amountUSD, reference) => run(() => op('POST', '/api/deposits', { eventId, amountUSD, reference }), 'Dépôt des espèces enregistré.') : undefined}
           onRequest={isFinance ? (eventId, amountUSD) => run(() => op('POST', '/api/payouts', { eventId, amountUSD }), 'Demande lancée pour l\'organisateur : circuit de validation démarré.') : undefined}
           onClose={isAdminUser ? eventId => run(() => op('POST', `/api/events/${eventId}/close`), 'Événement déclaré clos : reversements possibles.') : undefined} />
