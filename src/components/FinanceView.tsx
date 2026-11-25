@@ -4,7 +4,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRight, Printer, BadgeCheck, Banknote, CheckCircle2, CircleDot, KeyRound, Landmark, Mail, PencilLine, ShieldCheck, UserCheck, Users, Wallet, XCircle } from 'lucide-react';
 import { DuesSection } from './DuesSection';
-import { ApiError, MOMO_OPERATORS, PAYOUT_STATUS_LABEL, PAYOUT_STEPS, TEAM_LABEL, api, isPayoutOpen, op, payoutLabel, type ServerState, type ServerUser, type Treasury } from '../lib/api';
+import { ApiError, MOMO_OPERATORS, PAYOUT_STATUS_LABEL, PAYOUT_STEPS, TEAM_LABEL, api, isPayoutOpen, op, payoutLabel, type ServerState, type ServerUser, type StatementReconciliation, type Treasury } from '../lib/api';
 import type { OrganizerPayout } from '../types';
 import { printPayoutVoucher } from '../utils/reports';
 
@@ -126,20 +126,93 @@ const MomoAccountsSection: React.FC<{ state: ServerState; canEdit: boolean; role
   );
 };
 
-/** 2.12.0 : fichier de rapprochement des paiements en ligne, à comparer avec le relevé FlexPay et les opérateurs. */
+/** 2.12.0 : fichier de rapprochement des paiements en ligne ; 3.10.92 : import du relevé de l'agrégateur et comparaison automatique. */
 const ReconciliationSection: React.FC = () => {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [fileName, setFileName] = useState('');
+  const [res, setRes] = useState<StatementReconciliation | null>(null);
   const href = `/api/reconciliation?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()}`;
+  const money = (bag: Record<string, number>) => Object.entries(bag).map(([c, n]) => `${n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${c}`).join(' · ') || '—';
+  const SEV_CLS = { critical: 'border-rose-300 bg-rose-50 text-rose-900', warn: 'border-amber-300 bg-amber-50 text-amber-900', info: 'border-slate-200 bg-slate-50 text-slate-700' } as const;
+  const SEV_LABEL = { critical: 'Grave', warn: 'À vérifier', info: 'Info' } as const;
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    setError(''); setRes(null); setFileName(file.name);
+    if (file.size > 1_500_000) { setError('Fichier trop volumineux (1,5 Mo au plus) : exportez le relevé par période plus courte.'); return; }
+    setBusy(true);
+    try {
+      const csv = await file.text();
+      const r = await api<{ result: StatementReconciliation }>('POST', '/api/reconciliation/import', { csv, ...(from ? { from } : {}), ...(to ? { to } : {}) });
+      setRes(r.result);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Relevé illisible.'); }
+    finally { setBusy(false); }
+  };
+
+  const download = () => {
+    if (!res) return;
+    const cell = (v: unknown) => { let x = String(v ?? '').replace(/[\r\n]+/g, ' '); if (/^[=+\-@\t]/.test(x)) x = `'${x}`; return /[;"]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+    const rows = [['Gravité', 'Écart', 'Ligne du relevé', 'Référence', 'N° transaction', 'Montant relevé', 'Devise relevé', 'Statut relevé', 'Commande', 'Statut commande', 'Montant commande', 'Que faire'],
+      ...res.items.map(i => [SEV_LABEL[i.severity], i.label, i.line ?? '', i.reference ?? '', i.providerNumber ?? '', i.statementAmount ?? '', i.statementCurrency ?? '', i.statementStatus ?? '', i.orderReference ?? '', i.orderStatus ?? '', i.orderAmount ?? '', i.hint])];
+    const blob = new Blob(['\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'ecarts-releve-agregateur.csv'; a.click(); URL.revokeObjectURL(a.href);
+  };
+
   return (
     <section className={box}>
       <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Banknote className="h-4 w-4 text-rose-700" /> Rapprochement des paiements en ligne</h2>
-      <p className="text-xs text-slate-600">Chaque semaine (et chaque jour les semaines de gros événements), comparez ce fichier au relevé FlexPay et à l'historique de chaque opérateur : toute ligne « payé sans n° FlexPay », « à rembourser » ou absente du relevé est à examiner. Les paiements simulés (mode test) n'y figurent jamais ; le numéro du payeur est masqué.</p>
+      <p className="text-xs text-slate-600">Chaque semaine (et chaque jour les semaines de gros événements), comparez vos paiements en ligne au relevé de l'agrégateur de paiement et à l'historique de chaque opérateur.</p>
       <div className="flex flex-wrap items-end gap-2 text-xs">
         <label className="font-bold text-slate-700">Du<input type="date" value={from} onChange={e => setFrom(e.target.value)} className={`${input} block`} /></label>
         <label className="font-bold text-slate-700">Au<input type="date" value={to} onChange={e => setTo(e.target.value)} className={`${input} block`} /></label>
-        <a href={href} className={`${btn} border-slate-800 bg-slate-800 text-white`}>Télécharger le rapprochement (CSV)</a>
+        <a href={href} className={`${btn} border-slate-800 bg-slate-800 text-white`}>Télécharger nos paiements (CSV)</a>
       </div>
+
+      <div className="space-y-2 rounded-xl border-2 border-dashed border-sky-300 bg-sky-50/50 p-3">
+        <p className="text-xs font-black text-slate-900">Comparer avec le relevé de l'agrégateur</p>
+        <p className="text-[11px] text-slate-600">Exportez le relevé (CSV) depuis le portail marchand de l'agrégateur, puis choisissez-le ici. Il faut au moins une colonne « référence » (ou « n° transaction ») et une colonne « montant ». Le relevé est comparé puis oublié : il n'est pas conservé.</p>
+        <label className={`${btn} cursor-pointer border-sky-700 bg-sky-700 text-white ${busy ? 'opacity-50' : ''}`}>
+          {busy ? 'Comparaison en cours…' : 'Choisir le relevé (CSV)'}
+          <input type="file" accept=".csv,.txt,text/csv" className="sr-only" disabled={busy} onChange={e => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
+        {fileName && <span className="ml-2 text-[11px] text-slate-600">{fileName}</span>}
+        {error && <p role="alert" className="rounded-lg border-2 border-rose-300 bg-rose-50 p-2 text-xs font-semibold text-rose-900">{error}</p>}
+      </div>
+
+      {res && (
+        <div className="space-y-3" aria-live="polite">
+          <p className={`rounded-xl border-2 p-3 text-xs font-bold ${res.summary.critical ? SEV_CLS.critical : res.summary.warn ? SEV_CLS.warn : 'border-emerald-300 bg-emerald-50 text-emerald-900'}`}>{res.conclusion}</p>
+          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+            <div className="rounded-xl border border-slate-200 p-2"><p className="text-[10px] font-bold uppercase text-slate-500">Lignes lues</p><p className="font-mono font-black">{res.summary.lines}</p></div>
+            <div className="rounded-xl border border-slate-200 p-2"><p className="text-[10px] font-bold uppercase text-slate-500">Concordantes</p><p className="font-mono font-black text-emerald-800">{res.summary.ok}</p></div>
+            <div className="rounded-xl border border-slate-200 p-2"><p className="text-[10px] font-bold uppercase text-slate-500">Écarts graves</p><p className="font-mono font-black text-rose-800">{res.summary.critical}</p></div>
+            <div className="rounded-xl border border-slate-200 p-2"><p className="text-[10px] font-bold uppercase text-slate-500">À vérifier</p><p className="font-mono font-black text-amber-800">{res.summary.warn}</p></div>
+          </div>
+          <ul className="space-y-1 text-[11px] text-slate-700">
+            <li>Encaissé selon le relevé : <span className="font-mono font-bold">{money(res.totals.statement)}</span> · frais de l'agrégateur : <span className="font-mono font-bold">{money(res.totals.fees)}</span></li>
+            <li>Payé selon l'application{res.range ? ` (du ${res.range.from} au ${res.range.to})` : ''} : <span className="font-mono font-bold">{money(res.totals.app)}</span> · différence (relevé − application) : <span className="font-mono font-bold">{money(res.totals.differenceStatementMinusApp)}</span></li>
+            {res.range?.edgeDaysExcluded && <li className="text-slate-500">Le premier et le dernier jour du relevé ne servent pas à chercher les commandes absentes du relevé (heures de coupure différentes).</li>}
+          </ul>
+          {res.items.length > 0 && (
+            <>
+              <ul className="space-y-1.5">
+                {res.items.slice(0, 100).map((i, k) => (
+                  <li key={k} className={`rounded-xl border p-2 text-xs ${SEV_CLS[i.severity]}`}>
+                    <p className="font-bold">{SEV_LABEL[i.severity]} · {i.label}{i.line ? ` (ligne ${i.line})` : ''}</p>
+                    <p className="font-mono text-[11px]">{[i.reference && `réf. ${i.reference}`, i.providerNumber && `n° ${i.providerNumber}`, i.statementAmount !== undefined && `relevé ${i.statementAmount} ${i.statementCurrency || ''}`, i.orderReference && `commande ${i.orderReference} (${i.orderStatus}, ${i.orderAmount} ${i.orderCurrency})`].filter(Boolean).join(' · ')}</p>
+                    <p className="text-[11px]">{i.hint}</p>
+                  </li>
+                ))}
+              </ul>
+              {(res.items.length > 100 || res.truncated) && <p className="text-[11px] text-slate-500">Seuls les 100 premiers écarts sont affichés ici : téléchargez la liste complète.</p>}
+              <button type="button" onClick={download} className={`${btn} border-slate-800 bg-slate-800 text-white`}>Télécharger la liste des écarts (CSV)</button>
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 };
@@ -310,7 +383,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
       )}
 
       <MomoAccountsSection state={state} canEdit={role === 'ceo' || role === 'finance'} role={role} busy={busy} run={run} />
-      {(role === 'ceo' || role === 'finance') && <ReconciliationSection />}
+      {(role === 'ceo' || role === 'finance' || role === 'admin') && <ReconciliationSection />}
 
       {/* Trésorerie */}
       {t && (

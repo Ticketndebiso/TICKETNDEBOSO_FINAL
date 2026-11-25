@@ -39,6 +39,13 @@ Guide d'utilisation illustré (Word et PowerPoint ; pour le personnel, voir le G
 
 La page publique des invitations annonce les frais de publication (3 $, une seule fois) **lorsqu'ils sont activés** (ils sont désactivés par défaut) et les textes de paiement des acheteurs ne citent plus que M-Pesa, Orange Money et Airtel Money.
 
+## Nouveautés 3.10.92 (suite) — rapprochement du relevé de l'agrégateur
+
+- **Finance → Rapprochement des paiements en ligne** : le Chef d'entreprise, l'Admin financier et l'administrateur choisissent le relevé CSV exporté du portail de l'agrégateur ; l'application le compare aux commandes (`POST /api/reconciliation/import`). Colonnes reconnues (français ou anglais, séparateur `;` `,` ou tabulation) : référence ou n° de transaction, montant, devise, statut, date, frais.
+- **Écarts détectés** : argent encaissé par l'agrégateur sans commande chez nous ; commande payée chez nous mais refusée chez lui ; montant ou devise différents ; payé chez lui mais commande restée en attente ; commande payée absente du relevé (sur la période du relevé, premier et dernier jours exclus) ; lignes en double. Totaux encaissés, frais de l'agrégateur et différence avec l'application.
+- **Confidentialité** : le relevé n'est pas conservé (seul un résumé va au journal d'audit) ; la réponse ne contient ni nom ni téléphone. Liste des écarts téléchargeable en CSV. Responsable commercial, organisateurs et clients : accès refusé.
+- **Nouvelle suite** `server/tests/rapprochement-agregateur.test.mjs` (`npm run test:releve`, 30 vérifications).
+
 ## Nouveautés 3.10.92 (suite) — dossier de l'événement
 
 - **Un clic sur un événement, en cours ou passé, ouvre son dossier** pour l'administrateur, le Chef d'entreprise, l'Admin financier, le Responsable commercial et l'organisateur (les siens seulement). Sept rubriques : **Résumé** (chiffres clés, remplissage, points d'attention), **Ventes** (par canal : en ligne, guichet de l'administration, guichet de l'organisateur ; par catégorie ; paiements en ligne par moyen), **Portiques** (entrées par porte, doublons, liste noire, saisies manuelles, scans hors ligne, affluence par heure), **Commissions** de l'événement, **Reversements** (chaque demande avec son circuit de validation en quatre étapes et ce qui reste à faire), **Remboursements et espèces** (événement annulé, espèces du guichet versées ou non), **Historique** (chronologie et, pour l'administrateur et le Chef d'entreprise, journal d'audit de l'événement).
@@ -107,7 +114,7 @@ L'hôte peut désormais composer, en plus de la carte QR, une **page d'invitatio
 
 ## Nouveautés 3.0.1 — test global final, sécurité des données, capacité et performance
 
-- **Test global** : 52 suites autonomes (dont `dossier-evenement`), **0 échec** (l'API, Android et MySQL se rejouent en CI).
+- **Test global** : 53 suites autonomes (dont `dossier-evenement` et `rapprochement-agregateur`), **0 échec** (l'API, Android et MySQL se rejouent en CI).
 - **Capacité et performance** (`npm run test:capacite`) : environ 1 500 lectures/s, 23 connexions/s sur 2 cœurs (hachage volontairement lent), 600 à 870 commandes/s, 150 acheteurs pour 100 places sans survente, 50 000 billets en base (15 à 28 Mo, rechargement 0,3 s). Dimensionnement conseillé dans [docs/PRODUCTION.md](docs/PRODUCTION.md) (7 bis).
 - **Correction** : les rappels FlexPay arrivés en pic (au-delà de 3 simultanés) étaient abandonnés puis rattrapés 30 s plus tard ; ils sont maintenant mis en file et traités 3 par 3, et le balayage de fond vérifie 60 commandes par passage (avant : 20). Test : 100 billets émis sur 100 (avant : 26 en 10 s).
 - **Sécurité des données** : audit final dans [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md) (3 septies) ; surveillance automatique des dépendances (`.github/dependabot.yml`) ; risque à traiter : générer le fichier `package-lock.json`.

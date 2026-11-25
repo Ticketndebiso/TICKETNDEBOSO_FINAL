@@ -90,6 +90,18 @@ export interface DuesRow {
   needsAuthorSignal: boolean; payoutOpen: boolean;
 }
 export interface Dues { events: DuesRow[]; totals: { netUSD: number; validatedNetUSD: number; paidOutUSD: number; inProgressUSD: number; remainingUSD: number; cashNotDepositedUSD: number } }
+/** Rapprochement du relevé de l'agrégateur (3.10.92) : POST /api/reconciliation/import. */
+export interface StatementItem {
+  kind: string; severity: 'critical' | 'warn' | 'info'; label: string; hint: string; line?: number; reference?: string; providerNumber?: string;
+  statementAmount?: number; statementCurrency?: string; statementStatus?: string; statementDate?: string;
+  orderReference?: string; orderStatus?: string; orderAmount?: number; orderCurrency?: string; orderPaidAt?: string;
+}
+export interface StatementReconciliation {
+  generatedAt: string; range: { from: string; to: string; edgeDaysExcluded: boolean } | null; columns: string[];
+  summary: { lines: number; ok: number; ignored: number; critical: number; warn: number; info: number };
+  totals: { statement: Record<string, number>; fees: Record<string, number>; app: Record<string, number>; differenceStatementMinusApp: Record<string, number> };
+  items: StatementItem[]; truncated: boolean; conclusion: string;
+}
 /** Dossier d'un événement (3.10.92) : GET /api/events/:id/dossier, calculé côté serveur, sans donnée d'acheteur pour l'équipe. */
 export interface DossierPayout {
   id: string; reference?: string; amountUSD: number; status: string; statusLabel: string; nextStep: string | null; requestedAt: string; requestedBy: string;

@@ -13,7 +13,7 @@ import {
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
   cancelEvent, cancelInvitation, createInvitations, INVITATION_TEMPLATES, invitationCardOf, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, setPublishFee, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
-  setBrandLogo, eventDossier, setMomoAccounts, decideMomoChange, reconciliationCsv, setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
+  setBrandLogo, eventDossier, setMomoAccounts, decideMomoChange, reconciliationCsv, reconcileStatement, setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
   TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, setObjectives, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
 } from './kolapass.mjs';
 import { PaymentError, callbackTokenValid, createPaymentProvider, normalizePhone } from './payments.mjs';
@@ -1652,6 +1652,15 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const csv = await store.write(d => reconciliationCsv(d, d.users.find(x => x.id === s.user.id), { from: url.searchParams.get('from'), to: url.searchParams.get('to') }));
       res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="rapprochement-paiements.csv"', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
       return res.end(csv);
+    }
+    // 3.10.92 : rapprochement du relevé de l'agrégateur (CSV du portail marchand) avec les commandes — Chef d'entreprise,
+    // Admin financier, administrateur. Le relevé n'est pas conservé ; la réponse ne contient ni nom ni téléphone.
+    if (p === '/api/reconciliation/import' && m === 'POST') {
+      const s = await requireUser(req);
+      requireConfirmed(s);
+      const body = await readBody(req);
+      const result = await store.write(d => reconcileStatement(d, d.users.find(x => x.id === s.user.id), { csv: body.csv, from: body.from, to: body.to }));
+      return send(res, 200, { result, version: store.read().version });
     }
     // 3.0.0 : revenu des invitations (par événement d'hôte et par créateur) — administrateur et Chef d'entreprise.
     if ((p === '/api/invitations/revenue' || p === '/api/invitations/revenue.csv') && m === 'GET') {

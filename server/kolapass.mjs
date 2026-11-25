@@ -15,6 +15,7 @@ import { findBy, unwrap } from './tracking.mjs';
 import { amountIn, normalizePhone } from './payments.mjs';
 import { filterOrder, filterPayoutDecision, filterPayoutInfo, filterPayoutRequest, filterSale } from './filters.mjs';
 import { checkSeal, sealRecord } from './fieldcrypto.mjs';
+import { parseStatement } from './releve-agregateur.mjs';
 import { integrityTag } from './auth.mjs';
 
 export class HttpError extends Error {
@@ -1938,6 +1939,97 @@ export function reconciliationCsv(db, u, { from, to } = {}) {
   lines.push([], ['Total encaissé (statut payé)', `${total.USD} USD`, `${total.CDF} CDF`, `${paid.length} commande(s)`]);
   audit(db, u, 'Rapprochement exporté', `${f || 'début'} → ${t || 'aujourd\'hui'} : ${rows.length} commande(s)`);
   return '\ufeff' + lines.map(l => l.map(cell).join(';')).join('\r\n') + '\r\n';
+}
+
+/**
+ * Rapprochement du relevé de l'agrégateur (3.10.92) : compare le CSV exporté du portail de l'agrégateur de paiement aux
+ * commandes de l'application. Détecte l'argent encaissé par l'agrégateur mais absent chez nous, les paiements enregistrés
+ * chez nous mais refusés chez lui, les montants différents, les doublons et les commandes absentes du relevé. Le relevé
+ * n'est pas conservé ; aucun nom ni téléphone n'est renvoyé. Chef d'entreprise, Admin financier, administrateur.
+ */
+export function reconcileStatement(db, u, { csv, from, to } = {}) {
+  requireRole(u, 'ceo', 'finance', 'admin');
+  if (u.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
+  const st = parseStatement(csv);
+  if (st.problems.length) throw new HttpError(400, st.problems[0]);
+  if (!st.lines.length) throw new HttpError(400, 'Le relevé ne contient aucune transaction.');
+  const day = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
+  const orders = unwrap(db.orders || []).filter(o => !o.testMode && o.provider !== 'gratuit' && o.provider !== 'simulation');
+  const byRef = new Map(), byNum = new Map();
+  for (const o of orders) { if (o.reference) byRef.set(String(o.reference), o); if (o.providerOrderNumber) byNum.set(String(o.providerOrderNumber), o); }
+  const SEV = { critical: 0, warn: 1, info: 2 };
+  const items = [];
+  const add = (kind, severity, label, hint, line, o) => items.push({
+    kind, severity, label, hint, line: line?.n, reference: line?.reference || undefined, providerNumber: line?.providerNumber || undefined,
+    statementAmount: line?.amount ?? undefined, statementCurrency: line?.currency || undefined, statementStatus: line?.status, statementDate: line?.date || undefined,
+    orderReference: o?.reference, orderStatus: o?.status, orderAmount: o?.amount, orderCurrency: o?.currency, orderPaidAt: o?.paidAt || o?.createdAt,
+  });
+  const matched = new Set(), seen = new Map();
+  const totals = { statement: {}, fees: {}, app: {} };
+  const addTo = (bag, cur, n) => { const k = cur || '?'; bag[k] = round2((bag[k] || 0) + (n || 0)); };
+  let ok = 0, ignored = 0, dates = [];
+  for (const line of st.lines) {
+    if (line.date) dates.push(line.date);
+    const o = byRef.get(line.reference) || byNum.get(line.providerNumber) || byRef.get(line.providerNumber) || byNum.get(line.reference);
+    const key = line.reference || line.providerNumber;
+    if (line.status === 'success') {
+      if (key && seen.has(key)) { add('duplicate', 'warn', 'Ligne en double dans le relevé', `Déjà vue à la ligne ${seen.get(key)} : à vérifier auprès de l'agrégateur (double débit ?).`, line, o); continue; }
+      if (key) seen.set(key, line.n);
+      addTo(totals.statement, line.currency || o?.currency, line.amount); if (line.fee) addTo(totals.fees, line.currency || o?.currency, line.fee);
+    }
+    if (!o) {
+      if (line.status === 'success') add('missing_in_app', 'critical', 'Encaissé par l\'agrégateur, introuvable dans l\'application', 'De l\'argent est arrivé sans commande correspondante : retrouver l\'acheteur par le numéro de transaction, puis rembourser ou régulariser.', line);
+      else if (line.status === 'unknown') add('unknown_status', 'info', 'Statut du relevé non reconnu', 'La ligne n\'est pas comptée : vérifier la colonne « statut ».', line);
+      else ignored++;
+      continue;
+    }
+    matched.add(o.id);
+    const curDiff = line.currency && o.currency && line.currency !== o.currency;
+    if (line.amount !== null && (Math.abs(line.amount - Number(o.amount)) > 0.01 || curDiff)) {
+      add('amount_mismatch', 'critical', 'Montant différent', `Relevé : ${line.amount} ${line.currency || o.currency}. Application : ${o.amount} ${o.currency}.`, line, o); continue;
+    }
+    if (line.status === 'success') {
+      if (o.status === 'paid') ok++;
+      else if (o.status === 'refund_required' || o.status === 'refunded') { ok++; add('refund_known', 'info', o.status === 'refunded' ? 'Encaissé puis remboursé' : 'Encaissé, remboursement à faire', 'Plus de place ou événement annulé : déjà signalé dans l\'application.', line, o); }
+      else add('paid_not_confirmed', 'warn', 'Payé chez l\'agrégateur, pas confirmé dans l\'application', `La commande est « ${o.status} » : confirmation tardive à traiter (billets à émettre ou remboursement).`, line, o);
+    } else if (line.status === 'failure') {
+      if (o.status === 'paid') add('paid_but_failed', 'critical', 'Payé dans l\'application, refusé chez l\'agrégateur', 'Les billets ont été émis sans argent reçu : bloquer ou annuler les billets de cette commande.', line, o);
+      else ignored++;
+    } else if (line.status === 'pending') {
+      if (o.status === 'paid') add('pending_at_aggregator', 'warn', 'En attente chez l\'agrégateur, payé dans l\'application', 'À revérifier sur le relevé suivant.', line, o); else ignored++;
+    } else add('unknown_status', 'info', 'Statut du relevé non reconnu', 'La ligne n\'est pas comptée : vérifier la colonne « statut ».', line, o);
+  }
+  // Commandes payées chez nous mais absentes du relevé, sur la période du relevé (premier et dernier jour exclus si la
+  // période vient du relevé : l'heure de coupure peut différer).
+  const f = day(from), t = day(to);
+  dates.sort();
+  const auto = !f && !t;
+  const lo = f || (dates.length ? dates[0] : ''), hi = t || (dates.length ? dates[dates.length - 1] : '');
+  let range = null;
+  if (lo && hi) {
+    const inner = d => (auto ? d > lo && d < hi : d >= lo && d <= hi);
+    range = { from: lo, to: hi, edgeDaysExcluded: auto };
+    for (const o of orders) {
+      if (o.status !== 'paid' || matched.has(o.id)) continue;
+      const d = String(o.paidAt || o.createdAt || '').slice(0, 10);
+      if (inner(d)) add('missing_in_statement', 'warn', 'Payé dans l\'application, absent du relevé', 'Vérifier auprès de l\'agrégateur que cet argent est bien arrivé (ou que le relevé couvre toute la période).', undefined, o);
+    }
+  }
+  for (const o of orders) if (o.status === 'paid' && (!range || (String(o.paidAt || o.createdAt || '').slice(0, 10) >= range.from && String(o.paidAt || o.createdAt || '').slice(0, 10) <= range.to))) addTo(totals.app, o.currency, o.amount);
+  items.sort((a, b) => SEV[a.severity] - SEV[b.severity] || (a.line || 1e9) - (b.line || 1e9));
+  const count = sev => items.filter(i => i.severity === sev).length;
+  const diff = {};
+  for (const k of new Set([...Object.keys(totals.statement), ...Object.keys(totals.app)])) diff[k] = round2((totals.statement[k] || 0) - (totals.app[k] || 0));
+  const result = {
+    generatedAt: nowIso(), range,
+    columns: Object.keys(st.columns),
+    summary: { lines: st.lines.length, ok, ignored, critical: count('critical'), warn: count('warn'), info: count('info') },
+    totals: { ...totals, differenceStatementMinusApp: diff },
+    items: items.slice(0, 500), truncated: items.length > 500,
+    conclusion: count('critical') ? 'Écarts graves : de l\'argent ou des billets ne correspondent pas. À traiter avant tout reversement.' : count('warn') ? 'Pas d\'écart grave, des points à vérifier.' : 'Relevé et application concordent.',
+  };
+  audit(db, u, 'Relevé agrégateur rapproché', `${st.lines.length} ligne(s) : ${result.summary.critical} écart(s) grave(s), ${result.summary.warn} à vérifier${range ? `, du ${range.from} au ${range.to}` : ''}`);
+  return result;
 }
 
 /**
