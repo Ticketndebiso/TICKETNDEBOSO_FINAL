@@ -26,6 +26,12 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".HomeActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".ChoixActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".ParametresActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".HistoriqueActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".BilletsActivity" android:exported="false" android:screenOrientation="portrait" />
+
         <activity
             android:name=".ScanActivity"
             android:exported="false"

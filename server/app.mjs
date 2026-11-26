@@ -10,7 +10,7 @@ import {
 } from './auth.mjs';
 import {
   CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, autoCloseAtOf, autoCloseEvents, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
-  generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
+  generateBatch, scanSummary, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
   cancelEvent, cancelInvitation, createInvitations, INVITATION_TEMPLATES, invitationCardOf, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, setPublishFee, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
   setBrandLogo, eventDossier, setMomoAccounts, decideMomoChange, reconciliationCsv, reconcileStatement, setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
@@ -107,6 +107,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   const visits = createVisitCounter(store);
   const lastCheck = new Map();
   const stateCache = new Map();
+  const summaryCache = new Map();
   let checksInFlight = 0;
 
   /**
@@ -1435,6 +1436,21 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (c.gz && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) { res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip' }); return res.end(c.gz); }
       res.writeHead(200, headers);
       return res.end(c.json);
+    }
+
+    // 3.10.93 : résumé du contrôle d'accès (agents, organisateurs, administrateur) : totaux seulement, calculé une fois par version de la base.
+    if (p === '/api/scan/summary' && m === 'GET') {
+      const { user } = await requireUser(req);
+      const db = store.read();
+      const eventId = String(url.searchParams.get('eventId') || '').slice(0, 80);
+      const key = `${user.role === 'agent' || user.role === 'admin' ? user.role : user.id}:${eventId}`;
+      let c = summaryCache.get(key);
+      if (!c || c.version !== db.version) {
+        c = { version: db.version, body: { result: scanSummary(db, user, eventId), version: db.version } };
+        summaryCache.set(key, c);
+        if (summaryCache.size > 200) summaryCache.delete(summaryCache.keys().next().value);
+      }
+      return send(res, 200, c.body);
     }
 
     // Comptes (administrateur)

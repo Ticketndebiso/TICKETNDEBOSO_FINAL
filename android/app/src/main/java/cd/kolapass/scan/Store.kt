@@ -26,6 +26,9 @@ data class CachedPass(
     val invitation: Boolean = false,
     val eventDate: String = "",
     val declined: Boolean = false,
+    /** 3.10.93 : heure et portique de l'entrée (écran « Billets »). */
+    val checkedInAt: String = "",
+    val checkedInGate: String = "",
 ) {
     /** Identifiant local unique (empreinte, ou code complet si pas d'empreinte). */
     val uid: String get() = key.ifBlank { code }
@@ -76,6 +79,52 @@ class Store(context: Context) {
         get() = prefs.getString("gate", "") ?: ""
         set(v) = prefs.edit().putString("gate", v).apply()
 
+    // ----- 3.10.93 : paramètres de l'application -----
+    var soundOn: Boolean
+        get() = prefs.getBoolean("soundOn", true)
+        set(v) = prefs.edit().putBoolean("soundOn", v).apply()
+
+    var vibrateOn: Boolean
+        get() = prefs.getBoolean("vibrateOn", true)
+        set(v) = prefs.edit().putBoolean("vibrateOn", v).apply()
+
+    var keepScreenOn: Boolean
+        get() = prefs.getBoolean("keepScreenOn", true)
+        set(v) = prefs.edit().putBoolean("keepScreenOn", v).apply()
+
+    /** Durée d'affichage du résultat d'une entrée acceptée (secondes) ; un refus reste 2 s de plus. */
+    var resultSeconds: Int
+        get() = prefs.getInt("resultSeconds", 3)
+        set(v) = prefs.edit().putInt("resultSeconds", v).apply()
+
+    /** Intervalle de synchronisation en arrière-plan (secondes). */
+    var syncSeconds: Int
+        get() = prefs.getInt("syncSeconds", 15)
+        set(v) = prefs.edit().putInt("syncSeconds", v).apply()
+
+    /** Dernier résumé (scannés / non scannés, coût) reçu du serveur, gardé pour l'affichage hors ligne. */
+    fun saveSummary(eventId: String, json: JSONObject) {
+        prefs.edit().putString("sum:$eventId", json.toString()).putLong("sumAt:$eventId", System.currentTimeMillis()).apply()
+    }
+
+    fun summary(eventId: String): JSONObject? = prefs.getString("sum:$eventId", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    fun summaryAt(eventId: String): Long = prefs.getLong("sumAt:$eventId", 0)
+
+    /**
+     * Mémorise l'événement et le portique choisis. Renvoie true quand la liste des billets doit être rechargée
+     * (passage à un portique VIP / VVIP, ou retour à un portique Standard).
+     */
+    fun select(eventId: String, gate: String): Boolean {
+        this.eventId = eventId
+        this.gate = gate
+        val scope = if (gate.equals("VIP", true) || gate.equals("VVIP", true)) "premium" else ""
+        if (scope == listScope) return false
+        listScope = scope
+        stateVersion = 0
+        return true
+    }
+
     var stateVersion: Long
         get() = prefs.getLong("version", 0)
         set(v) = prefs.edit().putLong("version", v).apply()
@@ -87,6 +136,9 @@ class Store(context: Context) {
     @Volatile private var offlineEvents: Set<String> = emptySet()
     /** 2.10.0 : portiques de chaque événement : (nom, catégorie Standard / VIP / VVIP). */
     @Volatile private var eventGates: Map<String, List<Pair<String, String>>> = emptyMap()
+    /** 3.10.93 : compteurs prêts à l'emploi par événement : [billets, entrés] (calculés une fois, hors du fil d'affichage). */
+    @Volatile private var evCounts: Map<String, IntArray> = emptyMap()
+    @Volatile private var uidIndex: Map<String, CachedPass> = emptyMap()
 
     /** Portiques par lesquels ce billet peut entrer (vide : pas de contrainte). */
     fun expectedGates(pass: CachedPass): List<String> {
@@ -136,6 +188,8 @@ class Store(context: Context) {
     private fun index(json: JSONObject) {
         val byCode = HashMap<String, CachedPass>()
         val byKey = HashMap<String, CachedPass>()
+        val counts = HashMap<String, IntArray>()
+        val byUid = HashMap<String, CachedPass>()
         val arr = json.optJSONArray("passes") ?: JSONArray()
         for (i in 0 until arr.length()) {
             val p = arr.optJSONObject(i) ?: continue
@@ -145,8 +199,15 @@ class Store(context: Context) {
             val key = p.optString("offlineKey").lowercase()
             if (code.isBlank() && key.isBlank()) continue
             val c = CachedPass(code, key, p.optString("eventId"), p.optString("holderName"), p.optString("tierName"), p.optString("status"), p.optString("eventTitle"), p.optString("offlineGate"),
-                p.optBoolean("hostInvitation", false), p.optString("eventDate"), p.optString("rsvpStatus") == "declined")
+                p.optBoolean("hostInvitation", false), p.optString("eventDate"), p.optString("rsvpStatus") == "declined",
+                p.optString("checkedInAt"), p.optString("checkedInGate"))
             if (key.isNotBlank()) byKey[key] = c else byCode[code] = c
+            byUid[c.uid] = c
+            if (c.status != "cancelled") {
+                val a = counts.getOrPut(c.eventId) { IntArray(2) }
+                a[0]++
+                if (c.status == "used") a[1]++
+            }
         }
         // 2.9.3 : événements pour lesquels l'administrateur a autorisé le contrôle hors ligne.
         val off = HashSet<String>()
@@ -164,8 +225,43 @@ class Store(context: Context) {
         eventGates = evGates
         passIndex = byCode
         keyIndex = byKey
+        evCounts = counts
+        uidIndex = byUid
         cached = json
     }
+
+    /** (entrés, billets) pour un événement, ou pour tous si `eventId` est vide : sans parcourir la liste. */
+    fun counts(eventId: String): Pair<Int, Int> {
+        var total = 0
+        var used = 0
+        if (eventId.isBlank()) for (a in evCounts.values) { total += a[0]; used += a[1] }
+        else evCounts[eventId]?.let { total = it[0]; used = it[1] }
+        // Entrées faites hors ligne et pas encore envoyées.
+        for (uid in usedLocally()) {
+            val p = uidIndex[uid] ?: continue
+            if (p.status == "valid" && (eventId.isBlank() || p.eventId == eventId)) used++
+        }
+        return used to total
+    }
+
+    /** Événements de l'état reçu, par date. */
+    fun events(): List<JSONObject> {
+        val arr = cached?.optJSONArray("events") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.sortedBy { it.optString("eventDate") }
+    }
+
+    /** Portiques proposés : ceux de l'événement choisi s'il en a, sinon tous. */
+    fun gateNames(eventId: String): List<String> {
+        val st = cached ?: return emptyList()
+        val ev = if (eventId.isBlank()) null else events().firstOrNull { it.optString("id") == eventId }
+        fun names(a: JSONArray?, key: String?): List<String> = if (a == null) emptyList() else (0 until a.length()).mapNotNull { i -> if (key == null) a.optString(i) else a.optJSONObject(i)?.optString(key) }
+        val own = if (ev == null) emptyList() else names(ev.optJSONArray("gates"), "name") + names(ev.optJSONObject("offlineScan")?.optJSONArray("gates"), null)
+        val all = names(st.optJSONObject("settings")?.optJSONArray("gates"), null)
+        return (if (own.isNotEmpty()) own else all).filter { it.isNotBlank() }.distinct().ifEmpty { listOf("Portique") }
+    }
+
+    /** Date (UTC, ms) de la dernière synchronisation réussie, 0 si jamais. */
+    fun lastSync(): Long = lastSyncAt
 
     /** Tous les billets de la liste locale (pour les compteurs). */
     fun allPasses(): Collection<CachedPass> = passIndex.values + keyIndex.values
@@ -221,5 +317,7 @@ class Store(context: Context) {
         eventGates = emptyMap()
         passIndex = emptyMap()
         keyIndex = emptyMap()
+        evCounts = emptyMap()
+        uidIndex = emptyMap()
     }
 }

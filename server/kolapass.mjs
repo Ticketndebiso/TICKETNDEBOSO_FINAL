@@ -328,6 +328,43 @@ export function agentEventView(e) {
 }
 const agentLogView = l => ({ ...l, passCode: codeHint(l.passCode), holderPhone: undefined });
 
+/**
+ * 3.10.93 : résumé du contrôle d'accès pour l'écran « Billets » de l'application des agents : billets scannés et non
+ * scannés par événement et par catégorie, entrées par portique, nombre et coût total des billets non scannés.
+ * Que des totaux : ni nom, ni téléphone, ni code, ni prix d'un billet isolé. Un billet de plage ou d'invitation
+ * (hors ventes) compte dans les billets mais pas dans le coût ; un billet de test (paiement simulé) non plus.
+ */
+export function scanSummary(db, u, eventId) {
+  requireRole(u, 'admin', 'organizer', 'agent');
+  const wanted = str(eventId, 80);
+  const evs = db.events.filter(e => e.status !== 'completed' && !e.archived && (!wanted || e.id === wanted) && (u.role === 'agent' || canManageEvent(u, e)));
+  if (wanted && !evs.length) throw new HttpError(404, 'Événement introuvable ou terminé.');
+  const by = new Map(evs.map(e => [e.id, { id: e.id, code: e.code, title: e.title, eventDate: e.eventDate, total: 0, scanned: 0, unscanned: 0, blocked: 0, unscannedValueUSD: 0, tiers: new Map(), gates: new Map() }]));
+  for (const p of db.passes) {
+    const r = by.get(p.eventId);
+    if (!r) continue;
+    if (p.status === 'cancelled' || p.status === 'blacklisted') { r.blocked++; continue; }
+    if (p.status !== 'valid' && p.status !== 'used') continue;
+    const t = r.tiers.get(p.tierName) || r.tiers.set(p.tierName, { name: p.tierName, total: 0, scanned: 0, unscanned: 0, unscannedValueUSD: 0 }).get(p.tierName);
+    r.total++; t.total++;
+    if (p.status === 'used') {
+      r.scanned++; t.scanned++;
+      const g = p.checkedInGate || '—';
+      r.gates.set(g, (r.gates.get(g) || 0) + 1);
+    } else {
+      r.unscanned++; t.unscanned++;
+      if (!isNoSale(p) && !p.testPayment) { const v = round2(num(p.pricePaidUSD)); r.unscannedValueUSD = round2(r.unscannedValueUSD + v); t.unscannedValueUSD = round2(t.unscannedValueUSD + v); }
+    }
+  }
+  const events = [...by.values()].sort((a, b) => Date.parse(a.eventDate) - Date.parse(b.eventDate)).map(r => ({
+    ...r, rate: r.total ? Math.round(r.scanned / r.total * 1000) / 10 : 0,
+    tiers: [...r.tiers.values()].sort((a, b) => b.total - a.total),
+    gates: [...r.gates].map(([gate, count]) => ({ gate, count })).sort((a, b) => b.count - a.count),
+  }));
+  const totals = events.reduce((n, e) => ({ total: n.total + e.total, scanned: n.scanned + e.scanned, unscanned: n.unscanned + e.unscanned, unscannedValueUSD: round2(n.unscannedValueUSD + e.unscannedValueUSD) }), { total: 0, scanned: 0, unscanned: 0, unscannedValueUSD: 0 });
+  return { at: nowIso(), events, totals };
+}
+
 // ---------------------------------------------------------------------------
 // Événements
 // ---------------------------------------------------------------------------

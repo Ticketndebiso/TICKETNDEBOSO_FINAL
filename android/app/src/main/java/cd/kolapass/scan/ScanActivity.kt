@@ -74,7 +74,6 @@ class ScanActivity : AppCompatActivity() {
     private var processing = false
     private var lastValue = ""
     private var lastValueAt = 0L
-    private val syncLock = Mutex()
 
     private var eventIds = listOf<String>()
     private var gates = listOf<String>()
@@ -97,6 +96,7 @@ class ScanActivity : AppCompatActivity() {
         setContentView(R.layout.activity_scan)
         store = Store(this)
         api = Api(store)
+        if (store.keepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         preview = findViewById(R.id.preview)
         eventSpinner = findViewById(R.id.eventSpinner)
@@ -149,7 +149,7 @@ class ScanActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     syncNow(manual = false)
-                    delay(15_000)
+                    delay(store.syncSeconds * 1000L)
                 }
             }
         }
@@ -356,10 +356,10 @@ class ScanActivity : AppCompatActivity() {
         resultDetail.text = detail
         resultPanel.visibility = View.VISIBLE
         handler.removeCallbacks(hideResult)
-        handler.postDelayed(hideResult, if (t == Tone.OK) 2500 else 5000)
+        handler.postDelayed(hideResult, store.resultSeconds * 1000L + if (t == Tone.OK) 0L else 2000L)
 
-        tone?.startTone(if (t == Tone.OK) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_SUP_ERROR, if (t == Tone.OK) 200 else 700)
-        vibrate(if (t == Tone.OK) longArrayOf(0, 80) else longArrayOf(0, 250, 120, 250))
+        if (store.soundOn) tone?.startTone(if (t == Tone.OK) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_SUP_ERROR, if (t == Tone.OK) 200 else 700)
+        if (store.vibrateOn) vibrate(if (t == Tone.OK) longArrayOf(0, 80) else longArrayOf(0, 250, 120, 250))
     }
 
     @Suppress("DEPRECATION")
@@ -373,48 +373,21 @@ class ScanActivity : AppCompatActivity() {
     // Synchronisation
     // ---------------------------------------------------------------------
     private suspend fun syncNow(manual: Boolean) {
-        if (!syncLock.tryLock()) return
         try {
-            val queue = store.queue()
-            var rejected = 0
-            if (queue.length() > 0) {
-                val res = withContext(Dispatchers.IO) { api.call("POST", "/api/scan/sync", JSONObject().put("scans", queue)) }
-                if (res.code == 401) return sessionExpired()
-                if (res.code >= 500) throw IOException("Serveur indisponible (${res.code})") // scans gardés en attente
-                if (res.ok) {
-                    store.dropQueued(queue.length())
-                    val results = res.body.optJSONObject("result")?.optJSONArray("results") ?: JSONArray()
-                    for (i in 0 until results.length()) if (results.optJSONObject(i)?.optString("outcome") .let { it != "valid_entry" && it != "already_synced" } == true) rejected++
-                }
-            }
-            val since = store.stateVersion
-            // Téléchargement, lecture et enregistrement de la liste : hors du fil d'affichage.
-            val (code, updated) = withContext(Dispatchers.IO) {
-                val q = listOfNotNull(if (since > 0) "since=$since" else null, if (store.listScope == "premium") "liste=premium" else null)
-                val res = api.call("GET", "/api/state" + if (q.isEmpty()) "" else "?" + q.joinToString("&"), timeoutMs = 30_000)
-                val fresh = res.ok && !res.body.optBoolean("unchanged")
-                if (fresh) store.saveState(res.body)
-                else if (res.ok) store.lastSyncAt = System.currentTimeMillis()
-                res.code to fresh
-            }
-            if (code == 401) return sessionExpired()
-            if (code >= 500) throw IOException("Serveur indisponible ($code)")
-            if (code == 403) { // mot de passe provisoire non changé, ou double authentification à activer (écran de connexion)
+            val r = Sync.run(store, api) ?: return // déjà en cours ailleurs
+            if (r.code == 401) return sessionExpired()
+            if (r.code == 403) { // mot de passe provisoire non changé, ou double authentification à activer (écran de connexion)
                 store.cookie = null
                 return sessionExpired()
             }
-            if (updated) {
-                if (store.queue().length() == 0) store.clearUsedLocally()
-                applyState()
-            }
+            if (r.updated) applyState()
             setOnline(true)
-            if (rejected > 0) Toast.makeText(this, "$rejected scan(s) hors ligne refusé(s) par le serveur (déjà entrés ailleurs ?) — voir le journal.", Toast.LENGTH_LONG).show()
+            if (r.rejected > 0) Toast.makeText(this, "${r.rejected} scan(s) hors ligne refusé(s) par le serveur (déjà entrés ailleurs ?) — voir l'historique.", Toast.LENGTH_LONG).show()
             else if (manual) Toast.makeText(this, "Synchronisé", Toast.LENGTH_SHORT).show()
         } catch (e: IOException) {
             setOnline(false)
             if (manual) Toast.makeText(this, "Serveur injoignable : les scans restent en attente.", Toast.LENGTH_LONG).show()
         } finally {
-            syncLock.unlock()
             updateStatus()
         }
     }
@@ -454,13 +427,11 @@ class ScanActivity : AppCompatActivity() {
 
     private fun updateStatus() {
         val eventId = eventIds.getOrElse(eventSpinner.selectedItemPosition) { "" }
-        val used = store.usedLocally()
-        val list = store.allPasses().filter { (eventId.isBlank() || it.eventId == eventId) && it.status != "cancelled" }
-        val entered = list.count { it.status == "used" || it.uid in used }
+        val (entered, total) = store.counts(eventId)
         val pending = store.queue().length()
         status.text = buildString {
             append(if (online) "● En ligne" else if (store.offlineAllowed(eventId)) "○ HORS LIGNE" else "○ HORS LIGNE — scan bloqué (connexion requise)")
-            append(" · $entered/${list.size} entrés")
+            append(" · $entered/$total entrés")
             if (pending > 0) append(" · $pending en attente d'envoi")
         }
         status.setTextColor(ContextCompat.getColor(this, if (online) R.color.ok else R.color.warn))
@@ -472,7 +443,7 @@ class ScanActivity : AppCompatActivity() {
     private fun sessionExpired() {
         Toast.makeText(this, "Session expirée : reconnectez-vous.", Toast.LENGTH_LONG).show()
         store.cookie = null
-        startActivity(Intent(this, LoginActivity::class.java))
+        goLogin(this)
         finish()
     }
 
@@ -485,7 +456,7 @@ class ScanActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     runCatching { withContext(Dispatchers.IO) { api.call("POST", "/api/auth/logout") } }
                     store.logout()
-                    startActivity(Intent(this@ScanActivity, LoginActivity::class.java))
+                    goLogin(this@ScanActivity)
                     finish()
                 }
             }

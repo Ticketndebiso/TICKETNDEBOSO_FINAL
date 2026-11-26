@@ -60,7 +60,7 @@ class LoginActivity : AppCompatActivity() {
             if (id == EditorInfo.IME_ACTION_DONE) { onSubmit(); true } else false
         }
 
-        // Session encore valide : on passe directement au scan.
+        // Session encore valide : on passe à l'accueil (la caméra ne s'ouvre qu'avec « Commencer le scan »).
         if (store.cookie != null && store.serverUrl.isNotBlank()) checkSession()
     }
 
@@ -202,7 +202,7 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun openScanner() {
-        startActivity(Intent(this, ScanActivity::class.java))
+        startActivity(Intent(this, HomeActivity::class.java))
         finish()
     }
 
