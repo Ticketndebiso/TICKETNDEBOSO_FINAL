@@ -69,7 +69,7 @@ const me = r.json?.user;
 ok(r.status === 200 && me.role === 'organizer' && me.login === 'patrick@kinevents.cd' && me.organizerStatus === 'pending' && me.mustOnboard === true && !me.plan, 'organisateur : compte en attente, écran d\'accueil obligatoire (contrat, coordonnées)', r.json);
 
 // ----- Écran d'accueil obligatoire -----
-r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'X', venue: 'Y', eventDate: '2027-01-01', standardPriceUSD: 10, standardCap: 10 });
+r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'X', venue: 'Y', eventDate: '2027-01-01', endsAt: new Date(Date.parse('2027-01-01') + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 10 });
 ok(r.status === 403 && r.json.needOnboarding, 'avant le contrat : création d\'événement refusée');
 r = await orga('GET', '/api/state');
 ok(r.status === 403 && r.json.needOnboarding, 'avant le contrat : aucune donnée accessible');
@@ -88,7 +88,7 @@ r = await orga('PUT', '/api/organizer/payout', { method: 'mobile', operator: 'M-
 ok(r.status === 200 && r.json.user.mustOnboard === false && r.json.user.payoutInfo.accountNumber === '243812000001' && !r.json.user.payoutInfo.verifiedAt, 'coordonnées de transfert enregistrées (à vérifier par l\'administrateur)');
 
 // ----- Événement : préparé avant la validation du compte ; formule fixée par l'administrateur -----
-r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert Fleuve', venue: 'Stade des Martyrs', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString(), standardPriceUSD: 20, standardCap: 100, vipPriceUSD: 0, vipCap: 0, vvipPriceUSD: 0, vvipCap: 0, plan: 'online', commissionRatePercent: 1 });
+r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert Fleuve', venue: 'Stade des Martyrs', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 20 * 86400_000).toISOString()) + 4 * 3600_000).toISOString(), standardPriceUSD: 20, standardCap: 100, vipPriceUSD: 0, vipCap: 0, vvipPriceUSD: 0, vvipCap: 0, plan: 'online', commissionRatePercent: 1 });
 const ev = r.json.result;
 ok(r.status === 200 && ev.approval === 'pending' && !ev.plan && ev.commissionRatePercent !== 1, 'compte pas encore validé : événement préparé, formule et taux demandés par l\'organisateur ignorés', ev);
 r = await visitor('GET', '/api/public/events');
@@ -109,7 +109,7 @@ const evNow = store.read().events.find(e => e.id === ev.id);
 ok(evNow.approval === 'approved' && evNow.plan === 'concert-pro' && evNow.commissionRatePercent === 22, 'à la validation du compte, l\'événement préparé est publié avec la commission de la formule (22 %)');
 r = await visitor('GET', '/api/public/events');
 ok(r.json.events.some(e => e.id === ev.id && e.imageUrl === null), 'événement visible sur la billetterie publique');
-r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Afterwork Gombe', venue: 'Salle Kin', eventDate: new Date(Date.now() + 25 * 86400_000).toISOString(), standardPriceUSD: 15, standardCap: 50, plan: 'online', commissionRatePercent: 0 });
+r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Afterwork Gombe', venue: 'Salle Kin', eventDate: new Date(Date.now() + 25 * 86400_000).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 25 * 86400_000).toISOString()) + 4 * 3600_000).toISOString(), standardPriceUSD: 15, standardCap: 50, plan: 'online', commissionRatePercent: 0 });
 ok(r.status === 200 && r.json.result.approval === 'approved' && r.json.result.plan === 'concert-pro' && r.json.result.commissionRatePercent === 22, 'compte validé : nouvel événement publié SANS validation, avec la commission fixée par l\'admin (formule et taux demandés ignorés)', r.json.result);
 r = await visitor('GET', '/api/public/events');
 ok(r.json.events.some(e => e.title === 'Afterwork Gombe'), 'nouvel événement aussitôt sur la billetterie publique');
@@ -145,18 +145,18 @@ ok(r.status === 403, 'un autre organisateur ne peut pas changer la photo', r);
 // Photo jointe dès la création (facultative) : avec, sans, et refusée sans rien créer.
 const futur = () => new Date(Date.now() + 12 * 86400_000).toISOString();
 let nEvents = (await admin('GET', '/api/state')).json.events.length;
-r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Avec photo', venue: 'Salle', eventDate: futur(), standardPriceUSD: 5, standardCap: 10, imageDataUrl: `data:image/jpeg;base64,${JPEG}` });
+r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Avec photo', venue: 'Salle', eventDate: futur(), endsAt: new Date(Date.parse(futur()) + 4 * 3600_000).toISOString(), standardPriceUSD: 5, standardCap: 10, imageDataUrl: `data:image/jpeg;base64,${JPEG}` });
 ok(r.status === 200 && r.json.result.imageId, 'création avec photo jointe : photo enregistrée en même temps');
 r = await visitor('GET', '/api/public/events');
 ok(r.json.events.find(e => e.title === 'Avec photo')?.imageUrl?.startsWith('/api/public/media/img-'), 'billetterie : la photo jointe à la création est affichée');
-r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Sans photo', venue: 'Salle', eventDate: futur(), standardPriceUSD: 5, standardCap: 10 });
+r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Sans photo', venue: 'Salle', eventDate: futur(), endsAt: new Date(Date.parse(futur()) + 4 * 3600_000).toISOString(), standardPriceUSD: 5, standardCap: 10 });
 ok(r.status === 200 && !r.json.result.imageId, 'création sans photo : toujours possible (photo facultative)');
 nEvents = (await admin('GET', '/api/state')).json.events.length;
-r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Photo piégée', venue: 'Salle', eventDate: futur(), standardPriceUSD: 5, standardCap: 10, imageDataUrl: 'data:image/png;base64,' + Buffer.from('<html><script>alert(1)</script>').toString('base64') });
+r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Photo piégée', venue: 'Salle', eventDate: futur(), endsAt: new Date(Date.parse(futur()) + 4 * 3600_000).toISOString(), standardPriceUSD: 5, standardCap: 10, imageDataUrl: 'data:image/png;base64,' + Buffer.from('<html><script>alert(1)</script>').toString('base64') });
 ok(r.status === 400 && (await admin('GET', '/api/state')).json.events.length === nEvents, 'photo invalide à la création : refusée, et aucun événement créé');
-r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Photo SVG', venue: 'Salle', eventDate: futur(), standardPriceUSD: 5, standardCap: 10, imageDataUrl: 'data:image/svg+xml;base64,' + Buffer.from('<svg onload=alert(1)>').toString('base64') });
+r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Photo SVG', venue: 'Salle', eventDate: futur(), endsAt: new Date(Date.parse(futur()) + 4 * 3600_000).toISOString(), standardPriceUSD: 5, standardCap: 10, imageDataUrl: 'data:image/svg+xml;base64,' + Buffer.from('<svg onload=alert(1)>').toString('base64') });
 ok(r.status === 400, 'photo SVG à la création : refusée');
-r = await other('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Autre', venue: 'Y', eventDate: new Date(Date.now() + 9 * 86400_000).toISOString(), standardPriceUSD: 5, standardCap: 10 });
+r = await other('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Autre', venue: 'Y', eventDate: new Date(Date.now() + 9 * 86400_000).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 9 * 86400_000).toISOString()) + 4 * 3600_000).toISOString(), standardPriceUSD: 5, standardCap: 10 });
 ok(r.status === 200 && r.json.result.approval === 'pending', 'organisateur non validé : peut préparer un événement (publié à la validation du compte)');
 
 // ----- Reversements : uniquement vers les coordonnées vérifiées -----
@@ -255,7 +255,7 @@ r = await maison('POST', '/api/auth/password', { currentPassword: r.json.tempora
 ok(r.status === 200 && !r.json.user.mustOnboard, 'organisateur créé par l\'admin : pas d\'écran d\'accueil (contrat signé hors ligne)');
 const maisonId = store.read().users.find(u => u.login === 'orga.maison').id;
 await admin('PATCH', `/api/organizers/${maisonId}`, { plan: 'concert' });
-r = await maison('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Gala', venue: 'Fleuve Congo Hôtel', eventDate: new Date(Date.now() + 9 * 86400_000).toISOString(), standardPriceUSD: 50, standardCap: 10, plan: 'online' });
+r = await maison('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Gala', venue: 'Fleuve Congo Hôtel', eventDate: new Date(Date.now() + 9 * 86400_000).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 9 * 86400_000).toISOString()) + 4 * 3600_000).toISOString(), standardPriceUSD: 50, standardCap: 10, plan: 'online' });
 ok(r.status === 200 && r.json.result.approval === 'approved' && r.json.result.plan === 'concert' && r.json.result.commissionRatePercent === 16, 'organisateur créé par l\'admin : publié d\'office, avec la formule que l\'admin lui a attribuée (Concerts, 16 %)', r.json.result);
 
 srv.close();

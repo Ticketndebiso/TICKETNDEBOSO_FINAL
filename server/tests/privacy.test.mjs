@@ -75,7 +75,7 @@ const agent = client(B, '198.51.100.3');
 await agent.login('agent1', agTemp);
 await agent('POST', '/api/auth/password', { currentPassword: agTemp, newPassword: 'Quai-Matadi-2026' });
 
-r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert', venue: 'Stade', city: 'Kinshasa', eventDate: new Date(Date.now() + 86400_000).toISOString(), standardPriceUSD: 10, standardCap: 50 });
+r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert', venue: 'Stade', city: 'Kinshasa', eventDate: new Date(Date.now() + 86400_000).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 86400_000).toISOString()) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 50 });
 const ev = r.json.result;
 r = await orga('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Marie K', holderPhone: '+243812345678', quantity: 2 });
 ok(r.status === 200 || r.status === 201, 'vente de 2 billets', r.json);
@@ -156,7 +156,7 @@ ok(r.status === 200 && r.headers.get('content-type') === 'application/octet-stre
 r = await admin('GET', '/api/backup', null, true);
 ok(r.status === 200 && r.buf.subarray(0, 8).toString() === 'TNBENC1\n', 'copie complète (/api/backup) chiffrée aussi');
 const full = r.buf;
-await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Après', venue: 'Salle', city: 'Matadi', eventDate: new Date(Date.now() + 2 * 86400_000).toISOString(), standardPriceUSD: 5, standardCap: 10 });
+await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Après', venue: 'Salle', city: 'Matadi', eventDate: new Date(Date.now() + 2 * 86400_000).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 2 * 86400_000).toISOString()) + 4 * 3600_000).toISOString(), standardPriceUSD: 5, standardCap: 10 });
 r = await admin('POST', '/api/restore/file', full);
 ok(r.status === 200, 'import du fichier chiffré : déchiffré et restauré', r.json);
 r = await admin.login('chef', 'Gombe-Kin-2026', totpCode(secret, now30() + 1));

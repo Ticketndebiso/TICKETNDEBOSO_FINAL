@@ -7,7 +7,7 @@ import { compressImage } from '../utils/image';
 
 export const EVENT_CATEGORIES = ['Concert & Festival', 'Conférence & Business', 'Formation & Masterclass', 'Sport & Match', 'Soirée & Gala'];
 
-export interface EventEdit { title: string; category: string; venue: string; city: string; eventDate: string; description: string; invitationsAllowed?: boolean; standardGates?: string[] }
+export interface EventEdit { title: string; category: string; venue: string; city: string; eventDate: string; endsAt: string; description: string; invitationsAllowed?: boolean; standardGates?: string[]; autoClose?: boolean }
 
 /** Date ISO → valeur d'un champ datetime-local (heure locale). */
 const toLocalInput = (iso: string) => {
@@ -16,16 +16,17 @@ const toLocalInput = (iso: string) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-export const EventEditModal: React.FC<{ event: TicketingEvent; onClose: () => void; onSave: (data: EventEdit) => Promise<unknown> | void }> = ({ event, onClose, onSave }) => {
+export const EventEditModal: React.FC<{ event: TicketingEvent; isAdmin?: boolean; onClose: () => void; onSave: (data: EventEdit) => Promise<unknown> | void }> = ({ event, isAdmin, onClose, onSave }) => {
   const [f, setF] = useState({
     title: event.title, category: event.category as string, venue: event.venue, city: event.city || '',
-    eventDate: toLocalInput(event.eventDate), description: event.description || '', invitationsAllowed: event.invitationsAllowed !== false,
+    eventDate: toLocalInput(event.eventDate), endsAt: toLocalInput(event.endsAt || new Date(Date.parse(event.eventDate) + 6 * 3600_000).toISOString()), autoClose: !event.autoCloseOff, description: event.description || '', invitationsAllowed: event.invitationsAllowed !== false,
   });
   // 2.10.0 : portiques Standard (VIP et VVIP gérés d'office). Événement ancien sans portiques : à définir ici.
   const hasStd = event.tiers.some(t => t.name === 'Standard' && t.capacity > 0);
   const initialGates = (event.gates || []).filter(g => g.kind === 'Standard').map(g => g.name).join(', ');
   const [gatesText, setGatesText] = useState(initialGates);
   const [busy, setBusy] = useState(false);
+  const [endError, setEndError] = useState('');
   const input = 'w-full rounded-xl border-2 border-sky-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800';
   // Photo : envoyée tout de suite (indépendamment du bouton Enregistrer).
   const [image, setImage] = useState<string | null>(event.imageId ? `/api/public/media/${event.imageId}` : null);
@@ -55,8 +56,13 @@ export const EventEditModal: React.FC<{ event: TicketingEvent; onClose: () => vo
         onSubmit={async e => {
           e.preventDefault();
           setBusy(true);
+          const span = new Date(f.endsAt).getTime() - new Date(f.eventDate).getTime();
+          if (!Number.isFinite(span) || span <= 0) { setBusy(false); setEndError('La fin doit être après le début.'); return; }
+          if (span > 14 * 86400_000) { setBusy(false); setEndError('Un événement dure 14 jours au plus.'); return; }
+          setEndError('');
           const names = gatesText.split(',').map(x => x.trim()).filter(Boolean);
-          try { await onSave({ ...f, eventDate: new Date(f.eventDate).toISOString(), ...(hasStd && gatesText !== initialGates && names.length ? { standardGates: names } : {}) }); onClose(); } catch { /* message affiché par l'application */ } finally { setBusy(false); }
+          const { autoClose, ...rest } = f;
+          try { await onSave({ ...rest, eventDate: new Date(f.eventDate).toISOString(), endsAt: new Date(f.endsAt).toISOString(), ...(isAdmin && autoClose !== !event.autoCloseOff ? { autoClose } : {}), ...(hasStd && gatesText !== initialGates && names.length ? { standardGates: names } : {}) }); onClose(); } catch { /* message affiché par l'application */ } finally { setBusy(false); }
         }}
       >
         <h2 className="text-base font-black text-slate-950">Modifier l'événement {event.code}</h2>
@@ -85,9 +91,24 @@ export const EventEditModal: React.FC<{ event: TicketingEvent; onClose: () => vo
               {EVENT_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
           </label>
-          <label className="block font-bold text-slate-700">Date et heure
-            <input type="datetime-local" required value={f.eventDate} onChange={e => setF({ ...f, eventDate: e.target.value })} className={input} />
+          <label className="block font-bold text-slate-700">Début (date et heure)
+            <input type="datetime-local" required value={f.eventDate} onChange={e => {
+              // Reporter le début décale la fin (même durée) ; elle reste modifiable ensuite.
+              const keep = new Date(f.endsAt).getTime() - new Date(f.eventDate).getTime();
+              const t = new Date(e.target.value).getTime();
+              setF({ ...f, eventDate: e.target.value, ...(Number.isFinite(t) && Number.isFinite(keep) && keep > 0 ? { endsAt: toLocalInput(new Date(t + keep).toISOString()) } : {}) });
+            }} className={input} />
           </label>
+          <label className="block font-bold text-slate-700">Fin (date et heure)
+            <input type="datetime-local" required value={f.endsAt} min={f.eventDate} onChange={e => setF({ ...f, endsAt: e.target.value })} aria-invalid={!!endError} className={input} />
+            <span className={`mt-1 block text-[11px] font-normal ${endError ? 'font-bold text-rose-700' : 'text-slate-500'}`}>{endError || (event.endsAt ? 'La vente se ferme à cette heure ; l\'événement se clôture automatiquement quelques heures après.' : 'Événement créé avant l\'heure de fin obligatoire : proposée à début + 6 h, à vérifier.')}</span>
+          </label>
+          {isAdmin && (
+            <label className="flex items-center gap-2 font-bold text-slate-700">
+              <input type="checkbox" checked={f.autoClose} onChange={e => setF({ ...f, autoClose: e.target.checked })} />
+              Clôture automatique après la fin <span className="font-normal text-slate-500">(à décocher pour un litige ou une enquête)</span>
+            </label>
+          )}
           <label className="block font-bold text-slate-700">Lieu
             <input required maxLength={120} value={f.venue} onChange={e => setF({ ...f, venue: e.target.value })} className={input} />
           </label>

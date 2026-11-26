@@ -24,7 +24,7 @@ const call = async (method, path, body, token, extra = {}) => {
   const text = await r.text(); let json = null; try { json = JSON.parse(text); } catch { /* texte */ }
   return { status: r.status, json, text, headers: r.headers };
 };
-const ev = (over = {}) => ({ category: 'Mariage', title: 'Mariage Test Sécurité', venue: 'Salle', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString(), honorees: ['Jean', 'Marie'], ...over });
+const ev = (over = {}) => ({ category: 'Mariage', title: 'Mariage Test Sécurité', venue: 'Salle', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 20 * 86400_000).toISOString()) + 4 * 3600_000).toISOString(), honorees: ['Jean', 'Marie'], ...over });
 const start = (over = {}, ip) => call('POST', '/api/public/invitations/start', { name: 'Organisateur Sec', phone: `0812${String(100000 + (ipN++))}`.slice(0, 10), acceptPrivacy: true, event: ev(), ...over }, undefined, ip ? { 'x-forwarded-for': ip } : {});
 
 // ===== 1. CRÉATION (public, sans compte) =====
@@ -44,7 +44,7 @@ r = await start({ event: ev({ imageDataUrl: 'data:image/png;base64,' + Buffer.fr
 check(r.status === 400, '1.7 faux PNG (contenu non image) : refusé');
 r = await start({ event: ev({ eventDate: 'hier' }) });
 check(r.status === 400, '1.8 date invalide : refusée');
-r = await start({ event: ev({ eventDate: new Date(Date.now() - 86400_000).toISOString() }) });
+r = await start({ event: ev({ eventDate: new Date(Date.now() - 86400_000).toISOString() , endsAt: new Date(Date.parse(new Date(Date.now() - 86400_000).toISOString()) + 4 * 3600_000).toISOString()}) });
 check(r.status === 400, '1.9 événement dans le passé : refusé');
 r = await start({ event: ev({ title: 'T'.repeat(5000) }) });
 check(r.status === 400, '1.10 titre démesuré : refusé');

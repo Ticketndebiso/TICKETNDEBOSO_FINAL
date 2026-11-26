@@ -123,7 +123,7 @@ ok(!st.includes('0813330303') && !st.includes('sec@ex.cd') && !st.includes('pass
 
 // --- Réponses publiques : aucune donnée personnelle ni secret --------------------------------------------------
 await admin('PATCH', `/api/organizers/${orgaUser.id}`, { status: 'approved', plan: 'online' });
-r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert Public', venue: 'Stade', eventDate: new Date(Date.now() + 9 * 86400_000).toISOString(), standardPriceUSD: 15, standardCap: 50 });
+r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert Public', venue: 'Stade', eventDate: new Date(Date.now() + 9 * 86400_000).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 9 * 86400_000).toISOString()) + 4 * 3600_000).toISOString(), standardPriceUSD: 15, standardCap: 50 });
 ok(r.status === 200 || r.status === 201, 'organisateur validé : événement publié (pour le contrôle du catalogue public)', r.json);
 const db = store.read();
 const SECRETS = [db.secret, ...db.users.map(u => u.passwordHash), ...db.users.map(u => u.phone).filter(Boolean), ...db.users.map(u => u.email).filter(Boolean)].filter(Boolean).map(String);

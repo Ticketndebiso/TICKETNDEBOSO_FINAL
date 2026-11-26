@@ -19,7 +19,7 @@ const body = (over = {}) => ({ fullName: 'Jean Mukendi Tshala', birthDate: '1985
 const host = async () => { const c = await newClient(B); await verifyAll(); return c; };
 const idOf = () => db().users.filter(u => u.role === 'client').at(-1).id;
 const status = async c => (await c('GET', '/api/host/me')).json.kyc;
-const eventBody = () => ({ category: 'Fêtes', title: 'Fête test', venue: 'Salle', city: 'Kinshasa', eventDate: new Date(Date.now() + 9 * 86400_000).toISOString(), honorees: ['Papa'] });
+const eventBody = () => ({ category: 'Fêtes', title: 'Fête test', venue: 'Salle', city: 'Kinshasa', eventDate: new Date(Date.now() + 9 * 86400_000).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 9 * 86400_000).toISOString()) + 4 * 3600_000).toISOString(), honorees: ['Papa'] });
 
 // ----- Outils purs -----
 check(namesMatch('Jean Mukendi Tshala', 'Jean Mukendi') && namesMatch('Mukendi Jean', 'jean mukendi tshala') && namesMatch('Éloïse Kabila', 'Eloise Kabila') && !namesMatch('Jean Mukendi', 'Client QA 0001') && !namesMatch('', 'Jean'), 'comparaison des noms : ordre, accents, différences');

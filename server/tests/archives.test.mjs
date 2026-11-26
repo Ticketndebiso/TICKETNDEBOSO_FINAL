@@ -40,8 +40,8 @@ async function suite(label, store, dataDir) {
   await orga('POST', '/api/auth/password', { currentPassword: orgaPw, newPassword: 'Lingwala-77-ok' });
 
   // Ancien événement (il y a 60 jours) avec des ventes au guichet de l'administration, et un événement récent.
-  const old = (await admin('POST', '/api/events', { commissionRatePercent: 10, standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert d\'été', venue: 'Stade', eventDate: days(-60), standardPriceUSD: 10, standardCap: 100, ownerId: (await admin('GET', '/api/state')).json.users.find(u => u.login === 'orga').id })).json.result;
-  const recent = (await admin('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Récent', venue: 'Salle', eventDate: days(-5), standardPriceUSD: 5, standardCap: 10 })).json.result;
+  const old = (await admin('POST', '/api/events', { commissionRatePercent: 10, standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert d\'été', venue: 'Stade', eventDate: days(1), endsAt: new Date(Date.parse(days(1)) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 100, ownerId: (await admin('GET', '/api/state')).json.users.find(u => u.login === 'orga').id })).json.result;
+  const recent = (await admin('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Récent', venue: 'Salle', eventDate: days(-5), endsAt: new Date(Date.parse(days(-5)) + 4 * 3600_000).toISOString(), standardPriceUSD: 5, standardCap: 10 })).json.result;
   let r = await admin('POST', '/api/passes/sell', { eventId: old.id, tierName: 'Standard', holderName: 'Marie Kabila', holderPhone: '+243810000001', quantity: 3 });
   ok(r.status === 200, `[${label}] 3 billets vendus (noms et téléphones des participants)`);
   const passCodes = r.json.result.passes.map(p => p.passCode);
@@ -49,6 +49,8 @@ async function suite(label, store, dataDir) {
   const p0 = st0.passes.find(p => p.passCode === passCodes[0]);
   r = await admin('POST', '/api/scan', { code: JSON.stringify({ code: p0.passCode, sig: p0.qrSignature.replace('HMAC-SHA256:', '') }), gate: 'A' });
   ok(r.json.result.outcome === 'valid_entry', `[${label}] une entrée scannée`);
+  // L'événement « ancien » est vendu et scanné avant son heure de fin (la vente ferme à la fin), puis daté d'il y a 60 jours.
+  await admin('PATCH', `/api/events/${old.id}`, { eventDate: days(-60) });
 
   r = await orga('GET', '/api/archives');
   ok(r.status === 403, `[${label}] organisateur : pas d'accès aux archives`);

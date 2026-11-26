@@ -21,14 +21,14 @@ const A = await verifiedOrganizer(ctx);
 const future = new Date(Date.now() + 10 * 86400_000).toISOString();
 
 // Événement 1 : 10 billets vendus 10 $ au guichet de l'administration (part nette 90 $), clos, espèces déposées.
-const e1 = (await admin('POST', '/api/events', { commissionRatePercent: 10, standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Payé', venue: 'Salle', eventDate: future, standardPriceUSD: 10, standardCap: 100, ownerId: A.id })).json.result;
+const e1 = (await admin('POST', '/api/events', { commissionRatePercent: 10, standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Payé', venue: 'Salle', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 100, ownerId: A.id })).json.result;
 await admin('POST', '/api/passes/sell', { eventId: e1.id, tierName: 'Standard', holderName: 'Cash', quantity: 10 });
 await closeForPayout(admin, A.c, e1.id);
 await team.finance('POST', '/api/deposits', { eventId: e1.id, amountUSD: '100', reference: 'BORD-SAUV-1' });
 // Une demande de 10 $ ouverte au moment de la sauvegarde (protection existante : elle sera rejetée).
 const openReq = (await A.c('POST', '/api/payouts', { eventId: e1.id, amountUSD: 10 })).json.result;
 // Événement 2 (à venir) : billets pour le portique, ventes en ligne.
-const e2 = (await admin('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'À venir', venue: 'Stade', eventDate: future, standardPriceUSD: 25, standardCap: 100, ownerId: A.id })).json.result;
+const e2 = (await admin('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'À venir', venue: 'Stade', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 25, standardCap: 100, ownerId: A.id })).json.result;
 const gate = (await admin('POST', '/api/passes/sell', { eventId: e2.id, tierName: 'Standard', holderName: 'Entrée', quantity: 1 })).json.result.passes[0];
 
 const snap = await backups.create('manuel', 'chef', 'avant les opérations du jour');

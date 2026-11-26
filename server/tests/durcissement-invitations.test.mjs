@@ -16,7 +16,7 @@ const call = async (method, path, body, token) => {
   let json = null; try { json = await r.json(); } catch { /* vide */ }
   return { status: r.status, json };
 };
-const ev = (over = {}) => ({ category: 'Mariage', title: 'Mariage de Jean et Marie', venue: 'Salle Royale', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString(), honorees: ['Jean', 'Marie'], ...over });
+const ev = (over = {}) => ({ category: 'Mariage', title: 'Mariage de Jean et Marie', venue: 'Salle Royale', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 20 * 86400_000).toISOString()) + 4 * 3600_000).toISOString(), honorees: ['Jean', 'Marie'], ...over });
 const start = (name, phone, event = ev()) => call('POST', '/api/public/invitations/start', { name, phone, acceptPrivacy: true, event });
 
 // ----- 1. Aucun lien web dans les textes qui partent par SMS -----

@@ -286,6 +286,10 @@ export interface TicketingEvent {
   venue: string;
   city: string;
   eventDate: string;
+  /** 3.10.92 : heure de fin (absente des événements créés avant : début + 6 h). Après elle, la vente se ferme et l'événement se clôture seul. */
+  endsAt?: string;
+  /** Clôture automatique suspendue par l'administrateur. */
+  autoCloseOff?: boolean;
   tiers: TicketTier[];
   commissionRatePercent: number;
   status: 'upcoming' | 'completed';

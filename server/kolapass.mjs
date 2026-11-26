@@ -242,7 +242,7 @@ export function stateFor(db, u, opts = {}) {
       id: x.id, name: x.name, organizationName: x.organizationName, role: x.role, active: x.active, organizerStatus: x.organizerStatus, accountKind: x.accountKind,
       payoutInfo: x.payoutInfo ? (u.role === 'finance' ? x.payoutInfo : { method: x.payoutInfo.method, operator: x.payoutInfo.operator, bankName: x.payoutInfo.bankName, accountName: x.payoutInfo.accountName, verifiedAt: x.payoutInfo.verifiedAt }) : undefined,
     }));
-    const events = db.events.map(e => ({ id: e.id, code: e.code, title: e.title, eventDate: e.eventDate, venue: e.venue, city: e.city, category: e.category, organizerName: e.organizerName, ownerId: e.ownerId, status: e.status, commissionRatePercent: e.commissionRatePercent, endSignaled: e.endSignaled, closed: e.closed, cancelled: e.cancelled ? { at: e.cancelled.at, reason: e.cancelled.reason } : undefined, createdAt: e.createdAt, tiers: (e.tiers || []).map(t => ({ name: t.name, priceUSD: t.priceUSD, capacity: t.capacity, sold: t.sold })) }));
+    const events = db.events.map(e => ({ id: e.id, code: e.code, title: e.title, eventDate: e.eventDate, endsAt: new Date(endsAtOf(e)).toISOString(), venue: e.venue, city: e.city, category: e.category, organizerName: e.organizerName, ownerId: e.ownerId, status: e.status, commissionRatePercent: e.commissionRatePercent, endSignaled: e.endSignaled, closed: e.closed, cancelled: e.cancelled ? { at: e.cancelled.at, reason: e.cancelled.reason } : undefined, createdAt: e.createdAt, tiers: (e.tiers || []).map(t => ({ name: t.name, priceUSD: t.priceUSD, capacity: t.capacity, sold: t.sold })) }));
     return {
       version: db.version, settings, events, batches: [], passes: [], logs: [], orders: [], audit: [],
       payouts: db.payouts.map(p => (u.role === 'finance' ? p : { ...p, destinationAccount: maskAccount(p.destinationAccount) })),
@@ -320,7 +320,7 @@ export function agentPassView(p, offlineAllowed = true, fullName = true) {
 export function agentEventView(e) {
   return {
     id: e.id, code: e.code, title: e.title, category: e.category, organizerName: e.organizerName, venue: e.venue, city: e.city,
-    eventDate: e.eventDate, status: e.status, onlineSale: e.onlineSale, description: '', organizerPhone: '', ownerId: '',
+    eventDate: e.eventDate, endsAt: new Date(endsAtOf(e)).toISOString(), status: e.status, onlineSale: e.onlineSale, description: '', organizerPhone: '', ownerId: '',
     offlineScan: e.offlineScan ? { at: e.offlineScan.at, by: e.offlineScan.by, gates: e.offlineScan.gates } : undefined,
     gates: e.gates,
     commissionRatePercent: 0, tiers: (e.tiers || []).map(t => ({ id: t.id, name: t.name, capacity: t.capacity, sold: t.sold, priceUSD: 0 })),
@@ -338,6 +338,7 @@ export function createEvent(db, u, body) {
   if (!title || !venue) throw new HttpError(400, 'Titre et lieu obligatoires.');
   const date = new Date(body.eventDate);
   if (Number.isNaN(date.getTime())) throw new HttpError(400, 'Date de l\'événement invalide.');
+  const endsAt = parseEndsAt(body.endsAt, date.getTime());
   const ownerId = isAdmin(u) && body.ownerId ? str(body.ownerId, 80) : u.id;
   const owner = db.users.find(x => x.id === ownerId);
   if (!owner) throw new HttpError(400, 'Organisateur introuvable.');
@@ -396,6 +397,7 @@ export function createEvent(db, u, body) {
     venue,
     city: str(body.city, 80),
     eventDate: date.toISOString(),
+    endsAt: endsAt.toISOString(),
     tiers,
     gates,
     commissionRatePercent: commission,
@@ -458,6 +460,23 @@ export function updateEvent(db, u, id, body) {
     }
     next.eventDate = d.toISOString();
   }
+  // 3.10.92 : heure de fin. Reporter le début décale la fin (même durée) ; la fin se modifie aussi seule.
+  {
+    const startMs = Date.parse(next.eventDate || ev.eventDate);
+    if (body.endsAt !== undefined) {
+      const e = parseEndsAt(body.endsAt, startMs);
+      if (e.getTime() !== endsAtOf(ev)) {
+        if (ev.cancelled) throw new HttpError(409, 'Événement annulé : l\'heure de fin ne peut plus être modifiée.');
+        if (ev.closed || ev.endSignaled) throw new HttpError(409, 'Événement clos (ou fin signalée) : l\'heure de fin ne peut plus être modifiée.');
+        // Un organisateur ne peut pas placer la fin dans le passé pour provoquer la clôture : seul l'administrateur le peut.
+        if (!isAdmin(u) && e.getTime() < Date.now() && ev.tiers.some(t => t.sold > 0)) throw new HttpError(409, 'Des billets sont vendus : l\'heure de fin ne peut pas être placée dans le passé. Pour clore plus tôt, signalez la fin de l\'événement.');
+      }
+      next.endsAt = e.toISOString();
+    } else if (next.eventDate) {
+      const shifted = new Date(startMs + (endsAtOf(ev) - Date.parse(ev.eventDate)));
+      if (shifted.getTime() > startMs) next.endsAt = shifted.toISOString();
+    }
+  }
   if (body.status !== undefined && !['upcoming', 'completed'].includes(body.status)) throw new HttpError(400, 'Statut invalide.');
   if (body.status !== undefined && ev.cancelled) throw new HttpError(409, 'Événement annulé : il ne peut pas être rouvert (les acheteurs sont remboursés).');
   if (body.onlineSale && ev.cancelled) throw new HttpError(409, 'Événement annulé : vente impossible.');
@@ -465,9 +484,14 @@ export function updateEvent(db, u, id, body) {
     if (ev.closed && !isAdmin(u)) throw new HttpError(409, 'Événement déclaré clos par l\'administrateur : seul lui peut le rouvrir.');
     if (ev.closed && body.status === 'upcoming') {
       if (db.payouts.some(p => p.eventId === ev.id && PAYOUT_OPEN.has(p.status))) throw new HttpError(409, 'Un reversement est en cours de validation pour cet événement : il ne peut pas être rouvert.');
-      changes.push('clôture annulée'); ev.closed = undefined; ev.endSignaled = undefined;
+      changes.push('clôture annulée, clôture automatique suspendue'); ev.closed = undefined; ev.endSignaled = undefined; ev.autoCloseOff = true;
     }
     ev.status = body.status; changes.push(`statut → ${({ upcoming: 'à venir', ongoing: 'en cours', completed: 'terminé' })[body.status] || body.status}`);
+  }
+  if (body.autoClose !== undefined) {
+    if (!isAdmin(u)) throw new HttpError(403, 'Seul l\'administrateur suspend ou rétablit la clôture automatique.');
+    ev.autoCloseOff = body.autoClose === false ? true : undefined;
+    changes.push(`clôture automatique ${ev.autoCloseOff ? 'suspendue' : 'rétablie'}`);
   }
   if (body.onlineSale !== undefined) { ev.onlineSale = !!body.onlineSale; changes.push(`vente en ligne → ${ev.onlineSale ? 'ouverte' : 'fermée'}`); }
   if (body.invitationsAllowed !== undefined) { ev.invitationsAllowed = !!body.invitationsAllowed; changes.push(`invitations → ${ev.invitationsAllowed ? 'autorisées' : 'non autorisées'}`); }
@@ -510,7 +534,7 @@ export function updateEvent(db, u, id, body) {
   }
   if (Object.keys(next).length) {
     Object.assign(ev, next);
-    changes.push(...Object.keys(next).filter(k => k !== 'postponements').map(k => ({ title: 'titre', venue: 'lieu', city: 'ville', category: 'catégorie', eventDate: 'date' })[k]));
+    changes.push(...Object.keys(next).filter(k => k !== 'postponements').map(k => ({ title: 'titre', venue: 'lieu', city: 'ville', category: 'catégorie', eventDate: 'date de début', endsAt: 'heure de fin' })[k]));
     const copy = {};
     if (next.title) copy.eventTitle = next.title;
     if (next.venue) copy.venue = next.venue;
@@ -703,6 +727,7 @@ export function sellPasses(db, u, input) {
   if (organizerStatusOf(u) && organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
   if (ev.cancelled) throw new HttpError(409, 'Événement annulé : aucun billet ne peut plus être émis.');
   if (ev.status === 'completed') throw new HttpError(400, 'Événement terminé : vente fermée.');
+  if (endsAtOf(ev) < Date.now()) throw new HttpError(409, 'Heure de fin de l\'événement dépassée : vente fermée.');
   const tier = ev.tiers.find(t => t.name === body.tierName);
   if (!tier) throw new HttpError(400, 'Catégorie introuvable.');
   const qty = Math.floor(num(body.quantity) || 1);
@@ -856,6 +881,7 @@ export function generateBatch(db, u, body) {
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez générer des billets que pour vos événements.');
   if (ev.cancelled) throw new HttpError(409, 'Événement annulé : aucun billet ne peut plus être émis.');
   if (ev.status === 'completed') throw new HttpError(400, 'Événement terminé : vente fermée.');
+  if (endsAtOf(ev) < Date.now()) throw new HttpError(409, 'Heure de fin de l\'événement dépassée : vente fermée.');
   if (!isEventApproved(ev)) throw new HttpError(409, 'Événement en attente de validation par l\'administrateur : vente impossible pour l\'instant.');
   if (organizerStatusOf(u) && organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
   const tier = ev.tiers.find(t => t.name === body.tierName);
@@ -1001,7 +1027,9 @@ export function scan(db, u, body, opts = {}) {
     log('invalid_unknown', `Événement ANNULÉ (${pass.eventTitle}) : billet remboursable, entrée refusée`, pass);
     return { outcome: 'not_found', pass, eventClosed: true, eventCancelled: true };
   }
-  if (passEvent && passEvent.status === 'completed') {
+  // 3.10.92 : un scan fait hors ligne AVANT la clôture (automatique ou non) reste valable à la synchronisation.
+  const offlineBeforeClose = opts.offline && passEvent?.closed && Date.parse(at) <= Date.parse(passEvent.closed.at);
+  if (passEvent && passEvent.status === 'completed' && !offlineBeforeClose) {
     log('invalid_unknown', `Événement clôturé (${pass.eventTitle})`, pass);
     return { outcome: 'not_found', pass, eventClosed: true };
   }
@@ -1082,6 +1110,32 @@ export function syncOfflineScans(db, u, scans, opts = {}) {
 // Vente en ligne (clients)
 // ---------------------------------------------------------------------------
 const SIX_HOURS = 6 * 3600_000;
+// 3.10.92 : un événement a une heure de début (eventDate) ET une heure de fin (endsAt) ; il se clôture seul après la fin.
+export const EVENT_MAX_DURATION_MS = 14 * 86400_000;
+export const DEFAULT_AUTO_CLOSE_GRACE_HOURS = 6;
+/** Fin de l'événement (ms). Événements créés avant 3.10.92 sans heure de fin : début + 6 h (règle d'avant). */
+export function endsAtOf(ev) {
+  const t = Date.parse(ev?.endsAt);
+  return Number.isFinite(t) ? t : Date.parse(ev.eventDate) + SIX_HOURS;
+}
+/** Délai entre la fin de l'événement et sa clôture automatique (réglage de l'administrateur, 6 h par défaut). */
+export function autoCloseGraceMs(db) {
+  const h = db?.settings?.autoCloseGraceHours;
+  return (Number.isFinite(h) && h >= 0 ? h : DEFAULT_AUTO_CLOSE_GRACE_HOURS) * 3600_000;
+}
+/** Moment où le système clôture l'événement (ms), ou null s'il est déjà clos, annulé, archivé ou suspendu. */
+export function autoCloseAtOf(db, ev) {
+  if (ev.closed || ev.cancelled || ev.archived || ev.autoCloseOff) return null;
+  return endsAtOf(ev) + autoCloseGraceMs(db);
+}
+/** Valide l'heure de fin par rapport au début : après le début, 14 jours au plus. */
+export function parseEndsAt(value, startMs) {
+  const d = new Date(value);
+  if (value === undefined || value === null || value === '' || Number.isNaN(d.getTime())) throw new HttpError(400, 'Heure de fin de l\'événement obligatoire (date et heure).');
+  if (d.getTime() <= startMs) throw new HttpError(400, 'L\'heure de fin doit être après l\'heure de début.');
+  if (d.getTime() - startMs > EVENT_MAX_DURATION_MS) throw new HttpError(400, 'Un événement dure 14 jours au plus : vérifiez la date de fin.');
+  return d;
+}
 
 /** Événement visible du public : validé par l'administrateur, organisateur ni suspendu ni désactivé. */
 function publiclyListed(db, e) {
@@ -1094,11 +1148,11 @@ function publiclyListed(db, e) {
 export function publicCatalog(db, now = Date.now()) {
   const reserved = reservedMap(db, now);
   return db.events
-    .filter(e => e.status !== 'completed' && e.onlineSale !== false && Date.parse(e.eventDate) > now - SIX_HOURS && publiclyListed(db, e))
+    .filter(e => e.status !== 'completed' && e.onlineSale !== false && endsAtOf(e) > now && publiclyListed(db, e))
     .sort((a, b) => Date.parse(a.eventDate) - Date.parse(b.eventDate))
     .map(e => ({
       id: e.id, code: e.code, title: e.title, category: e.category, description: e.description || '',
-      venue: e.venue, city: e.city, eventDate: e.eventDate, organizerName: e.organizerName,
+      venue: e.venue, city: e.city, eventDate: e.eventDate, endsAt: new Date(endsAtOf(e)).toISOString(), organizerName: e.organizerName,
       imageUrl: e.imageId ? `/api/public/media/${e.imageId}` : null,
       tiers: e.tiers.filter(t => t.capacity > 0).map(t => ({ name: t.name, priceUSD: t.priceUSD, available: seatsLeft(db, e, t, reserved) })),
     }))
@@ -1143,7 +1197,7 @@ export function createOrder(db, u, input, { provider }) {
   expireOrders(db);
   const ev = findEvent(db, str(body.eventId, 80));
   if (ev.status === 'completed' || ev.onlineSale === false || !publiclyListed(db, ev)) throw new HttpError(409, 'La vente en ligne est fermée pour cet événement.');
-  if (Date.parse(ev.eventDate) < Date.now() - SIX_HOURS) throw new HttpError(409, 'Cet événement est passé.');
+  if (endsAtOf(ev) < Date.now()) throw new HttpError(409, 'Cet événement est terminé : la vente est fermée.');
   const tier = ev.tiers.find(t => t.name === body.tierName && t.capacity > 0);
   if (!tier) throw new HttpError(400, 'Catégorie introuvable.');
   const qty = Math.floor(num(body.quantity) || 1);
@@ -1468,6 +1522,26 @@ export function signalEventEnd(db, u, id) {
   ev.endSignaled = { at: nowIso(), by: u.name, byId: u.id };
   audit(db, u, 'Fin d\'événement signalée', `${ev.code} ${ev.title}`);
   return ev;
+}
+/**
+ * Clôture automatique (3.10.92) : une fois l'heure de fin passée + le délai de grâce (6 h par défaut, réglable),
+ * le système signale la fin et déclare l'événement clos, comme le ferait l'administrateur : vente et portique fermés,
+ * reversements possibles (qui gardent leurs quatre validations). Jamais pour un événement annulé, archivé ou dont
+ * l'administrateur a suspendu la clôture automatique. Renvoie les événements clos (pour les notifier).
+ */
+export function autoCloseEvents(db, now = Date.now()) {
+  const closed = [];
+  for (const ev of db.events) {
+    const due = autoCloseAtOf(db, ev);
+    if (due === null || due > now) continue;
+    const at = new Date(now).toISOString();
+    if (!ev.endSignaled) ev.endSignaled = { at, by: 'Système (fin automatique)', byId: 'system', auto: true };
+    ev.closed = { at, by: 'Système (clôture automatique)', byId: 'system', auto: true };
+    ev.status = 'completed';
+    audit(db, { id: 'system', name: 'Système', role: 'system' }, 'Événement clos automatiquement', `${ev.code} ${ev.title} — fin prévue le ${new Date(endsAtOf(ev)).toISOString()}, reversements possibles`);
+    closed.push(ev);
+  }
+  return closed;
 }
 /** L'administrateur déclare l'événement clos : vente et portique fermés ; les reversements deviennent possibles. */
 export function closeEvent(db, u, id) {
@@ -2443,6 +2517,11 @@ export function updateSettings(db, u, body) {
     if (!(v >= 0 && v <= 100)) throw new HttpError(400, 'Part reversable avant l\'événement : entre 0 et 100 %.');
     s.payoutBeforeEventPercent = v;
   }
+  if (body.autoCloseGraceHours !== undefined) {
+    const v = num(body.autoCloseGraceHours);
+    if (!(v >= 0 && v <= 72)) throw new HttpError(400, 'Délai de clôture automatique : entre 0 et 72 heures après la fin de l\'événement.');
+    s.autoCloseGraceHours = v;
+  }
   if (body.retentionMonths !== undefined) {
     const r = Math.round(num(body.retentionMonths));
     if (!(r === 0 || (r >= 6 && r <= 120))) throw new HttpError(400, 'Conservation des données personnelles : 0 (illimitée) ou entre 6 et 120 mois.');
@@ -2870,6 +2949,8 @@ export function eventDossier(db, u, eventId) {
   const admins = adminIds(db);
   const now = Date.now();
   const money = x => round2(x);
+  const past = endsAtOf(ev) < now;
+  const autoAt = autoCloseAtOf(db, ev);
 
   // --- Ventes par canal et par catégorie ---------------------------------------------------------------
   const z = () => ({ tickets: 0, grossUSD: 0, commissionUSD: 0, netUSD: 0 });
@@ -2983,6 +3064,9 @@ export function eventDossier(db, u, eventId) {
   // --- Clôture et chronologie --------------------------------------------------------------------------
   const timeline = [
     { at: ev.createdAt, label: 'Événement créé', by: undefined },
+    { at: ev.eventDate, label: 'Début de l\'événement', by: undefined },
+    { at: new Date(endsAtOf(ev)).toISOString(), label: 'Fin prévue de l\'événement', by: undefined },
+    autoAt !== null && { at: new Date(autoAt).toISOString(), label: 'Clôture automatique prévue', by: undefined },
     ev.endSignaled && { at: ev.endSignaled.at, label: 'Fin signalée par l\'auteur', by: ev.endSignaled.by },
     ev.closed && { at: ev.closed.at, label: 'Événement déclaré clos', by: ev.closed.by },
     ev.cancelled && { at: ev.cancelled.at, label: `Événement annulé : ${ev.cancelled.reason || '—'}`, by: ev.cancelled.by },
@@ -2992,11 +3076,14 @@ export function eventDossier(db, u, eventId) {
 
   // --- Alertes -----------------------------------------------------------------------------------------
   const alerts = [];
-  const past = Date.parse(ev.eventDate) + 12 * 3600_000 < now;
   if (ev.archived) alerts.push({ level: 'info', text: 'Événement archivé : billets et scans détaillés restaurables depuis Administration → Contrôle → Archives.' });
   if (ev.cancelled) alerts.push({ level: 'danger', text: 'Événement annulé : acheteurs à rembourser, aucun reversement.' });
-  if (!ev.cancelled && past && !ev.endSignaled && hasAuthorAccount(db, ev)) alerts.push({ level: 'warn', text: 'Événement passé : l\'organisateur n\'a pas encore signalé la fin.' });
-  if (!ev.cancelled && past && !ev.closed && (ev.endSignaled || !hasAuthorAccount(db, ev))) alerts.push({ level: 'warn', text: 'Fin signalée : l\'administrateur doit déclarer l\'événement clos.' });
+  const fr = ms => new Date(ms).toLocaleString('fr-FR', { timeZone: 'Africa/Kinshasa', day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  if (!ev.cancelled && !ev.closed && !ev.archived) {
+    if (ev.autoCloseOff) alerts.push({ level: 'warn', text: past ? 'Événement terminé, clôture automatique suspendue : l\'administrateur doit le déclarer clos.' : 'Clôture automatique suspendue par l\'administrateur.' });
+    else if (autoAt !== null) alerts.push({ level: past ? 'warn' : 'info', text: past ? `Événement terminé : clôture automatique le ${fr(autoAt)} (heure de Kinshasa).` : `Fin prévue le ${fr(endsAtOf(ev))} ; clôture automatique le ${fr(autoAt)}.` });
+  }
+  if (ev.closed?.auto) alerts.push({ level: 'info', text: `Événement clos automatiquement le ${fr(Date.parse(ev.closed.at))}.` });
   if (refunds.toDo) alerts.push({ level: 'danger', text: `${refunds.toDo} remboursement(s) à effectuer (${refunds.toDoUSD} $).` });
   if (cash.notDepositedUSD > 0) alerts.push({ level: 'warn', text: `${cash.notDepositedUSD} $ d'espèces du guichet pas encore versés sur le compte d'encaissement.` });
   const inCircuit = payouts.filter(p => PAYOUT_OPEN.has(p.status));
@@ -3015,6 +3102,7 @@ export function eventDossier(db, u, eventId) {
     generatedAt: nowIso(), viewerRole: u.role,
     event: {
       id: ev.id, code: ev.code, title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, organizerName: ev.organizerName, organizerPhone: u.role === 'organizer' || staff || u.role === 'finance' ? ev.organizerPhone : undefined,
+      endsAt: new Date(endsAtOf(ev)).toISOString(), autoCloseAt: autoAt === null ? null : new Date(autoAt).toISOString(), autoCloseOff: !!ev.autoCloseOff, endTimeMissing: !ev.endsAt,
       status: ev.status, approval: ev.approval, onlineSale: ev.onlineSale !== false, plan: ev.plan, admission: ev.admission, imageId: ev.imageId,
       cancelled: ev.cancelled ? { at: ev.cancelled.at, by: ev.cancelled.by, reason: ev.cancelled.reason } : undefined,
       endSignaled: ev.endSignaled ? { at: ev.endSignaled.at, by: ev.endSignaled.by } : undefined,

@@ -10,7 +10,7 @@ const { store, B } = ctx;
 const H = { 'content-type': 'application/json', 'x-requested-with': 'kolapass', origin: B };
 let ipn = 1;
 const call = async (method, path, body, token) => { const t = performance.now(); const r = await fetch(`${B}${path}`, { method, headers: { ...H, 'x-forwarded-for': `203.0.113.${(ipn++ % 250) + 1}`, ...(token ? { 'x-host-token': token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) }); const j = await r.json().catch(() => null); return { status: r.status, json: j, ms: Math.round(performance.now() - t) }; };
-const ev = { category: 'Mariage', title: 'Mariage', venue: 'Salle', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString(), honorees: ['Jean', 'Marie'] };
+const ev = { category: 'Mariage', title: 'Mariage', venue: 'Salle', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 20 * 86400_000).toISOString()) + 4 * 3600_000).toISOString(), honorees: ['Jean', 'Marie'] };
 const h = await call('POST', '/api/public/invitations/start', { name: 'Papa', phone: '0812345601', acceptPrivacy: true, event: ev });
 const T = h.json.token, E = h.json.eventId;
 const guests = n => Array.from({ length: n }, (_, i) => ({ name: `Invité ${i + 1}`, phone: `08${String(10000000 + i).slice(0, 8)}` }));

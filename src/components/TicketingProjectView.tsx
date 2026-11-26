@@ -110,6 +110,8 @@ interface TicketingProjectViewProps {
     venue: string;
     city: string;
     eventDate: string;
+    /** 3.10.92 : heure de fin obligatoire (l'événement se clôture automatiquement après elle). */
+    endsAt: string;
     standardPriceUSD: number;
     standardCap: number;
     vipPriceUSD: number;
@@ -453,6 +455,14 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
     const p = (n: number) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T19:00`;
   });
+  // 3.10.92 : heure de fin obligatoire ; la fin suit le début (même durée) quand on change l'heure de début.
+  const localInput = (ms: number) => {
+    const d = new Date(ms); const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
+  const [evtEnd, setEvtEnd] = useState(() => localInput(new Date(evtDate).getTime() + 4 * 3600_000));
+  const evtSpanMs = new Date(evtEnd).getTime() - new Date(evtDate).getTime();
+  const evtEndProblem = !evtEnd || !Number.isFinite(evtSpanMs) ? 'Indiquez l\'heure de fin.' : evtSpanMs <= 0 ? 'La fin doit être après le début.' : evtSpanMs > 14 * 86400_000 ? 'Un événement dure 14 jours au plus.' : '';
   const [evtOwnerId, setEvtOwnerId] = useState('');
   const [stdPrice, setStdPrice] = useState('');
   const [stdCap, setStdCap] = useState('');
@@ -568,6 +578,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
     e.preventDefault();
     if (!evtTitle.trim() || !evtVenue.trim()) return;
     if (organizers && !evtOwnerId) return;
+    if (evtEndProblem) return;
     const owner = organizers?.find(o => o.id === evtOwnerId);
 
     const chosenCommission =
@@ -585,6 +596,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       venue: evtVenue.trim(),
       city: evtCity.trim(),
       eventDate: new Date(evtDate).toISOString(),
+      endsAt: new Date(evtEnd).toISOString(),
       // Aucune valeur inventée : une catégorie sans prix ni jauge est simplement fermée (capacité 0).
       standardPriceUSD: evtAdmission === 'free' ? 0 : parseFloat(stdPrice.replace(',', '.')) || 0,
       standardCap: Math.max(0, parseInt(stdCap, 10) || 0),
@@ -2534,7 +2546,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
       })()}
 
       {editingEvent && onUpdateEvent && (
-        <EventEditModal event={editingEvent} onClose={() => setEditingEvent(null)} onSave={data => onUpdateEvent(editingEvent.id, data)} />
+        <EventEditModal event={editingEvent} isAdmin={role === 'admin'} onClose={() => setEditingEvent(null)} onSave={data => onUpdateEvent(editingEvent.id, data)} />
       )}
 
       {/* MODAL 2: TICKET PASS DETAIL MODAL (ANTI-SCREENSHOT DYNAMIC QR, WHATSAPP, EMAIL, SMS & BLACKLIST) */}
@@ -2640,15 +2652,36 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Date et heure</label>
+                  <label className="block font-bold text-slate-700 mb-1">Début (date et heure)</label>
                   <input
                     type="datetime-local"
                     required
                     value={evtDate}
-                    onChange={(e) => setEvtDate(e.target.value)}
+                    onChange={(e) => {
+                      const keep = Number.isFinite(evtSpanMs) && evtSpanMs > 0 ? evtSpanMs : 4 * 3600_000;
+                      setEvtDate(e.target.value);
+                      const t = new Date(e.target.value).getTime();
+                      if (Number.isFinite(t)) setEvtEnd(localInput(t + keep));
+                    }}
                     className="w-full rounded-xl border-2 border-sky-200 bg-white px-3 py-2 font-mono font-semibold text-slate-800 focus:border-rose-600 focus:outline-none"
                   >
                   </input>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Fin (date et heure)</label>
+                  <input
+                    type="datetime-local"
+                    required
+                    value={evtEnd}
+                    min={evtDate}
+                    onChange={(e) => setEvtEnd(e.target.value)}
+                    aria-invalid={!!evtEndProblem}
+                    aria-describedby="evt-end-help"
+                    className={`w-full rounded-xl border-2 bg-white px-3 py-2 font-mono font-semibold text-slate-800 focus:outline-none ${evtEndProblem ? 'border-rose-500' : 'border-sky-200 focus:border-rose-600'}`}
+                  />
+                  <p id="evt-end-help" className={`mt-1 text-[11px] ${evtEndProblem ? 'font-bold text-rose-700' : 'text-slate-500'}`}>
+                    {evtEndProblem || 'Après l\'heure de fin, la vente se ferme ; quelques heures plus tard, l\'événement se clôture tout seul et les reversements deviennent possibles.'}
+                  </p>
                 </div>
               </div>
 

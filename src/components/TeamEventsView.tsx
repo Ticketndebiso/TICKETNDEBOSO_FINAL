@@ -16,8 +16,9 @@ interface Props {
 const HOUR = 3600_000;
 const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }) : '');
 
-/** Une seule règle : un événement est « passé » douze heures après son début, ou dès qu'il est clos. */
-const isPast = (e: TicketingEvent, now: number) => !!e.closed || e.status === 'completed' || Date.parse(e.eventDate) + 12 * HOUR < now;
+/** Une seule règle : un événement est « passé » après son heure de fin (début + 6 h pour un ancien événement sans heure de fin), ou dès qu'il est clos. */
+const endOf = (e: TicketingEvent) => (e.endsAt ? Date.parse(e.endsAt) : Date.parse(e.eventDate) + 6 * HOUR);
+const isPast = (e: TicketingEvent, now: number) => !!e.closed || e.status === 'completed' || endOf(e) < now;
 
 type Stage = { label: string; icon: React.ReactNode; cls: string };
 function stageOf(e: TicketingEvent, now: number): Stage {
@@ -56,7 +57,7 @@ const EventPreview: React.FC<{ ev: TicketingEvent; due?: Dues['events'][number];
         </div>
         {ev.imageId && <img src={`/api/public/media/${ev.imageId}`} alt="" className="aspect-[16/9] w-full rounded-2xl object-cover" />}
         <div className="space-y-1.5 text-sm text-slate-800">
-          <p className="flex items-center gap-2"><CalendarDays className="h-4 w-4 shrink-0 text-rose-700" /> <span className="capitalize">{day(ev.eventDate)}</span> à {timeOf(ev.eventDate)}</p>
+          <p className="flex items-center gap-2"><CalendarDays className="h-4 w-4 shrink-0 text-rose-700" /> <span className="capitalize">{day(ev.eventDate)}</span> de {timeOf(ev.eventDate)}{ev.endsAt ? ` à ${timeOf(ev.endsAt)}` : ''}</p>
           <p className="flex items-center gap-2"><MapPin className="h-4 w-4 shrink-0 text-rose-700" /> {ev.venue}{ev.city ? `, ${ev.city}` : ''}</p>
           <p className="flex items-center gap-2"><User className="h-4 w-4 shrink-0 text-rose-700" /> Organisé par {ev.organizerName}</p>
           {ev.organizerPhone && <p className="flex items-center gap-2"><Phone className="h-4 w-4 shrink-0 text-rose-700" /> <a href={`tel:${ev.organizerPhone}`} className="font-mono underline">{ev.organizerPhone}</a></p>}

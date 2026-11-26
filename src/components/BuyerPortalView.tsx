@@ -476,7 +476,7 @@ export const BuyerPortalView: React.FC<BuyerPortalViewProps> = ({
                   <div>
                     <span className="text-[11px] text-slate-500 font-bold uppercase">Date de l&apos;événement</span>
                     <div className="font-bold text-slate-900 text-sm">
-                      {formatDateTime(currentEvent.eventDate)}
+                      {formatDateTime(currentEvent.eventDate)}{currentEvent.endsAt ? ` → ${formatDateTime(currentEvent.endsAt)}` : ''}
                     </div>
                   </div>
                 </div>

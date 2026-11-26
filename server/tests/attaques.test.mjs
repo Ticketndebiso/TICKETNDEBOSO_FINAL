@@ -36,10 +36,10 @@ async function organizer(n, approve = true) {
 }
 const A = await organizer(1), Bo = await organizer(2), C = await organizer(3, false);
 const future = new Date(Date.now() + 30 * 86400_000).toISOString();
-let r = await A.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert A', venue: 'Stade', eventDate: future, standardPriceUSD: 20, standardCap: 5, approval: 'approved', ownerId: Bo.id, commissionRatePercent: 0, plan: 'concert', status: 'completed', id: 'evt-pirate', code: 'X', tiers: [{ name: 'Standard', priceUSD: 1, capacity: 999999, sold: -50 }] });
+let r = await A.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert A', venue: 'Stade', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 20, standardCap: 5, approval: 'approved', ownerId: Bo.id, commissionRatePercent: 0, plan: 'concert', status: 'completed', id: 'evt-pirate', code: 'X', tiers: [{ name: 'Standard', priceUSD: 1, capacity: 999999, sold: -50 }] });
 const evA = r.json.result;
 check(evA.ownerId === A.id && evA.commissionRatePercent === 8 && evA.id !== 'evt-pirate' && evA.tiers[0].capacity === 5 && evA.tiers[0].sold === 0 && evA.status === 'upcoming', 'création : champs internes imposés ignorés (propriétaire, commission, id, ventes)', evA);
-r = await C.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert C', venue: 'Salle', eventDate: future, standardPriceUSD: 10, standardCap: 10 });
+r = await C.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert C', venue: 'Salle', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 10 });
 const evC = r.json.result;
 // IDOR
 for (const [m, u, b] of [['PATCH', `/api/events/${evA.id}`, { title: 'Volé' }], ['PUT', `/api/events/${evA.id}/image`, { remove: true }], ['POST', '/api/passes/sell', { eventId: evA.id, tierName: 'Standard', holderName: 'X' }], ['POST', '/api/batches', { eventId: evA.id, tierName: 'Standard', startNumber: 1, endNumber: 2 }], ['POST', '/api/payouts', { eventId: evA.id, amountUSD: 1 }], ['PATCH', `/api/organizers/${Bo.id}`, { status: 'approved', plan: 'concert' }], ['PATCH', `/api/organizers/${A.id}`, { plan: 'concert' }], ['POST', `/api/events/${evA.id}/approval`, { decision: 'approved' }], ['PATCH', `/api/events/${evA.id}`, { plan: 'online' }], ['PUT', '/api/settings', { defaultCommissionPercent: 0 }], ['POST', `/api/organizers/${Bo.id}/verify-payout`, {}]]) {
@@ -70,7 +70,7 @@ const qr = JSON.stringify({ code: p0.passCode, sig: p0.signature });
 const scans = await Promise.all([1, 2, 3, 4].map(g => ag('POST', '/api/scan', { code: qr, gate: `Porte ${g}` })));
 check(scans.filter(s => s.json?.result?.outcome === 'valid_entry').length === 1, `même billet présenté à 4 portiques en même temps : ${scans.filter(s => s.json?.result?.outcome === 'valid_entry').length} entrée(s)`, scans.map(s => s.json?.result?.outcome || s.status));
 // Solde réel : 5 billets vendus 20 $ au guichet par l'administration pour l'événement de A
-r = await A.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert Argent', venue: 'Salle', eventDate: future, standardPriceUSD: 20, standardCap: 10 });
+r = await A.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert Argent', venue: 'Salle', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 20, standardCap: 10 });
 const evM = r.json.result;
 r = await admin('POST', '/api/passes/sell', { eventId: evM.id, tierName: 'Standard', holderName: 'Guichet', quantity: 5 });
 check(r.status === 200, 'administration : 5 billets vendus au guichet pour l\'événement de A (solde réel)');
@@ -95,16 +95,16 @@ check(totalReq <= 92 && totalReq > 0, `5 demandes de reversement simultanées ap
 r = await A.c('PATCH', `/api/events/${evM.id}`, { status: 'upcoming' });
 check(r.status === 409, 'événement clos : l\'organisateur ne peut pas le rouvrir');
 // Inondation : billets générés en masse par un organisateur validé
-r = await A.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Géant', venue: 'Stade', eventDate: future, standardPriceUSD: 0, standardCap: 100000 });
+r = await A.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Géant', venue: 'Stade', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 0, standardCap: 100000 });
 const big = r.json.result;
 let generated = 0; const t0 = Date.now();
 for (let i = 0; i < 12; i++) { r = await A.c('POST', '/api/batches', { eventId: big.id, tierName: 'Standard', startNumber: i * 5000 + 1, endNumber: (i + 1) * 5000 }); if (r.status === 200) generated += 5000; else break; }
 check(generated === 30000 && r.status === 429, `inondation : ${generated} billets générés puis arrêt (30 000 par 24 h pour un organisateur inscrit en ligne)`, r.json?.error);
-let evN = 0; for (let i = 0; i < 40; i++) { r = await A.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: `Spam ${i}`, venue: 'X', eventDate: future, standardPriceUSD: 1, standardCap: 1 }); if (r.status === 200) evN++; }
+let evN = 0; for (let i = 0; i < 40; i++) { r = await A.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: `Spam ${i}`, venue: 'X', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 1, standardCap: 1 }); if (r.status === 200) evN++; }
 check(evN === 7, `inondation : ${evN} événements de plus puis arrêt (10 nouveaux par 24 h, publiés sans validation)`);
-r = await A.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Trop grand', venue: 'X', eventDate: future, standardPriceUSD: 1, standardCap: 100000, vipPriceUSD: 1, vipCap: 30000 });
+r = await A.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Trop grand', venue: 'X', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 1, standardCap: 100000, vipPriceUSD: 1, vipCap: 30000 });
 check(r.status === 400 || r.status === 429, 'capacité totale > 120 000 places refusée');
-r = await admin('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Stade', venue: 'Stade des Martyrs', eventDate: future, standardPriceUSD: 5, standardCap: 150000, ownerId: A.id });
+r = await admin('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Stade', venue: 'Stade des Martyrs', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 5, standardCap: 150000, ownerId: A.id });
 check(r.status === 200, 'l\'administrateur n\'est pas limité (grand stade)');
 // Image : SVG / HTML déguisé
 r = await A.c('PUT', `/api/events/${evA.id}/image`, { dataUrl: 'data:image/svg+xml;base64,' + Buffer.from('<svg onload=alert(1)>').toString('base64') });

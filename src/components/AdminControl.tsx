@@ -341,6 +341,7 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
   const [pubFee, setPubFee] = useState(String(s.eventPublishFeeUSD ?? 3));
   const [invTiers, setInvTiers] = useState((s.invitationTiers || []).map(t => ({ min: String(t.min), price: String(t.priceUSD) })));
   const [beforeEvent, setBeforeEvent] = useState(String(s.payoutBeforeEventPercent ?? 50));
+  const [autoClose, setAutoClose] = useState(String(s.autoCloseGraceHours ?? 6));
   return (
     <form className="space-y-5" onSubmit={e => {
       e.preventDefault();
@@ -349,6 +350,7 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
         plans: plans.map(p => ({ id: p.id, percent: Number(p.percent.replace(',', '.')), description: p.description })),
         partnerLevels: levels.map(l => ({ name: l.name, percent: Number(l.percent.replace(',', '.')) })),
         payoutBeforeEventPercent: Number(beforeEvent.replace(',', '.')),
+        autoCloseGraceHours: Number(autoClose.replace(',', '.')),
         invitationPriceUSD: Number(invPrice.replace(',', '.')),
         eventPublishFeeUSD: Number(pubFee.replace(',', '.')),
         invitationTiers: invTiers.map(t => ({ min: Number(t.min), priceUSD: Number(t.price.replace(',', '.')) })),
@@ -391,6 +393,13 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
           <input inputMode="decimal" value={beforeEvent} onChange={e => setBeforeEvent(e.target.value)} className={`${input} w-20 font-mono`} /> %
         </label>
         <p className="text-[11px] text-slate-500">S'applique aux organisateurs inscrits en ligne ; le reste couvre d'éventuels remboursements et devient reversable après l'événement.</p>
+      </fieldset>
+      <fieldset className="space-y-1">
+        <legend className="text-sm font-black text-slate-950">Clôture automatique des événements</legend>
+        <label className="flex items-center gap-2 text-xs font-bold text-slate-700">Délai après l'heure de fin de l'événement
+          <input inputMode="decimal" value={autoClose} onChange={e => setAutoClose(e.target.value)} className={`${input} w-20 font-mono`} /> heures (0 à 72)
+        </label>
+        <p className="text-[11px] text-slate-500">Une fois l'heure de fin passée, la vente se ferme. Après ce délai, le système signale la fin et déclare l'événement clos : le portique se ferme et les reversements deviennent possibles (avec leurs quatre validations). Vous pouvez suspendre la clôture automatique d'un événement (litige) depuis sa fiche « Modifier ».</p>
       </fieldset>
       <fieldset className="space-y-2">
         <legend className="text-sm font-black text-slate-950">Invitations des hôtes (mariages, fêtes, galas)</legend>

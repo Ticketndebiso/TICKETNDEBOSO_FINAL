@@ -19,7 +19,7 @@ const ctx = await bootApp({ payment: pay });
 const { admin, team, store, B } = ctx;
 const A = await verifiedOrganizer(ctx);
 const future = new Date(Date.now() + 10 * 86400_000).toISOString();
-const ev = (await admin('POST', '/api/events', { title: 'Festival Relevé', venue: 'Stade', city: 'Kinshasa', eventDate: future, standardPriceUSD: 10, standardCap: 200, gateCount: 1, ownerId: A.id })).json.result;
+const ev = (await admin('POST', '/api/events', { title: 'Festival Relevé', venue: 'Stade', city: 'Kinshasa', eventDate: future, standardPriceUSD: 10, standardCap: 200, gateCount: 1, ownerId: A.id, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString() })).json.result;
 const buyer = await newClient(B);
 async function order(qty, outcome) {
   const o = (await buyer('POST', '/api/orders', { eventId: ev.id, tierName: 'Standard', quantity: qty, method: 'mobile' })).json.order;

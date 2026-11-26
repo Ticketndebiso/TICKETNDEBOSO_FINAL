@@ -12,7 +12,7 @@ const db = () => store.read();
 await admin('PUT', '/api/settings', { financeEmail: 'finance@exemple.cd' });
 const A = await verifiedOrganizer(ctx);
 const future = new Date(Date.now() + 12 * 86400_000).toISOString();
-const mkEv = async (c, title, extra = {}) => (await c('POST', '/api/events', { title, venue: 'Stade', city: 'Kinshasa', eventDate: future, standardPriceUSD: 10, standardCap: 100, gateCount: 2, ...extra })).json.result;
+const mkEv = async (c, title, extra = {}) => (await c('POST', '/api/events', { title, venue: 'Stade', city: 'Kinshasa', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 100, gateCount: 2, ...extra })).json.result;
 
 const ev = await mkEv(admin, 'Concert annulé', { ownerId: A.id, vipPriceUSD: 25, vipCap: 10 });
 const adminSale = (await admin('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Famille Kabila', holderPhone: '0812223344', quantity: 3 })).json.result.passes;

@@ -48,7 +48,7 @@ let s = await startServer(dataDir, { BACKUP_DIR: path.join(root, 'sauvegardes-ai
 let a = client(s.base, '192.0.2.10');
 let r = await a('POST', '/api/setup', { setupCode: 'code-qa-crash', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026', team: TEAM });
 check(r.status === 201, 'installation sur le petit disque', r.json);
-const ev = (await a('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Disque plein', venue: 'Salle', eventDate: new Date(Date.now() + 9e8).toISOString(), standardPriceUSD: 10, standardCap: 5000 })).json.result;
+const ev = (await a('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Disque plein', venue: 'Salle', eventDate: new Date(Date.now() + 9e8).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 9e8).toISOString()) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 5000 })).json.result;
 const filler = fill(mnt, 24 * 1024); // il reste ~24 Ko
 const acked = [];
 let refused = 0, other = 0;
@@ -100,7 +100,7 @@ if (fs.existsSync(jf) && !started) {
   let sA = await startServer(dA2, { BACKUP_DIR: path.join(root, 'sauvegardes-a2') });
   let cA = client(sA.base, '192.0.2.20');
   await cA('POST', '/api/setup', { setupCode: 'code-qa-crash', name: 'Admin', login: 'chef', password: 'Gombe-Kin-2026', team: TEAM });
-  const eA = (await cA('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Disque plein 2', venue: 'Salle', eventDate: new Date(Date.now() + 9e8).toISOString(), standardPriceUSD: 10, standardCap: 5000 })).json.result;
+  const eA = (await cA('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Disque plein 2', venue: 'Salle', eventDate: new Date(Date.now() + 9e8).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 9e8).toISOString()) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 5000 })).json.result;
   const fA = fill(mntA2, 24 * 1024);
   const ackA = [];
   let n503 = 0;

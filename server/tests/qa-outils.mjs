@@ -19,6 +19,8 @@ export function finish(label = String(process.argv[1] || 'suite').split('/').pop
   if (results.failed) { console.log('Défauts :'); for (const d of results.defects) console.log(`  - ${d}`); }
   process.exit(results.failed ? 1 : 0);
 }
+// 3.10.92 : la clôture automatique des événements ne tourne pas pendant les tests (sauf demande explicite : TNB_AUTO_CLOSE=on).
+process.env.TNB_AUTO_CLOSE ??= 'off';
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 let ipN = 1;

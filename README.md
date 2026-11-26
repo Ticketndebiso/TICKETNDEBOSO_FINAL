@@ -39,6 +39,15 @@ Guide d'utilisation illustré (Word et PowerPoint ; pour le personnel, voir le G
 
 La page publique des invitations annonce les frais de publication (3 $, une seule fois) **lorsqu'ils sont activés** (ils sont désactivés par défaut) et les textes de paiement des acheteurs ne citent plus que M-Pesa, Orange Money et Airtel Money.
 
+## Nouveautés 3.10.92 (suite) — heure de début et de fin, clôture automatique
+
+- **Chaque événement a une heure de début ET une heure de fin**, obligatoires à la création (administrateur, organisateur, hôte d'invitations) : la fin doit être après le début, 14 jours au plus. Reporter le début décale la fin (même durée). Les événements créés avant gardent « début + 6 h » tant qu'on ne saisit pas leur heure de fin (signalé dans « Modifier »).
+- **Après l'heure de fin, la vente se ferme** (en ligne et au guichet). **Le délai de clôture automatique** (6 h par défaut, réglable de 0 à 72 h dans Administration → Tarifs) passé, **le système signale la fin et déclare l'événement clos** : le portique se ferme, les reversements deviennent possibles (leurs quatre validations ne changent pas). Tâche de fond toutes les 30 secondes, tracée au journal d'audit (« Événement clos automatiquement », utilisateur « Système »).
+- **Jamais clos automatiquement** : un événement annulé, archivé, ou dont l'administrateur a suspendu la clôture automatique (case dans « Modifier », pour un litige). Un événement clos automatiquement puis rouvert par l'administrateur ne se reclôt pas tout seul.
+- **Scans hors ligne** faits avant la clôture et synchronisés après : acceptés (leur horodatage fait foi) ; un scan daté après la clôture est refusé.
+- **Dossier d'événement** : affiche début, fin, clôture automatique prévue, et le point d'attention correspondant ; la liste de l'équipe classe « passé » un événement après son heure de fin.
+- **Nouvelle suite** `server/tests/fin-evenement.test.mjs` (`npm run test:fin`, 41 vérifications). Pour les tests, `TNB_AUTO_CLOSE=off` (défaut dans les suites) coupe la tâche de clôture automatique. Version affichée inchangée : **3.10.92**.
+
 ## Nouveautés 3.10.92 (suite) — rapprochement du relevé de l'agrégateur
 
 - **Finance → Rapprochement des paiements en ligne** : le Chef d'entreprise, l'Admin financier et l'administrateur choisissent le relevé CSV exporté du portail de l'agrégateur ; l'application le compare aux commandes (`POST /api/reconciliation/import`). Colonnes reconnues (français ou anglais, séparateur `;` `,` ou tabulation) : référence ou n° de transaction, montant, devise, statut, date, frais.
@@ -114,7 +123,7 @@ L'hôte peut désormais composer, en plus de la carte QR, une **page d'invitatio
 
 ## Nouveautés 3.0.1 — test global final, sécurité des données, capacité et performance
 
-- **Test global** : 53 suites autonomes (dont `dossier-evenement` et `rapprochement-agregateur`), **0 échec** (l'API, Android et MySQL se rejouent en CI).
+- **Test global** : 54 suites autonomes (dont `dossier-evenement`, `rapprochement-agregateur` et `fin-evenement`), **0 échec** (l'API, Android et MySQL se rejouent en CI).
 - **Capacité et performance** (`npm run test:capacite`) : environ 1 500 lectures/s, 23 connexions/s sur 2 cœurs (hachage volontairement lent), 600 à 870 commandes/s, 150 acheteurs pour 100 places sans survente, 50 000 billets en base (15 à 28 Mo, rechargement 0,3 s). Dimensionnement conseillé dans [docs/PRODUCTION.md](docs/PRODUCTION.md) (7 bis).
 - **Correction** : les rappels FlexPay arrivés en pic (au-delà de 3 simultanés) étaient abandonnés puis rattrapés 30 s plus tard ; ils sont maintenant mis en file et traités 3 par 3, et le balayage de fond vérifie 60 commandes par passage (avant : 20). Test : 100 billets émis sur 100 (avant : 26 en 10 s).
 - **Sécurité des données** : audit final dans [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md) (3 septies) ; surveillance automatique des dépendances (`.github/dependabot.yml`) ; risque à traiter : générer le fichier `package-lock.json`.

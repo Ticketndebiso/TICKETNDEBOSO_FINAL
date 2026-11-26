@@ -53,7 +53,7 @@ async function suite(label, store, dataDirForStore) {
   ok(r.status === 401, `[${label}] visiteur : pas d'accès aux sauvegardes`);
 
   // Sauvegarde manuelle
-  await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert A', venue: 'Stade', city: 'Kinshasa', eventDate: '2026-12-20T18:00:00Z', standardPriceUSD: 10, standardCap: 50 });
+  await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert A', venue: 'Stade', city: 'Kinshasa', eventDate: '2026-12-20T18:00:00Z', endsAt: new Date(Date.parse('2026-12-20T18:00:00Z') + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 50 });
   r = await admin('POST', '/api/backups', { note: 'avant la saison' });
   ok(r.status === 201 && /^tnb-20261008-100000-manuel\.json\.gz$/.test(r.json.backup.name), `[${label}] sauvegarde manuelle créée`, r.json);
   const first = r.json.backup;
@@ -76,7 +76,7 @@ async function suite(label, store, dataDirForStore) {
   }
 
   // Modification puis restauration
-  await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert B', venue: 'Salle', city: 'Matadi', eventDate: '2026-12-21T18:00:00Z', standardPriceUSD: 5, standardCap: 10 });
+  await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert B', venue: 'Salle', city: 'Matadi', eventDate: '2026-12-21T18:00:00Z', endsAt: new Date(Date.parse('2026-12-21T18:00:00Z') + 4 * 3600_000).toISOString(), standardPriceUSD: 5, standardCap: 10 });
   const versionBefore = (await admin('GET', '/api/state')).json.version;
   clock += 60_000;
   r = await admin('POST', `/api/backups/${first.name}/restore`);

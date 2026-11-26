@@ -9,7 +9,7 @@ const { admin, store, B } = ctx;
 const A = await verifiedOrganizer(ctx);
 const future = new Date(Date.now() + 10 * 86400_000).toISOString();
 const gates = Array.from({ length: GATES }, (_, i) => `Porte ${i + 1}`);
-const ev = (await A.c('POST', '/api/events', { standardGates: gates, title: 'Charge', venue: 'Stade des Martyrs', eventDate: future, standardPriceUSD: 10, standardCap: N })).json.result;
+const ev = (await A.c('POST', '/api/events', { standardGates: gates, title: 'Charge', venue: 'Stade des Martyrs', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: N })).json.result;
 let t0 = Date.now();
 const sold = [];
 for (let n = 0; n < N; n += 50) sold.push(...(await A.c('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Lot', quantity: Math.min(50, N - n) })).json.result.passes);

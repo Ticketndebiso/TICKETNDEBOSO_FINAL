@@ -11,7 +11,7 @@ const { admin, store, B } = ctx;
 const db = () => store.read();
 const future = new Date(Date.now() + 10 * 86400_000).toISOString();
 const A = await verifiedOrganizer(ctx);
-const ev = (await A.c('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Portiques', venue: 'Stade', eventDate: future, standardPriceUSD: 10, standardCap: 200 })).json.result;
+const ev = (await A.c('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Portiques', venue: 'Stade', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 200 })).json.result;
 const sold = (await A.c('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Lot', quantity: 20 })).json.result.passes;
 async function agent(login) {
   const pw = (await admin('POST', '/api/users', { name: login, login, role: 'agent' })).json.temporaryPassword;
@@ -62,7 +62,7 @@ r = await agents[0]('POST', '/api/scan', { code: sold[0].qrPayload, gate: 'Porte
 check(r.json.result.outcome === 'fraud_duplicate', 'billet déjà entré, bloqué puis réactivé : reste « utilisé » (pas de seconde entrée)');
 
 // 6. Événement clos par l'administrateur : billets refusés ; rouvert : les billets déjà utilisés le restent
-const ev2 = (await A.c('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Clos', venue: 'Salle', eventDate: future, standardPriceUSD: 10, standardCap: 20 })).json.result;
+const ev2 = (await A.c('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Clos', venue: 'Salle', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 20 })).json.result;
 const s2 = (await A.c('POST', '/api/passes/sell', { eventId: ev2.id, tierName: 'Standard', holderName: 'X', quantity: 3 })).json.result.passes;
 await agents[0]('POST', '/api/scan', { code: s2[0].qrPayload, gate: 'Porte 0' });
 await A.c('PATCH', `/api/events/${ev2.id}`, { status: 'completed' });
@@ -88,7 +88,7 @@ const r4 = await agP('POST', '/api/scan/sync', { scans: [{ qr: testPasses[1].qrP
 check(r.json?.result?.outcome === 'not_found' && r4.json?.result?.results?.[0]?.outcome === 'not_found', 'exploitation (paiement réel) : billets de test refusés en ligne et hors ligne', [r.json, r4.json]);
 
 // 8. Contrôle hors ligne autorisé avec portiques par lot : billet présenté au mauvais portique (en ligne et hors ligne)
-const ev3 = (await admin('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Lots', venue: 'Stade', eventDate: future, standardPriceUSD: 10, standardCap: 50, ownerId: A.id })).json.result;
+const ev3 = (await admin('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Lots', venue: 'Stade', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 50, ownerId: A.id })).json.result;
 const s3 = (await admin('POST', '/api/passes/sell', { eventId: ev3.id, tierName: 'Standard', holderName: 'Lot A', quantity: 2 })).json.result.passes;
 r = await admin('PATCH', `/api/events/${ev3.id}`, { offlineScan: true, offlineGates: ['Porte Nord', 'Porte Sud'] });
 const gateOf = db().passes.find(p => p.id === s3[0].id).offlineGate;

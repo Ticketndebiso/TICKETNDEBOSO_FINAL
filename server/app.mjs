@@ -9,7 +9,7 @@ import {
   burnTime, encryptBuffer, hasDataKey, hashPassword, hashToken, needsRehash, newToken, passwordProblem, safeEqual, sealSecret, temporaryPassword, verifyPassword, ServerBusyError,
 } from './auth.mjs';
 import {
-  CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
+  CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, autoCloseAtOf, autoCloseEvents, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
   generateBatch, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
   cancelEvent, cancelInvitation, createInvitations, INVITATION_TEMPLATES, invitationCardOf, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, setPublishFee, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
@@ -241,6 +241,11 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         lastRetention = now;
         await store.write(d => { purgeAbandonedGuests(d, now); }).catch(() => {});
         if (db.users.length && retentionDue(db, now)) await store.write(d => applyRetention(d, now));
+      }
+      // 3.10.92 : clôture automatique des événements dont l'heure de fin + le délai de grâce est passée.
+      // TNB_AUTO_CLOSE=off la désactive (tests qui manipulent eux-mêmes la clôture).
+      if (process.env.TNB_AUTO_CLOSE !== 'off' && db.events.some(e => { const t = autoCloseAtOf(db, e); return t !== null && t <= now; })) {
+        await store.write(d => { autoCloseEvents(d, now); }).catch(e => console.error('Clôture automatique :', e));
       }
       const toCheck = (store.read().orders || [])
         .filter(o => o.provider === payment.name && payment.name !== 'simulation' && ['pending', 'expired'].includes(o.status)

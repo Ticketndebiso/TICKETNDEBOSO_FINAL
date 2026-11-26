@@ -37,7 +37,7 @@ const call = async (method, path, body, token) => {
 };
 const admin = () => store.read().users.find(u => u.role === 'admin');
 const setPrice = body => store.write(d => updateSettings(d, d.users.find(u => u.role === 'admin'), body)).then(() => null, e => e);
-const ev = { category: 'Mariage', title: 'Mariage de Jean et Marie', venue: 'Salle', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString(), honorees: ['Jean', 'Marie'] };
+const ev = { category: 'Mariage', title: 'Mariage de Jean et Marie', venue: 'Salle', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 20 * 86400_000).toISOString()) + 4 * 3600_000).toISOString(), honorees: ['Jean', 'Marie'] };
 const start = (name, phone) => call('POST', '/api/public/invitations/start', { name, phone, acceptPrivacy: true, event: ev });
 const guests = n => Array.from({ length: n }, (_, i) => ({ name: `Invité ${i + 1}`, phone: `08${String(10000000 + i).slice(0, 8)}` }));
 

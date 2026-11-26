@@ -10,7 +10,7 @@ const fp = fakeFlexPay();
 const ctx = await bootApp({ payment: fp });
 const { admin, store, B } = ctx;
 const future = new Date(Date.now() + 10 * 86400_000).toISOString();
-const ev = (await admin('POST', '/api/events', { standardGates: ['P1'], title: 'Concert Momo', venue: 'Stade', eventDate: future, standardPriceUSD: 10, standardCap: 20 })).json.result;
+const ev = (await admin('POST', '/api/events', { standardGates: ['P1'], title: 'Concert Momo', venue: 'Stade', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 20 })).json.result;
 const buy = async (c, q = 1) => (await c('POST', '/api/orders', { eventId: ev.id, tierName: 'Standard', quantity: q, method: 'mobile' })).json.order;
 const state = id => store.read().orders.find(o => o.id === id);
 const passesOf = id => store.read().passes.filter(p => p.orderId === id);

@@ -42,7 +42,7 @@ await admin.call('PUT', '/api/settings', { gates: ['Quai 1', 'Quai 2'] });
 r = await admin.call('POST', '/api/users', { name: 'Agent Quai 1', login: 'agentq1', role: 'agent' });
 const temp = r.body.temporaryPassword;
 ok(r.code === 201 && temp, 'compte agent créé avec mot de passe provisoire');
-r = await admin.call('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Traversée Matadi', venue: 'Quai 1', eventDate: '2026-12-01T08:00:00Z', standardPriceUSD: 5, standardCap: 10, vipPriceUSD: 0, vipCap: 0, vvipPriceUSD: 0, vvipCap: 0 });
+r = await admin.call('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Traversée Matadi', venue: 'Quai 1', eventDate: '2026-12-01T08:00:00Z', endsAt: new Date(Date.parse('2026-12-01T08:00:00Z') + 4 * 3600_000).toISOString(), standardPriceUSD: 5, standardCap: 10, vipPriceUSD: 0, vipCap: 0, vvipPriceUSD: 0, vvipCap: 0 });
 const ev = r.body.result?.event ?? r.body.result;
 ok(r.code === 200 && ev?.id, 'événement créé', r.body);
 r = await admin.call('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Passager', quantity: 3 });

@@ -57,7 +57,7 @@ const call = async (method, path, body, token) => {
   let json = null; try { json = await r.json(); } catch { /* vide */ }
   return { status: r.status, json };
 };
-const ev = { category: 'Mariage', title: 'Mariage de Jean et Marie', venue: 'Salle', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * DAY).toISOString(), honorees: ['Jean', 'Marie'] };
+const ev = { category: 'Mariage', title: 'Mariage de Jean et Marie', venue: 'Salle', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * DAY).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 20 * DAY).toISOString()) + 4 * 3600_000).toISOString(), honorees: ['Jean', 'Marie'] };
 let seq = 0;
 const start = () => { seq++; return call('POST', '/api/public/invitations/start', { name: `Papa ${seq}`, phone: `08123457${String(10 + seq)}`, acceptPrivacy: true, event: ev }); };
 const orderOf = async n => { const h = await start(); const o = await call('POST', `/api/host/events/${h.json.eventId}/orders`, { mode: 'individual', template: 'mariage-royal', guests: Array.from({ length: n }, (_, i) => ({ name: `Invité ${i + 1}`, phone: `08${String(10000000 + i + seq * 100).slice(0, 8)}` })) }, h.json.token); return o.json.order; };

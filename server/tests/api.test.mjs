@@ -88,11 +88,11 @@ r = await orga('PUT', '/api/settings', { maxDiscountPercent: 90 });
 ok(r.status === 403, 'organisateur : ne modifie pas les paramètres');
 
 // Événements
-r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert Test', venue: 'Stade', city: 'Kinshasa', eventDate: '2026-12-20T18:00:00Z', standardPriceUSD: 10, standardCap: 5, vipPriceUSD: 50, vipCap: 2, vvipPriceUSD: 100, vvipCap: 0, commissionRatePercent: 0 });
+r = await orga('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Concert Test', venue: 'Stade', city: 'Kinshasa', eventDate: '2026-12-20T18:00:00Z', endsAt: new Date(Date.parse('2026-12-20T18:00:00Z') + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 5, vipPriceUSD: 50, vipCap: 2, vvipPriceUSD: 100, vvipCap: 0, commissionRatePercent: 0 });
 ok(r.status === 200 && r.json.result.ownerId === orgaId && r.json.result.commissionRatePercent === 8, 'organisateur : crée son événement (commission imposée par la plateforme)');
 const ev = r.json.result;
 ok(/^EVT-\d{4}-01$/.test(ev.code), 'code événement suivi', ev.code);
-r = await agent('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'X', venue: 'Y', eventDate: '2026-12-20', standardPriceUSD: 1, standardCap: 1 });
+r = await agent('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'X', venue: 'Y', eventDate: '2026-12-20', endsAt: new Date(Date.parse('2026-12-20') + 4 * 3600_000).toISOString(), standardPriceUSD: 1, standardCap: 1 });
 ok(r.status === 403, 'agent : ne crée pas d\'événement');
 r = await orga2('GET', '/api/state');
 ok(r.json.events.length === 0, 'organisateur 2 : ne voit pas l\'événement d\'un autre');

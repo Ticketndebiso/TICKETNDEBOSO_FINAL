@@ -13,7 +13,7 @@ const future = new Date(Date.now() + 10 * 86400_000).toISOString();
 // ----- Modèles -----
 check(INVITATION_TEMPLATES.length >= 6 && new Set(INVITATION_TEMPLATES.map(t => t.id)).size === INVITATION_TEMPLATES.length, 'au moins six modèles pré-établis, identifiants distincts');
 check(INVITATION_TEMPLATES.every(t => t.name && t.title && t.icon && t.colors?.from && t.colors?.to && t.colors?.accent && t.colors?.text && /\{invite\}/.test(t.message) && /\{lien\}/.test(t.message) && /\{evenement\}/.test(t.message)), 'chaque modèle : nom, titre, couleurs, message avec {invite}, {evenement} et {lien}');
-const vars = messageVars({ title: 'Concert', eventDate: '2026-12-20T17:00:00Z', venue: 'Stade', city: 'Kinshasa', organizerName: 'Ndako Prod' }, 'Grace', 'https://x/billet?c=1', undefined);
+const vars = messageVars({ title: 'Concert', eventDate: '2026-12-20T17:00:00Z', endsAt: new Date(Date.parse('2026-12-20T17:00:00Z') + 4 * 3600_000).toISOString(), venue: 'Stade', city: 'Kinshasa', organizerName: 'Ndako Prod' }, 'Grace', 'https://x/billet?c=1', undefined);
 const text = renderMessage(INVITATION_TEMPLATES[0].message, vars);
 check(!/\{\w+\}/.test(text) && text.includes('Grace') && text.includes('Ndako Prod') && /18 h 00/.test(text) && text.includes('https://x/billet?c=1'), 'message : variables remplacées, heure de Kinshasa (UTC+1)', text);
 check(renderMessage('a {inconnue} b', {}) === 'a {inconnue} b', 'variable inconnue laissée telle quelle');
@@ -21,7 +21,7 @@ check(renderMessage('a {inconnue} b', {}) === 'a {inconnue} b', 'variable inconn
 // ----- Droits -----
 const A = await verifiedOrganizer(ctx);
 const Bz = await verifiedOrganizer(ctx);
-const mk = async (c, title, cap = 100) => (await c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B'], title, venue: 'Salle', city: 'Kinshasa', eventDate: future, standardPriceUSD: 10, standardCap: cap, plan: 'online' })).json.result;
+const mk = async (c, title, cap = 100) => (await c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B'], title, venue: 'Salle', city: 'Kinshasa', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: cap, plan: 'online' })).json.result;
 const ev = await mk(A.c, 'Concert Invités');
 const evB = await mk(Bz.c, 'Autre événement');
 let r = await A.c('GET', '/api/invitation-templates');

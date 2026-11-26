@@ -12,7 +12,7 @@ const call = async (method, path, body, token) => {
   let json = null; try { json = await r.json(); } catch { /* vide */ }
   return { status: r.status, json };
 };
-const ev = title => ({ category: 'Mariage', title, honorees: ['Jean', 'Marie'], venue: 'Salle Royale', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString() });
+const ev = title => ({ category: 'Mariage', title, honorees: ['Jean', 'Marie'], venue: 'Salle Royale', city: 'Kinshasa', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString() , endsAt: new Date(Date.parse(new Date(Date.now() + 20 * 86400_000).toISOString()) + 4 * 3600_000).toISOString()});
 const start = (name, phone, title) => call('POST', '/api/public/invitations/start', { name, phone, acceptPrivacy: true, event: ev(title) });
 const order = (n, label) => ({ mode: 'individual', template: 'mariage-royal', guests: Array.from({ length: n }, (_, i) => ({ name: `${label} ${i + 1}`, phone: `08${String(10000000 + i + n * 7).slice(0, 8)}` })), payPhone: '0812345678' });
 async function payOrder(token, eventId, n, label, outcome = 'paid') {

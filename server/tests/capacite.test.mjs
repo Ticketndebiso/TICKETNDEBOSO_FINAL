@@ -28,7 +28,7 @@ const report = {};
 
 // A. Lectures publiques (page d'accueil, catalogue) : 600 requêtes, 50 en parallèle, adresses différentes (limite par adresse)
 const future = new Date(Date.now() + 10 * 86400_000).toISOString();
-for (let i = 0; i < 20; i++) await admin('POST', '/api/events', { standardGates: ['P1'], title: `Événement ${i}`, venue: 'Stade', eventDate: future, standardPriceUSD: 10, standardCap: 500 });
+for (let i = 0; i < 20; i++) await admin('POST', '/api/events', { standardGates: ['P1'], title: `Événement ${i}`, venue: 'Stade', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 500 });
 let errs = 0;
 let r = await pool(600, 50, async i => { const x = await client(B, `203.0.113.${(i % 250) + 1}`)('GET', '/api/public/events'); if (x.status !== 200) errs++; });
 report.lectures = { rps: r.rate, p50: Math.round(pct(r.lat, .5)), p95: Math.round(pct(r.lat, .95)) };
@@ -44,7 +44,7 @@ report.connexions = { rate: r.rate, p95: Math.round(pct(r.lat, .95)) };
 check(errs === 0 && r.rate >= 3, `connexions : ${r.rate}/s, p95 ${report.connexions.p95} ms`);
 
 // C. Achats Mobile Money simultanés : 150 acheteurs pour 100 places, aucun billet en trop
-const hot = (await admin('POST', '/api/events', { standardGates: ['P1'], title: 'Concert complet', venue: 'Stade', eventDate: future, standardPriceUSD: 10, standardCap: 100 })).json.result;
+const hot = (await admin('POST', '/api/events', { standardGates: ['P1'], title: 'Concert complet', venue: 'Stade', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 100 })).json.result;
 const buyers = [];
 for (let i = 0; i < 150; i++) { const c = client(B, `192.0.2.${(i % 250) + 1}`); const x = await c('POST', '/api/public/register', { name: `Acheteur ${i}`, phone: `0994${String(100000 + i)}`, email: `ach${i}@ex.cd`, password: `Ach-Client-${i}-2026x`, acceptPrivacy: true }); if (x.status === 201) buyers.push(c); }
 const orders = [];
@@ -67,7 +67,7 @@ check(db.passes.filter(p => p.eventId === hot.id).every((p, i, a) => a.findIndex
 
 // D. Croissance des données : 50 000 billets dans le stockage fichier
 const N = Number(process.env.CAP_BILLETS) || 50000;
-const big = (await admin('POST', '/api/events', { standardGates: ['P1'], title: 'Grand stade', venue: 'Stade', eventDate: future, standardPriceUSD: 10, standardCap: N })).json.result;
+const big = (await admin('POST', '/api/events', { standardGates: ['P1'], title: 'Grand stade', venue: 'Stade', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: N })).json.result;
 let t0 = Date.now();
 for (let n = 0; n < N; n += 5000) {
   await store.write(d => { for (let i = n; i < Math.min(N, n + 5000); i++) d.passes.push({ id: `cap-${i}`, eventId: big.id, tierName: 'Standard', holderName: `Porteur ${i}`, code: `TNB-CAP-${i}`, status: 'valid', createdAt: new Date().toISOString(), qrPayload: `qr-${i}-`.padEnd(60, 'x') }); });

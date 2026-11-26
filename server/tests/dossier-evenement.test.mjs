@@ -10,7 +10,7 @@ const db = () => store.read();
 const A = await verifiedOrganizer(ctx);
 const A2 = await verifiedOrganizer(ctx);
 const future = new Date(Date.now() + 10 * 86400_000).toISOString();
-const ev = (await admin('POST', '/api/events', { title: 'Festival Dossier', venue: 'Stade', city: 'Kinshasa', eventDate: future, standardPriceUSD: 10, standardCap: 100, vipPriceUSD: 25, vipCap: 20, gateCount: 2, ownerId: A.id })).json.result;
+const ev = (await admin('POST', '/api/events', { title: 'Festival Dossier', venue: 'Stade', city: 'Kinshasa', eventDate: future, standardPriceUSD: 10, standardCap: 100, vipPriceUSD: 25, vipCap: 20, gateCount: 2, ownerId: A.id, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString() })).json.result;
 
 // Ventes : guichet de l'administration (3 × 10 $), guichet de l'organisateur (2 × 10 $), en ligne (2 × VIP 25 $)
 const adminSale = (await admin('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Famille Kabila', holderPhone: '0812223344', quantity: 3 })).json.result.passes;
@@ -88,7 +88,7 @@ check(org.journal === undefined && (await get(team.ceo)).json.result.journal.len
 check(/•/.test((await get(team.ceo)).json.result.payouts.find(p => p.destinationAccount)?.destinationAccount || '•') , 'compte de destination masqué hors Admin financier');
 
 // Événement annulé : alerte et remboursements
-const ev2 = (await admin('POST', '/api/events', { title: 'Annulé Dossier', venue: 'Salle', city: 'Kinshasa', eventDate: future, standardPriceUSD: 10, standardCap: 50, gateCount: 1, ownerId: A.id })).json.result;
+const ev2 = (await admin('POST', '/api/events', { title: 'Annulé Dossier', venue: 'Salle', city: 'Kinshasa', eventDate: future, standardPriceUSD: 10, standardCap: 50, gateCount: 1, ownerId: A.id, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString() })).json.result;
 await admin('POST', '/api/passes/sell', { eventId: ev2.id, tierName: 'Standard', holderName: 'Client Guichet', quantity: 2 });
 await admin('POST', `/api/events/${ev2.id}/cancel`, { reason: 'Artiste malade', confirmCode: ev2.code });
 const c2 = (await get(team.ceo, ev2.id)).json.result;

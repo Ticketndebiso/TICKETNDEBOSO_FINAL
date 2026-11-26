@@ -15,7 +15,7 @@ const A = await verifiedOrganizer(ctx);
 // ---------------------------------------------------------------------------
 // 1. Survente : commandes en ligne, guichet et plages en même temps sur les dernières places
 // ---------------------------------------------------------------------------
-let r = await A.c('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Concert QA', venue: 'Stade', eventDate: future, standardPriceUSD: 20, standardCap: 12, vipPriceUSD: 50, vipCap: 3 });
+let r = await A.c('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Concert QA', venue: 'Stade', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 20, standardCap: 12, vipPriceUSD: 50, vipCap: 3 });
 const ev = r.json.result;
 const buyers = [];
 for (let i = 0; i < 25; i++) buyers.push(await newClient(B));
@@ -55,7 +55,7 @@ check(tierOf(ev, 'Standard').sold === passesOf(ev, 'Standard').length && passesO
 
 // 1b. Rafale entrelacée (guichet, plages et commandes mélangés) puis expiration des réservations
 {
-  const e = (await A.c('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Entrelacé', venue: 'Salle', eventDate: future, standardPriceUSD: 5, standardCap: 10 })).json.result;
+  const e = (await A.c('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Entrelacé', venue: 'Salle', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 5, standardCap: 10 })).json.result;
   const cs = []; for (let i = 0; i < 6; i++) cs.push(await newClient(B));
   const mixed = [];
   for (let i = 0; i < 6; i++) {
@@ -117,7 +117,7 @@ r = await flip('POST', '/api/orders', { eventId: ev.id, tierName: 'Standard', qu
 // Standard est peut-être complet ; on prend un événement neuf si besoin.
 let ev2;
 {
-  const e = await A.c('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Concert QA 2', venue: 'Salle', eventDate: future, standardPriceUSD: 15, standardCap: 50 });
+  const e = await A.c('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Concert QA 2', venue: 'Salle', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 15, standardCap: 50 });
   ev2 = e.json.result;
 }
 r = await flip('POST', '/api/orders', { eventId: ev2.id, tierName: 'Standard', quantity: 1, method: 'mobile' });
@@ -141,14 +141,14 @@ check(fo2.status === 'paid' || fo2.status === 'refund_required', `paiement confi
   const { createPaymentProvider } = await import('../payments.mjs');
   const sim = await bootApp({ payment: createPaymentProvider({}) });
   const O = await verifiedOrganizer(sim);
-  const e = (await O.c('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Sim', venue: 'Salle', eventDate: future, standardPriceUSD: 10, standardCap: 3 })).json.result;
+  const e = (await O.c('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Sim', venue: 'Salle', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 3 })).json.result;
   const c1 = await newClient(sim.B);
   const o1 = (await c1('POST', '/api/orders', { eventId: e.id, tierName: 'Standard', quantity: 3, method: 'mobile' })).json.order;
   const sims = await Promise.all(Array.from({ length: 6 }, () => c1('POST', `/api/orders/${o1.id}/simulate`, { outcome: 'paid' })));
   const sdb = sim.store.read();
   check(sdb.passes.filter(p => p.orderId === o1.id).length === 3 && sims.filter(s => s.status === 200).length === 1, `simulation confirmée 6 fois en même temps : 3 billets, 1 seule confirmation acceptée (${sims.map(s => s.status)})`);
   const c2 = await newClient(sim.B);
-  const e2 = (await O.c('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Sim2', venue: 'Salle', eventDate: future, standardPriceUSD: 10, standardCap: 3 })).json.result;
+  const e2 = (await O.c('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Sim2', venue: 'Salle', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 3 })).json.result;
   const o2 = (await c2('POST', '/api/orders', { eventId: e2.id, tierName: 'Standard', quantity: 1, method: 'mobile' })).json.order;
   await sim.store.write(d => { d.orders.find(o => o.id === o2.id).expiresAt = new Date(Date.now() - 1).toISOString(); });
   r = await c2('POST', `/api/orders/${o2.id}/simulate`, { outcome: 'paid' });
@@ -183,7 +183,7 @@ check(duesOf(db()).events.every(d => d.remainingUSD >= -0.005), 'reste dû jamai
 
 // Taux de commission fractionnaire : arrondi par billet vs par commande
 {
-  const e = (await admin('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Arrondis', venue: 'Salle', eventDate: future, standardPriceUSD: 3.33, standardCap: 100, ownerId: A.id, commissionRatePercent: 7.5 })).json.result;
+  const e = (await admin('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Arrondis', venue: 'Salle', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 3.33, standardCap: 100, ownerId: A.id, commissionRatePercent: 7.5 })).json.result;
   const c = await newClient(B);
   const o = (await c('POST', '/api/orders', { eventId: e.id, tierName: 'Standard', quantity: 7, method: 'mobile' })).json.order;
   pay.outcome.set(o.reference, 'paid');
@@ -234,7 +234,7 @@ check(t2.owedToOrganizersUSD >= -0.005 && t2.expectedCollectionBalanceUSD >= -0.
   const g = client(B);
   await g('POST', '/api/auth/login', { login: 'guichet.admin', password: pw });
   await g('POST', '/api/auth/password', { currentPassword: pw, newPassword: 'Guichet-Admin-2026x' });
-  const e = (await admin('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Guichet', venue: 'Salle', eventDate: future, standardPriceUSD: 10, standardCap: 100, ownerId: A.id })).json.result;
+  const e = (await admin('POST', '/api/events', { standardGates: ['Porte 0', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4', 'Porte 5', 'Porte 6', 'Porte 7', 'Porte 8', 'Porte 9', 'Porte 10', 'Porte 11', 'Porte 12', 'Porte 13', 'Porte 14', 'Porte A', 'Porte B', 'Porte H'], title: 'Guichet', venue: 'Salle', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 100, ownerId: A.id })).json.result;
   r = await g('POST', '/api/passes/sell', { eventId: e.id, tierName: 'Standard', holderName: 'Cash', quantity: 10 });
   check(r.status === 200, 'second administrateur : 10 billets vendus au guichet (100 $ en espèces)');
   await closeForPayout(admin, A.c, e.id);

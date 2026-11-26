@@ -20,6 +20,7 @@ type Section = 'resume' | 'ventes' | 'portiques' | 'commissions' | 'reversements
 
 const dt = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 const dayOnly = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('fr-FR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }) : '—');
+const tm = (iso: string) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const nf = (n: number) => n.toLocaleString('fr-FR');
 const ROLE_FR: Record<string, string> = { ...TEAM_LABEL, admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de portique', finance: 'Admin financier' };
 
@@ -100,7 +101,7 @@ export const EventDossierModal: React.FC<Props> = ({ eventId, money, onClose }) 
                   {d.event.closed || d.event.cancelled ? <Lock className="h-3 w-3" /> : d.event.endSignaled ? <Flag className="h-3 w-3" /> : <Clock className="h-3 w-3" />} {st.label}
                 </span>
                 <div className="mt-2 space-y-0.5 text-xs text-slate-700">
-                  <p className="flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5 text-rose-700" /> <span className="capitalize">{dayOnly(d.event.eventDate)}</span></p>
+                  <p className="flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5 text-rose-700" /> <span className="capitalize">{dayOnly(d.event.eventDate)}</span> · de {tm(d.event.eventDate)} à {tm(d.event.endsAt)}{d.event.endTimeMissing ? ' (heure de fin non saisie : début + 6 h)' : ''}</p>
                   <p className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-rose-700" /> {d.event.venue}{d.event.city ? `, ${d.event.city}` : ''}</p>
                   <p className="flex items-center gap-1.5"><User className="h-3.5 w-3.5 text-rose-700" /> {d.event.organizerName}{d.event.organizerPhone ? ` · ${d.event.organizerPhone}` : ''}</p>
                 </div>
@@ -159,6 +160,8 @@ export const EventDossierModal: React.FC<Props> = ({ eventId, money, onClose }) 
                   <ul className="mt-3 space-y-1 text-[11px] text-slate-600">
                     <li>Vente en ligne : {d.event.onlineSale ? 'ouverte' : 'fermée'}{d.event.plan ? ` · formule ${d.event.plan}` : ''}{d.event.admission ? ` · accès ${d.event.admission === 'free' ? 'gratuit' : 'payant'}` : ''}</li>
                     <li>{d.balances.payoutOpen ? 'Reversement ouvert : l\'événement est clos.' : d.balances.closureProblem}</li>
+                    {d.event.autoCloseOff && !d.event.closed && !d.event.cancelled && <li>Clôture automatique suspendue par l'administrateur.</li>}
+                    {d.event.autoCloseAt && <li>Clôture automatique prévue le {dt(d.event.autoCloseAt)}{d.event.autoCloseOff ? ' (suspendue)' : ''}</li>}
                     {d.event.endSignaled && <li>Fin signalée par {d.event.endSignaled.by} le {dt(d.event.endSignaled.at)}</li>}
                     {d.event.closed && <li>Clos par {d.event.closed.by} le {dt(d.event.closed.at)}</li>}
                     {d.event.cancelled && <li className="font-semibold text-rose-800">Annulé le {dt(d.event.cancelled.at)} : {d.event.cancelled.reason}</li>}

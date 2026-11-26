@@ -55,7 +55,7 @@ ok(r.status === 200 && r.json.ok === true && r.json.version === pkg.version && /
 
 // --- Report de date -----------------------------------------------------------------------------------------
 const date0 = Date.now() + 20 * DAY;
-r = await orga.c('POST', '/api/events', { standardGates: GATES, title: 'Concert Cohérence', venue: 'Salle Cohérence', eventDate: new Date(date0).toISOString(), standardPriceUSD: 50, standardCap: 100 });
+r = await orga.c('POST', '/api/events', { standardGates: GATES, title: 'Concert Cohérence', venue: 'Salle Cohérence', eventDate: new Date(date0).toISOString(), endsAt: new Date(Date.parse(new Date(date0).toISOString()) + 4 * 3600_000).toISOString(), standardPriceUSD: 50, standardCap: 100 });
 ok(r.status === 200 || r.status === 201, 'événement créé', r.json);
 const ev = r.json.result;
 await orga.c('PATCH', `/api/events/${ev.id}`, { onlineSale: true });
@@ -114,7 +114,7 @@ r = await team.finance('PATCH', `/api/payouts/${pay.id}`, { status: 'completed',
 ok(r.status === 200 && r.json.result.status === 'completed', '60 $ sur 184 $ nets (moins de 50 %) : le transfert passe', r.json);
 
 // --- Plafond avant l'événement : aussi pour un organisateur non contrôlé ------------------------------------------
-r = await libre.c('POST', '/api/events', { standardGates: GATES, title: 'Concert Libre', venue: 'Salle Libre', eventDate: new Date(Date.now() + 20 * DAY).toISOString(), standardPriceUSD: 50, standardCap: 100 });
+r = await libre.c('POST', '/api/events', { standardGates: GATES, title: 'Concert Libre', venue: 'Salle Libre', eventDate: new Date(Date.now() + 20 * DAY).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 20 * DAY).toISOString()) + 4 * 3600_000).toISOString(), standardPriceUSD: 50, standardCap: 100 });
 const ev2 = r.json.result;
 await libre.c('PATCH', `/api/events/${ev2.id}`, { onlineSale: true });
 await admin('POST', '/api/passes/sell', { eventId: ev2.id, tierName: 'Standard', holderName: 'Guichet', quantity: 4 });

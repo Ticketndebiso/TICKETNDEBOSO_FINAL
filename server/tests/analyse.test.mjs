@@ -49,7 +49,7 @@ ok(r.status === 200 && r.json.result.year.grossUSD === 60000.5 && r.json.result.
 ok(store.read().audit.some(a => a.action === 'Objectifs fixés'), 'objectifs tracés dans le journal');
 
 // --- Données : ventes sur plusieurs mois -------------------------------------------------------------------
-r = await orga.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Festival Ndako', venue: 'Salle', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString(), standardPriceUSD: 10, standardCap: 200 });
+r = await orga.c('POST', '/api/events', { standardGates: ['Porte A', 'Porte B', 'Porte C', 'Porte D', 'Quai 1', 'Quai 2', 'A', 'B', 'Portique', 'Porte 1', 'Porte 2', 'Porte 3', 'Porte 4'], title: 'Festival Ndako', venue: 'Salle', eventDate: new Date(Date.now() + 20 * 86400_000).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 20 * 86400_000).toISOString()) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 200 });
 const ev = r.json.result;
 await admin('POST', '/api/passes/sell', { eventId: ev.id, tierName: 'Standard', holderName: 'Guichet', quantity: 14 });
 // Historique : 1, 2, 3, 4 billets lors des 4 mois précédents (tendance croissante)

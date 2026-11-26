@@ -113,7 +113,7 @@ export interface DossierChannel { tickets: number; grossUSD: number; commissionU
 export interface EventDossier {
   generatedAt: string; viewerRole: string;
   event: {
-    id: string; code: string; title: string; category?: string; eventDate: string; venue: string; city?: string; organizerName: string; organizerPhone?: string;
+    id: string; code: string; title: string; category?: string; eventDate: string; endsAt: string; autoCloseAt: string | null; autoCloseOff: boolean; endTimeMissing: boolean; venue: string; city?: string; organizerName: string; organizerPhone?: string;
     status: string; approval?: string; onlineSale: boolean; plan?: string; admission?: string; imageId?: string;
     cancelled?: { at: string; by?: string; reason?: string }; endSignaled?: { at: string; by: string }; closed?: { at: string; by: string }; archived: boolean; isPast: boolean;
   };
@@ -209,6 +209,8 @@ export interface ServerSettings extends Partial<Brand> {
   publishFee?: PublishFeeStatus;
   /** Contrat, article 7.3 : part du solde reversable avant l'événement (tous les organisateurs). */
   payoutBeforeEventPercent?: number;
+  /** 3.10.92 : délai (heures) entre l'heure de fin d'un événement et sa clôture automatique. */
+  autoCloseGraceHours?: number;
   /** Comptes Mobile Money de l'entreprise (équipe et administrateur seulement). */
   momoAccounts?: MomoAccount[]; collectionOperator?: string; commissionOperator?: string;
   /** Service financier : demandes de reversement et demandes de modification. */
@@ -230,7 +232,9 @@ export interface AuditVerification {
 export interface PublicTier { name: string; priceUSD: number; available: number }
 export interface PublicEvent {
   id: string; code: string; title: string; category: string; description: string;
-  venue: string; city: string; eventDate: string; organizerName: string; tiers: PublicTier[];
+  venue: string; city: string; eventDate: string;
+  /** 3.10.92 : heure de fin (la vente se ferme à cette heure). */
+  endsAt?: string; organizerName: string; tiers: PublicTier[];
   /** Photo de l'événement (null : pas de photo). */
   imageUrl?: string | null;
 }

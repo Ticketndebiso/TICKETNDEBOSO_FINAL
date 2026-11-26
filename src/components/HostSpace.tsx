@@ -20,7 +20,9 @@ const faireBody = (f: Faire, force = false): Faire | undefined => {
 
 type Kyc = { status: 'none' | 'pending' | 'approved' | 'rejected' | 'expired'; reason?: string; submittedAt?: string; decidedAt?: string; idExpiry?: string; attemptsLeft?: number; minAge?: number };
 interface Verif { enabled: boolean; mailReady: boolean; google: boolean; phone: { value: string; verified: boolean; pending: boolean }; email: { value: string; verified: boolean; pending: boolean }; kyc: string }
-interface HostEvent { published?: boolean; faire?: Faire | null; id: string; cancelled?: boolean; closed?: boolean; eventOver?: boolean; code: string; title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string; organizerName: string; invitations: number; rsvpDeadline: string; admission?: 'free' | 'paid'; entryPriceUSD?: number; invitationsAllowed?: boolean }
+/** Millisecondes → valeur d'un champ datetime-local (heure locale). */
+const localInputOf = (ms: number) => { const x = new Date(ms); const p = (n: number) => String(n).padStart(2, '0'); return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(x.getHours())}:${p(x.getMinutes())}`; };
+interface HostEvent { endsAt?: string; published?: boolean; faire?: Faire | null; id: string; cancelled?: boolean; closed?: boolean; eventOver?: boolean; code: string; title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string; organizerName: string; invitations: number; rsvpDeadline: string; admission?: 'free' | 'paid'; entryPriceUSD?: number; invitationsAllowed?: boolean }
 type Template = CardTemplate;
 interface Design { colors: { from: string; to: string; accent: string; text: string }; pattern: string; font: string; icon: string; heading: string; note: string }
 interface Me { priceTiers?: PriceTier[]; publishFeeUSD?: number; guest?: boolean; designOptions: { patterns: string[]; fonts: string[]; icons: string[] }; verification: Verif; kyc: Kyc; categories: string[]; idTypes: string[]; templates: Template[]; priceUSD: number; maxPerOrder: number; rsvpDays: number; events: HostEvent[]; payment: { label: string; testMode: boolean; available: boolean } }
@@ -263,7 +265,7 @@ const EditEvent: React.FC<{ priceUSD: number; d: Dashboard; onDone: () => void; 
   const e = d.event;
   const [acc, setAcc] = useState<Access>({ admission: e.admission || 'free', entryPriceUSD: e.entryPriceUSD ? String(e.entryPriceUSD) : '', invitationsAllowed: e.invitationsAllowed !== false });
   const local = (iso: string) => { const x = new Date(iso); const p = (n: number) => String(n).padStart(2, '0'); return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(x.getHours())}:${p(x.getMinutes())}`; };
-  const [f, setF] = useState({ title: e.title, organizerName: e.organizerName, venue: e.venue, city: e.city, eventDate: local(e.eventDate), h1: e.honorees[0] || '', h2: e.honorees[1] || '', notify: true });
+  const [f, setF] = useState({ title: e.title, organizerName: e.organizerName, venue: e.venue, city: e.city, eventDate: local(e.eventDate), endsAt: local(e.endsAt || new Date(Date.parse(e.eventDate) + 6 * 3600_000).toISOString()), h1: e.honorees[0] || '', h2: e.honorees[1] || '', notify: true });
   const [faire, setFaire] = useState<Faire>({ ...emptyFaire(), ...(e.faire || {}) });
   const [img, setImg] = useState('');
   const [rm, setRm] = useState(false);
@@ -271,12 +273,16 @@ const EditEvent: React.FC<{ priceUSD: number; d: Dashboard; onDone: () => void; 
   const [err, setErr] = useState<string | null>(null);
   const [res, setRes] = useState<string | null>(null);
   const initialDate = local(e.eventDate);
+  const initialEnd = local(e.endsAt || new Date(Date.parse(e.eventDate) + 6 * 3600_000).toISOString());
+  const shiftEnd = (nextStart: string) => { const keep = new Date(f.endsAt).getTime() - new Date(f.eventDate).getTime(); const t = new Date(nextStart).getTime(); return Number.isFinite(t) && Number.isFinite(keep) && keep > 0 ? local(new Date(t + keep).toISOString()) : f.endsAt; };
   return (
     <form className="space-y-3 rounded-2xl border-2 border-slate-200 bg-white p-4" onSubmit={async ev => {
       ev.preventDefault(); setBusy(true); setErr(null);
       try {
         const body: any = { title: f.title, organizerName: f.organizerName, venue: f.venue, city: f.city, honorees: [f.h1, f.h2].filter(Boolean), notifyGuests: f.notify && d.totals.invitations > 0, ...accessBody(acc) };
+        if (new Date(f.endsAt).getTime() <= new Date(f.eventDate).getTime()) throw new Error('La fin doit être après le début.');
         if (f.eventDate !== initialDate) body.eventDate = new Date(f.eventDate).toISOString();
+        if (f.endsAt !== initialEnd || f.eventDate !== initialDate) body.endsAt = new Date(f.endsAt).toISOString();
         if (img) body.imageDataUrl = img;
         if (rm) body.removeImage = true;
         const fb = faireBody(faire, !!e.faire);
@@ -289,7 +295,8 @@ const EditEvent: React.FC<{ priceUSD: number; d: Dashboard; onDone: () => void; 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs font-bold text-slate-700">Intitulé<input required className={field} value={f.title} onChange={x => setF({ ...f, title: x.target.value })} /></label>
         <label className="text-xs font-bold text-slate-700">Organisateur<input required className={field} value={f.organizerName} onChange={x => setF({ ...f, organizerName: x.target.value })} /></label>
-        <label className="text-xs font-bold text-slate-700">Date et heure<input required type="datetime-local" className={field} value={f.eventDate} onChange={x => setF({ ...f, eventDate: x.target.value })} /></label>
+        <label className="text-xs font-bold text-slate-700">Fin (date et heure)<input required type="datetime-local" className={field} value={f.endsAt} min={f.eventDate} onChange={x => setF({ ...f, endsAt: x.target.value })} /></label>
+        <label className="text-xs font-bold text-slate-700">Début (date et heure)<input required type="datetime-local" className={field} value={f.eventDate} onChange={x => setF({ ...f, eventDate: x.target.value, endsAt: shiftEnd(x.target.value) })} /></label>
         <label className="text-xs font-bold text-slate-700">Lieu<input required className={field} value={f.venue} onChange={x => setF({ ...f, venue: x.target.value })} /></label>
         <label className="text-xs font-bold text-slate-700">Ville<input className={field} value={f.city} onChange={x => setF({ ...f, city: x.target.value })} /></label>
         <label className="text-xs font-bold text-slate-700">À l'honneur (1)<input className={field} value={f.h1} onChange={x => setF({ ...f, h1: x.target.value })} /></label>
@@ -372,7 +379,7 @@ const KycBox: React.FC<{ me: Me; reload: () => void }> = ({ me, reload }) => {
 const EventForm: React.FC<{ categories: string[]; priceUSD: number; hasEvents: boolean; guest?: boolean; onCreated?: (id: string) => void; onStarted?: (token: string) => void }> = ({ categories, priceUSD, hasEvents, guest, onCreated, onStarted }) => {
   const [show, setShow] = useState(!hasEvents);
   const [who, setWho] = useState({ name: '', phone: '', accept: false });
-  const [f, setF] = useState({ category: categories[0], title: '', organizerName: '', venue: '', city: 'Kinshasa', eventDate: '', h1: '', h2: '' });
+  const [f, setF] = useState({ category: categories[0], title: '', organizerName: '', venue: '', city: 'Kinshasa', eventDate: '', endsAt: '', h1: '', h2: '' });
   const [acc, setAcc] = useState<Access>({ admission: 'free', entryPriceUSD: '', invitationsAllowed: true });
   const [faire, setFaire] = useState<Faire>(emptyFaire());
   const [img, setImg] = useState('');
@@ -384,7 +391,8 @@ const EventForm: React.FC<{ categories: string[]; priceUSD: number; hasEvents: b
     <form className="space-y-3 rounded-2xl border-2 border-slate-200 bg-white p-4" onSubmit={async e => {
       e.preventDefault(); setBusy(true); setErr(null);
       try {
-        const ev = { category: f.category, title: f.title, organizerName: f.organizerName || undefined, venue: f.venue, city: f.city, eventDate: new Date(f.eventDate).toISOString(), honorees: [f.h1, two ? f.h2 : ''].filter(Boolean), imageDataUrl: img || undefined, faire: faireBody(faire), ...accessBody(acc) };
+        if (new Date(f.endsAt).getTime() <= new Date(f.eventDate).getTime()) throw new Error('La fin doit être après le début.');
+        const ev = { category: f.category, title: f.title, organizerName: f.organizerName || undefined, venue: f.venue, city: f.city, eventDate: new Date(f.eventDate).toISOString(), endsAt: new Date(f.endsAt).toISOString(), honorees: [f.h1, two ? f.h2 : ''].filter(Boolean), imageDataUrl: img || undefined, faire: faireBody(faire), ...accessBody(acc) };
         if (guest) { const r = await api<{ token: string }>('POST', '/api/public/invitations/start', { name: who.name, phone: who.phone, acceptPrivacy: who.accept, event: ev }); onStarted?.(r.token); return; }
         const r = await api<{ event: HostEvent }>('POST', '/api/host/events', ev);
         onCreated?.(r.event.id);
@@ -402,7 +410,8 @@ const EventForm: React.FC<{ categories: string[]; priceUSD: number; hasEvents: b
         <label className="text-xs font-bold text-slate-700">Catégorie<select className={field} value={f.category} onChange={e => setF({ ...f, category: e.target.value })}>{categories.map(c => <option key={c}>{c}</option>)}</select></label>
         <label className="text-xs font-bold text-slate-700">Intitulé de l'invitation<input required className={field} value={f.title} onChange={e => setF({ ...f, title: e.target.value })} placeholder="Mariage de Jean et Marie" /></label>
         <label className="text-xs font-bold text-slate-700">Organisateur (affiché sur l'invitation)<input className={field} value={f.organizerName} onChange={e => setF({ ...f, organizerName: e.target.value })} placeholder="Votre nom, par défaut" /></label>
-        <label className="text-xs font-bold text-slate-700">Date et heure<input required type="datetime-local" className={field} value={f.eventDate} onChange={e => setF({ ...f, eventDate: e.target.value })} /></label>
+        <label className="text-xs font-bold text-slate-700">Début (date et heure)<input required type="datetime-local" className={field} value={f.eventDate} onChange={e => { const t = new Date(e.target.value).getTime(); const keep = new Date(f.endsAt).getTime() - new Date(f.eventDate).getTime(); setF({ ...f, eventDate: e.target.value, endsAt: Number.isFinite(t) ? localInputOf(t + (Number.isFinite(keep) && keep > 0 ? keep : 5 * 3600_000)) : f.endsAt }); }} /></label>
+        <label className="text-xs font-bold text-slate-700">Fin (date et heure)<input required type="datetime-local" className={field} value={f.endsAt} min={f.eventDate} onChange={e => setF({ ...f, endsAt: e.target.value })} /></label>
         <label className="text-xs font-bold text-slate-700">Lieu<input required className={field} value={f.venue} onChange={e => setF({ ...f, venue: e.target.value })} /></label>
         <label className="text-xs font-bold text-slate-700">Ville<input className={field} value={f.city} onChange={e => setF({ ...f, city: e.target.value })} /></label>
         <label className="text-xs font-bold text-slate-700">{two ? 'Premier marié (ou mariée)' : 'Personne à l\'honneur (facultatif)'}<input required={two} className={field} value={f.h1} onChange={e => setF({ ...f, h1: e.target.value })} /></label>

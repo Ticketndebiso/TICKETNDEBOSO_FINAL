@@ -11,7 +11,7 @@
 //
 // TNB ne fait que vendre l'invitation et contrôler l'entrée : l'organisateur de la fête, c'est l'hôte.
 import crypto from 'node:crypto';
-import { registerClientPurge, HttpError, ORDER_TTL_MS, internals, newId, nextReference, registerOrderIssuer, audit, seatsLeft, parseEventImage, failOrder } from './kolapass.mjs';
+import { registerClientPurge, HttpError, ORDER_TTL_MS, internals, newId, nextReference, registerOrderIssuer, audit, seatsLeft, parseEventImage, failOrder, parseEndsAt, endsAtOf } from './kolapass.mjs';
 import { INVITATION_TEMPLATES, HOST_TEMPLATES, templateById, templateView } from './invitation-templates.mjs';
 import { amountIn, normalizePhone } from './payments.mjs';
 import { DEFAULT_INVITATION_PRICE_USD, invitationPricing, unitPriceFor } from './invitation-pricing.mjs';
@@ -311,6 +311,7 @@ export function createHostEvent(db, u, body = {}) {
   const date = new Date(body.eventDate);
   if (Number.isNaN(date.getTime())) throw new HttpError(400, 'Date de l\'événement invalide.');
   if (date.getTime() < Date.now() + 3600_000) throw new HttpError(400, 'La date de l\'événement doit être dans le futur.');
+  const endsAt = parseEndsAt(body.endsAt, date.getTime());
   const honorees = (Array.isArray(body.honorees) ? body.honorees : []).map(h => clean(h, 'Personne à l\'honneur', { max: 80 })).filter(Boolean).slice(0, 2);
   if (category === 'Mariage' && !honorees.length) throw new HttpError(400, 'Indiquez le nom des mariés (une ou deux personnes à l\'honneur).');
   const access = cleanAccess(body);
@@ -322,7 +323,7 @@ export function createHostEvent(db, u, body = {}) {
     title, category, hostEvent: true, honorees,
     organizerName: clean(body.organizerName, 'Organisateur', { max: 120 }) || u.name,
     organizerPhone: u.phone || '',
-    venue, city, eventDate: date.toISOString(),
+    venue, city, eventDate: date.toISOString(), endsAt: endsAt.toISOString(),
     tiers: [{ id: newId('tier'), name: 'Standard', priceUSD: access.entryPriceUSD, capacity: MAX_HOST_GUESTS, sold: 0 }],
     gates: [{ name: 'Entrée principale', kind: 'Standard' }],
     commissionRatePercent: 0, status: 'upcoming',
@@ -346,7 +347,7 @@ export const rsvpDeadlineOf = ev => new Date(Date.parse(ev.eventDate) - RSVP_DEA
 export function hostEventsView(db, u) {
   return db.events.filter(e => e.hostEvent && e.ownerId === u.id).map(e => {
     const ps = unwrap(db.passes).filter(p => p.eventId === e.id && p.status !== 'cancelled');
-    return { id: e.id, code: e.code, faire: e.faire || null, title: e.title, category: e.category, eventDate: e.eventDate, venue: e.venue, city: e.city, honorees: e.honorees, imageId: e.imageId, organizerName: e.organizerName, admission: e.admission || 'free', entryPriceUSD: e.entryPriceUSD || 0, invitationsAllowed: e.invitationsAllowed !== false, invitations: ps.length, rsvpDeadline: rsvpDeadlineOf(e), published: isEventPublished(db, e), cancelled: !!e.cancelled, closed: !!e.hostClosed, eventOver: Date.parse(e.eventDate) <= Date.now() };
+    return { id: e.id, code: e.code, faire: e.faire || null, title: e.title, category: e.category, eventDate: e.eventDate, endsAt: new Date(endsAtOf(e)).toISOString(), venue: e.venue, city: e.city, honorees: e.honorees, imageId: e.imageId, organizerName: e.organizerName, admission: e.admission || 'free', entryPriceUSD: e.entryPriceUSD || 0, invitationsAllowed: e.invitationsAllowed !== false, invitations: ps.length, rsvpDeadline: rsvpDeadlineOf(e), published: isEventPublished(db, e), cancelled: !!e.cancelled, closed: !!e.hostClosed, eventOver: Date.parse(e.eventDate) <= Date.now() };
   });
 }
 
@@ -637,7 +638,7 @@ export function rsvpView(db, code, sig) {
     guestName: p.invitation.guestName, group: p.invitation.group || null, status: p.status,
     rsvp: p.rsvp || { status: 'pending' }, deadline, late: Date.parse(deadline) <= Date.now(),
     cancelled: p.status === 'cancelled' || !!ev.cancelled,
-    event: { title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, organizerName: ev.organizerName, honorees: ev.honorees || [], imageId: ev.imageId || null, admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0, faire: ev.faire || null },
+    event: { title: ev.title, category: ev.category, eventDate: ev.eventDate, endsAt: new Date(endsAtOf(ev)).toISOString(), venue: ev.venue, city: ev.city, organizerName: ev.organizerName, honorees: ev.honorees || [], imageId: ev.imageId || null, admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0, faire: ev.faire || null },
     card: { template: cardTemplateOf(ev, p.invitation?.template), note: p.invitation?.template === 'custom' ? (ev.design?.note || '') : '', confirmation: `Vous êtes invité(e), ${p.invitation.guestName}` },
     qrPayload: p.status === 'cancelled' ? null : p.qrPayload, passCode: p.passCode, entryWindow: entryWindowOf(ev),
   };
@@ -685,7 +686,7 @@ export function hostDashboard(db, u, eventId) {
   }
   const orders = unwrap(db.orders).filter(o => o.kind === 'invitations' && o.eventId === ev.id).map(o => ({ id: o.id, reference: o.reference, status: o.status, quantity: o.quantity, totalUSD: o.totalUSD, mode: o.mode, createdAt: o.createdAt, failureReason: o.failureReason }));
   return {
-    event: { id: ev.id, code: ev.code, title: ev.title, category: ev.category, eventDate: ev.eventDate, venue: ev.venue, city: ev.city, honorees: ev.honorees, imageId: ev.imageId || null, admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0, invitationsAllowed: ev.invitationsAllowed !== false, organizerName: ev.organizerName, faire: ev.faire || null, published: isEventPublished(db, ev) },
+    event: { id: ev.id, code: ev.code, title: ev.title, category: ev.category, eventDate: ev.eventDate, endsAt: new Date(endsAtOf(ev)).toISOString(), venue: ev.venue, city: ev.city, honorees: ev.honorees, imageId: ev.imageId || null, admission: ev.admission || 'free', entryPriceUSD: ev.entryPriceUSD || 0, invitationsAllowed: ev.invitationsAllowed !== false, organizerName: ev.organizerName, faire: ev.faire || null, published: isEventPublished(db, ev) },
     rsvpDeadline: deadline, priceUSD: invitationPricing(db.settings).baseUSD, priceTiers: invitationPricing(db.settings).tiers, publishFeeUSD: isEventPublished(db, ev) ? 0 : invitationPricing(db.settings).publishFeeUSD, design: ev.design || null, totals, groups: [...tables.values()], individuals: rows.filter(r => !r.group), orders,
   };
 }
@@ -742,6 +743,12 @@ export function updateHostEvent(db, u, id, body = {}) {
     if (Number.isNaN(d.getTime())) throw new HttpError(400, 'Date de l\'événement invalide.');
     if (d.getTime() < Date.now() + 3600_000) throw new HttpError(400, 'La date de l\'événement doit être dans le futur.');
     next.eventDate = d.toISOString();
+  }
+  // 3.10.92 : heure de fin (décalée avec le début si elle n'est pas fournie).
+  {
+    const startMs = Date.parse(next.eventDate || ev.eventDate);
+    if (body.endsAt !== undefined) next.endsAt = parseEndsAt(body.endsAt, startMs).toISOString();
+    else if (next.eventDate) { const sh = startMs + (endsAtOf(ev) - Date.parse(ev.eventDate)); if (sh > startMs) next.endsAt = new Date(sh).toISOString(); }
   }
   if (body.honorees !== undefined) {
     next.honorees = (Array.isArray(body.honorees) ? body.honorees : []).map(h => clean(h, 'Personne à l\'honneur', { max: 80 })).filter(Boolean).slice(0, 2);

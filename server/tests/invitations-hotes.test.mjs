@@ -19,7 +19,7 @@ const days = n => new Date(Date.now() + n * 86400_000).toISOString();
 // Petite image PNG valide (1×1).
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const kycBody = (over = {}) => ({ fullName: 'Jean Mukendi Tshala', idType: 'Passeport', idNumber: 'OB1234567', address: '12 avenue de la Paix, Gombe', phone: '0993000111', birthDate: '1985-06-15', idExpiry: '2032-01-01', docDataUrl: PNG, selfieDataUrl: PNG, ...over });
-const eventBody = (over = {}) => ({ category: 'Mariage', title: 'Mariage de Jean et Marie', organizerName: 'Famille Mukendi', venue: 'Salle Fleur', city: 'Kinshasa', eventDate: days(10), honorees: ['Jean', 'Marie'], imageDataUrl: PNG, ...over });
+const eventBody = (over = {}) => ({ category: 'Mariage', title: 'Mariage de Jean et Marie', organizerName: 'Famille Mukendi', venue: 'Salle Fleur', city: 'Kinshasa', eventDate: days(10), endsAt: new Date(Date.parse(days(10)) + 4 * 3600_000).toISOString(), honorees: ['Jean', 'Marie'], imageDataUrl: PNG, ...over });
 const ALLCHECKS = { identity: true, photo: true, selfie: true };
 const pay = async (c, order, outcome = 'paid') => (await c('POST', `/api/orders/${order.id}/simulate`, { outcome })).json.order;
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -90,8 +90,10 @@ check(r.status === 200 && (await admin('POST', `/api/admin/kyc/${hostId}/decisio
 // ----- Événement -----
 const bad = async (over, label) => { const y = await hostC('POST', '/api/host/events', eventBody(over)); check(y.status === 400, `événement : ${label} refusé (${y.status})`, y.json); };
 await bad({ category: 'Concert & Festival' }, 'catégorie hors liste');
+await bad({ endsAt: undefined }, 'heure de fin absente');
+await bad({ endsAt: days(1) }, 'heure de fin avant le début');
 await bad({ title: '' }, 'intitulé vide');
-await bad({ eventDate: days(-2) }, 'date passée');
+await bad({ eventDate: days(-2) , endsAt: new Date(Date.parse(days(-2)) + 4 * 3600_000).toISOString()}, 'date passée');
 await bad({ eventDate: 'n\'importe quoi' }, 'date invalide');
 await bad({ honorees: [] }, 'mariage sans mariés');
 await bad({ imageDataUrl: 'data:image/png;base64,AAAA' }, 'photo invalide');
@@ -223,7 +225,7 @@ const sc = await doorsOpen(ind[0].eventId, () => ag('POST', '/api/scan', { code:
 check(sc.json.result?.outcome !== 'valid_entry', 'invitation annulée : refusée au portique');
 
 // ----- Rappel et échéance (J-3) -----
-const near = await hostC('POST', '/api/host/events', eventBody({ title: 'Gala proche', category: 'Soirée de gala', honorees: [], imageDataUrl: undefined, eventDate: days(3.5) }));
+const near = await hostC('POST', '/api/host/events', eventBody({ title: 'Gala proche', category: 'Soirée de gala', honorees: [], imageDataUrl: undefined, eventDate: days(3.5) , endsAt: new Date(Date.parse(days(3.5)) + 4 * 3600_000).toISOString()}));
 const o3 = await pay(hostC, (await hostC('POST', `/api/host/events/${near.json.event.id}/orders`, { mode: 'individual', guests: [{ name: 'Invité Gala', phone: '0850000001' }] })).json.order);
 await wait(400);
 const gp = db().passes.find(p => p.orderId === o3.id);
@@ -239,7 +241,7 @@ const gl = `/api/public/rsvp?c=${gp.passCode}&s=${gp.rsvpSig}`;
 const view = await fetch(`${B}${gl}`).then(z => z.json());
 check(view.invitation.late === false, 'à J-3,5 : réponse dans les temps');
 // Événement dans 2 jours : échéance dépassée, la réponse reste possible mais marquée tardive.
-const late = await hostC('POST', '/api/host/events', eventBody({ title: 'Conférence proche', category: 'Conférence', honorees: [], imageDataUrl: undefined, eventDate: days(2) }));
+const late = await hostC('POST', '/api/host/events', eventBody({ title: 'Conférence proche', category: 'Conférence', honorees: [], imageDataUrl: undefined, eventDate: days(2) , endsAt: new Date(Date.parse(days(2)) + 4 * 3600_000).toISOString()}));
 const o4 = await pay(hostC, (await hostC('POST', `/api/host/events/${late.json.event.id}/orders`, { mode: 'individual', guests: [{ name: 'Retardataire', phone: '0860000001' }] })).json.order);
 await wait(400);
 const lp = db().passes.find(p => p.orderId === o4.id);

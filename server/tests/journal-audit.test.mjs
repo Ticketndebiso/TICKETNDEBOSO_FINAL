@@ -123,7 +123,7 @@ for (const [m, u] of [['PUT', '/api/audit'], ['PATCH', '/api/audit'], ['DELETE',
 ok(getAudit().length && JSON.stringify(getAudit().map(a => a.hash)).startsWith(before.slice(0, -1).slice(0, 20)) && verifyAudit(store.read()).ok, 'après tentatives de modification : historique inchangé et chaîne intacte');
 
 // Actions métier tracées : un organisateur, un événement
-const ev = await org.c('POST', '/api/events', { title: 'Concert Journal', venue: 'Stade', city: 'Kinshasa', eventDate: new Date(Date.now() + 30 * 86400_000).toISOString(), standardPriceUSD: 10, standardCap: 50, plan: 'online', gateCount: 2 });
+const ev = await org.c('POST', '/api/events', { title: 'Concert Journal', venue: 'Stade', city: 'Kinshasa', eventDate: new Date(Date.now() + 30 * 86400_000).toISOString(), endsAt: new Date(Date.parse(new Date(Date.now() + 30 * 86400_000).toISOString()) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 50, plan: 'online', gateCount: 2 });
 ok(ev.status === 200 && getAudit().some(a => a.action === 'Création événement' && a.role === 'organizer'), 'création d\'événement tracée avec le rôle de l\'auteur');
 const f = await admin('GET', '/api/audit?action=événement&role=organizer');
 ok(f.json.total >= 1 && f.json.items.every(a => /événement/i.test(a.action)), 'filtres de l\'API');

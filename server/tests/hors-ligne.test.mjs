@@ -41,7 +41,7 @@ let r = await admin('POST', '/api/setup', { setupCode: 'code', name: 'Admin', lo
 ok(r.status === 201, 'administrateur créé');
 await store.write(d => { d.users.find(u => u.login === 'chef').email = 'admin@exemple.cd'; });
 const when = new Date(Date.now() + 10 * 86400_000).toISOString();
-const base = { venue: 'Stade des Martyrs', city: 'Kinshasa', eventDate: when, standardPriceUSD: 10, standardCap: 200 };
+const base = { venue: 'Stade des Martyrs', city: 'Kinshasa', eventDate: when, endsAt: new Date(Date.parse(when) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: 200 };
 
 // 1. Création : les portiques sont obligatoires ; VIP et VVIP ajoutés d'office
 r = await admin('POST', '/api/events', { ...base, title: 'Sans portiques', vipPriceUSD: 30, vipCap: 50 });
