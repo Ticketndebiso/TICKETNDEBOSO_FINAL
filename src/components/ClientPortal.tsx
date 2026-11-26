@@ -287,6 +287,7 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
             {detail.imageUrl && <img src={detail.imageUrl} alt="" className="aspect-[16/9] w-full rounded-2xl object-cover" />}
             <div className="space-y-1 text-sm text-slate-700">
               <p className="flex items-center gap-2"><Calendar className="h-4 w-4 text-rose-700" /> <span className="capitalize">{longDate(detail.eventDate)}</span> de {timeOf(detail.eventDate)}{detail.endsAt ? ` à ${timeOf(detail.endsAt)}` : ''}</p>
+              {detail.salesClosesAt && <p className="text-xs text-slate-500">Vente en ligne ouverte jusqu'à {timeOf(detail.salesClosesAt)}.</p>}
               <p className="flex items-center gap-2"><MapPin className="h-4 w-4 text-rose-700" /> {detail.venue}{detail.city ? `, ${detail.city}` : ''}</p>
               <p className="flex items-center gap-2"><User className="h-4 w-4 text-rose-700" /> Organisé par {detail.organizerName}</p>
             </div>

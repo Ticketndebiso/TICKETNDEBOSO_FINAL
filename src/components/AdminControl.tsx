@@ -342,6 +342,7 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
   const [invTiers, setInvTiers] = useState((s.invitationTiers || []).map(t => ({ min: String(t.min), price: String(t.priceUSD) })));
   const [beforeEvent, setBeforeEvent] = useState(String(s.payoutBeforeEventPercent ?? 50));
   const [autoClose, setAutoClose] = useState(String(s.autoCloseGraceHours ?? 6));
+  const [cutoff, setCutoff] = useState(String(s.salesCutoffMinutes ?? 150));
   return (
     <form className="space-y-5" onSubmit={e => {
       e.preventDefault();
@@ -351,6 +352,7 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
         partnerLevels: levels.map(l => ({ name: l.name, percent: Number(l.percent.replace(',', '.')) })),
         payoutBeforeEventPercent: Number(beforeEvent.replace(',', '.')),
         autoCloseGraceHours: Number(autoClose.replace(',', '.')),
+        salesCutoffMinutes: Number(cutoff.replace(',', '.')),
         invitationPriceUSD: Number(invPrice.replace(',', '.')),
         eventPublishFeeUSD: Number(pubFee.replace(',', '.')),
         invitationTiers: invTiers.map(t => ({ min: Number(t.min), priceUSD: Number(t.price.replace(',', '.')) })),
@@ -393,6 +395,13 @@ const PricingSettings: React.FC<SectionProps> = ({ state, busy, run }) => {
           <input inputMode="decimal" value={beforeEvent} onChange={e => setBeforeEvent(e.target.value)} className={`${input} w-20 font-mono`} /> %
         </label>
         <p className="text-[11px] text-slate-500">S'applique aux organisateurs inscrits en ligne ; le reste couvre d'éventuels remboursements et devient reversable après l'événement.</p>
+      </fieldset>
+      <fieldset className="space-y-1">
+        <legend className="text-sm font-black text-slate-950">Fermeture de la vente en ligne et des plages</legend>
+        <label className="flex items-center gap-2 text-xs font-bold text-slate-700">Délai après l'heure de début de l'événement
+          <input inputMode="numeric" value={cutoff} onChange={e => setCutoff(e.target.value)} className={`${input} w-20 font-mono`} /> minutes (0 à 720 ; 150 = 2 h 30)
+        </label>
+        <p className="text-[11px] text-slate-500">Passé ce délai, plus de vente en ligne ni de génération de plages de billets. Le guichet reste ouvert jusqu'à l'heure de fin.</p>
       </fieldset>
       <fieldset className="space-y-1">
         <legend className="text-sm font-black text-slate-950">Clôture automatique des événements</legend>

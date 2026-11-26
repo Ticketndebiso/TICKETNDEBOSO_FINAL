@@ -882,6 +882,7 @@ export function generateBatch(db, u, body) {
   if (ev.cancelled) throw new HttpError(409, 'Événement annulé : aucun billet ne peut plus être émis.');
   if (ev.status === 'completed') throw new HttpError(400, 'Événement terminé : vente fermée.');
   if (endsAtOf(ev) < Date.now()) throw new HttpError(409, 'Heure de fin de l\'événement dépassée : vente fermée.');
+  if (salesCutoffOf(db, ev) < Date.now()) throw new HttpError(409, `Génération de plages fermée : plus de ${cutoffLabel(db)} après l'heure de début de l'événement.`);
   if (!isEventApproved(ev)) throw new HttpError(409, 'Événement en attente de validation par l\'administrateur : vente impossible pour l\'instant.');
   if (organizerStatusOf(u) && organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
   const tier = ev.tiers.find(t => t.name === body.tierName);
@@ -1118,6 +1119,14 @@ export function endsAtOf(ev) {
   const t = Date.parse(ev?.endsAt);
   return Number.isFinite(t) ? t : Date.parse(ev.eventDate) + SIX_HOURS;
 }
+export const DEFAULT_SALES_CUTOFF_MINUTES = 150;
+/** Heure limite (ms) de la vente en ligne et de la génération de plages : début + 2 h 30 (réglable), sans jamais dépasser la fin. */
+export function salesCutoffOf(db, ev) {
+  const m = db?.settings?.salesCutoffMinutes;
+  const min = Number.isFinite(m) && m >= 0 ? m : DEFAULT_SALES_CUTOFF_MINUTES;
+  return Math.min(endsAtOf(ev), Date.parse(ev.eventDate) + min * 60_000);
+}
+const cutoffLabel = db => { const m = db?.settings?.salesCutoffMinutes; const v = Number.isFinite(m) && m >= 0 ? m : DEFAULT_SALES_CUTOFF_MINUTES; return `${Math.floor(v / 60)} h ${String(v % 60).padStart(2, '0')}`; };
 /** Délai entre la fin de l'événement et sa clôture automatique (réglage de l'administrateur, 6 h par défaut). */
 export function autoCloseGraceMs(db) {
   const h = db?.settings?.autoCloseGraceHours;
@@ -1148,11 +1157,11 @@ function publiclyListed(db, e) {
 export function publicCatalog(db, now = Date.now()) {
   const reserved = reservedMap(db, now);
   return db.events
-    .filter(e => e.status !== 'completed' && e.onlineSale !== false && endsAtOf(e) > now && publiclyListed(db, e))
+    .filter(e => e.status !== 'completed' && e.onlineSale !== false && salesCutoffOf(db, e) > now && publiclyListed(db, e))
     .sort((a, b) => Date.parse(a.eventDate) - Date.parse(b.eventDate))
     .map(e => ({
       id: e.id, code: e.code, title: e.title, category: e.category, description: e.description || '',
-      venue: e.venue, city: e.city, eventDate: e.eventDate, endsAt: new Date(endsAtOf(e)).toISOString(), organizerName: e.organizerName,
+      venue: e.venue, city: e.city, eventDate: e.eventDate, endsAt: new Date(endsAtOf(e)).toISOString(), salesClosesAt: new Date(salesCutoffOf(db, e)).toISOString(), organizerName: e.organizerName,
       imageUrl: e.imageId ? `/api/public/media/${e.imageId}` : null,
       tiers: e.tiers.filter(t => t.capacity > 0).map(t => ({ name: t.name, priceUSD: t.priceUSD, available: seatsLeft(db, e, t, reserved) })),
     }))
@@ -1198,6 +1207,7 @@ export function createOrder(db, u, input, { provider }) {
   const ev = findEvent(db, str(body.eventId, 80));
   if (ev.status === 'completed' || ev.onlineSale === false || !publiclyListed(db, ev)) throw new HttpError(409, 'La vente en ligne est fermée pour cet événement.');
   if (endsAtOf(ev) < Date.now()) throw new HttpError(409, 'Cet événement est terminé : la vente est fermée.');
+  if (salesCutoffOf(db, ev) < Date.now()) throw new HttpError(409, `La vente en ligne est fermée : l'événement a commencé il y a plus de ${cutoffLabel(db)}. Les billets restent vendus au guichet jusqu'à la fin.`);
   const tier = ev.tiers.find(t => t.name === body.tierName && t.capacity > 0);
   if (!tier) throw new HttpError(400, 'Catégorie introuvable.');
   const qty = Math.floor(num(body.quantity) || 1);
@@ -2516,6 +2526,11 @@ export function updateSettings(db, u, body) {
     const v = num(body.payoutBeforeEventPercent);
     if (!(v >= 0 && v <= 100)) throw new HttpError(400, 'Part reversable avant l\'événement : entre 0 et 100 %.');
     s.payoutBeforeEventPercent = v;
+  }
+  if (body.salesCutoffMinutes !== undefined) {
+    const v = Math.round(num(body.salesCutoffMinutes));
+    if (!(v >= 0 && v <= 720)) throw new HttpError(400, 'Fermeture de la vente en ligne : entre 0 et 720 minutes après l\'heure de début.');
+    s.salesCutoffMinutes = v;
   }
   if (body.autoCloseGraceHours !== undefined) {
     const v = num(body.autoCloseGraceHours);

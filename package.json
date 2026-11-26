@@ -22,6 +22,7 @@
     "test:dossier": "node server/tests/dossier-evenement.test.mjs",
     "test:releve": "node server/tests/rapprochement-agregateur.test.mjs",
     "test:fin": "node server/tests/fin-evenement.test.mjs",
+    "test:limite": "node server/tests/vente-limite.test.mjs",
     "test:frais-publication": "node server/tests/frais-publication.test.mjs",
     "test:tout": "node server/tests/tout.mjs",
     "test:journal": "node server/tests/journal-audit.test.mjs",

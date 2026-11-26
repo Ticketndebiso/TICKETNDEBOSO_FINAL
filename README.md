@@ -47,6 +47,7 @@ La page publique des invitations annonce les frais de publication (3 $, une seul
 - **Scans hors ligne** faits avant la clôture et synchronisés après : acceptés (leur horodatage fait foi) ; un scan daté après la clôture est refusé.
 - **Dossier d'événement** : affiche début, fin, clôture automatique prévue, et le point d'attention correspondant ; la liste de l'équipe classe « passé » un événement après son heure de fin.
 - **Nouvelle suite** `server/tests/fin-evenement.test.mjs` (`npm run test:fin`, 41 vérifications). Pour les tests, `TNB_AUTO_CLOSE=off` (défaut dans les suites) coupe la tâche de clôture automatique. Version affichée inchangée : **3.10.92**.
+- **Vente en ligne et plages : fermées 2 h 30 après l'heure de début** (réglable de 0 à 720 minutes dans Administration → Tarifs, 150 par défaut), sans jamais dépasser l'heure de fin. Passé ce délai : plus de commande en ligne, plus de génération de plages de billets, et l'événement disparaît du catalogue public (la fiche publique indique « Vente en ligne ouverte jusqu'à HH:MM »). **Le guichet reste ouvert jusqu'à l'heure de fin** (ventes sur place). Une commande créée avant la limite et payée après est honorée (l'argent est déjà reçu). Suite `server/tests/vente-limite.test.mjs` (`npm run test:limite`, 20 vérifications).
 
 ## Nouveautés 3.10.92 (suite) — rapprochement du relevé de l'agrégateur
 

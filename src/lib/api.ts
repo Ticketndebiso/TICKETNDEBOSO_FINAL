@@ -211,6 +211,7 @@ export interface ServerSettings extends Partial<Brand> {
   payoutBeforeEventPercent?: number;
   /** 3.10.92 : délai (heures) entre l'heure de fin d'un événement et sa clôture automatique. */
   autoCloseGraceHours?: number;
+  salesCutoffMinutes?: number;
   /** Comptes Mobile Money de l'entreprise (équipe et administrateur seulement). */
   momoAccounts?: MomoAccount[]; collectionOperator?: string; commissionOperator?: string;
   /** Service financier : demandes de reversement et demandes de modification. */
@@ -234,7 +235,7 @@ export interface PublicEvent {
   id: string; code: string; title: string; category: string; description: string;
   venue: string; city: string; eventDate: string;
   /** 3.10.92 : heure de fin (la vente se ferme à cette heure). */
-  endsAt?: string; organizerName: string; tiers: PublicTier[];
+  endsAt?: string; salesClosesAt?: string; organizerName: string; tiers: PublicTier[];
   /** Photo de l'événement (null : pas de photo). */
   imageUrl?: string | null;
 }
