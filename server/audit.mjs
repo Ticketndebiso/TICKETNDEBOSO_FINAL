@@ -13,6 +13,7 @@
 //
 // Limite à connaître : sans TNB_DATA_KEY (essais), l'empreinte est un simple SHA-256 que quelqu'un qui
 // modifie la base peut recalculer. En production la clé est obligatoire, donc l'empreinte est un HMAC.
+import { randomHex } from './random.mjs';
 import crypto from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { hasDataKey, integrityTag } from './auth.mjs';
@@ -37,7 +38,7 @@ export function appendAudit(db, user, action, details, now = new Date().toISOStr
   const ctx = requestContext.getStore() || {};
   const mac = hasDataKey();
   const e = {
-    id: `aud-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`,
+    id: `aud-${Date.now().toString(36)}-${randomHex(4)}`,
     at: now,
     seq: (head?.seq || 0) + 1,
     userId: user?.id,

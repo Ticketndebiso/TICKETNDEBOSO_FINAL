@@ -14,6 +14,7 @@
 //                      ajoutée puis forcée sur le disque) ; rejoué au démarrage, puis replié dans la photographie
 //   sauvegardes/       copie du jour (les 14 dernières), chiffrée avec TNB_DATA_KEY
 import fs from 'node:fs';
+import { promisify } from 'node:util';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
@@ -60,6 +61,7 @@ export const EMPTY_DB = () => ({
 });
 
 /** Taille du journal au-delà de laquelle il est replié dans la photographie. */
+const fdatasync = promisify(fs.fdatasync);
 const JOURNAL_MAX_BYTES = 16 * 1024 * 1024;
 
 /**
@@ -193,6 +195,7 @@ export function createFileStore(dataDir, opts = {}) {
   let journalBytes = 0;
   let seq = loaded.lastSeq || 0; // numéro de la dernière ligne écrite dans le journal
   let lastDailyCopy = '';
+  let inflight = false; // un lot attend le disque : pas de repli du journal pendant ce temps
   function openJournal() {
     journalFd = fs.openSync(journalFile, 'a', 0o600);
     journalBytes = fs.fstatSync(journalFd).size;
@@ -237,17 +240,23 @@ export function createFileStore(dataDir, opts = {}) {
     verify: opts.verify ?? process.env.TNB_VERIFY_TRACKING === '1',
     label: 'fichier',
     empty: EMPTY_DB,
-    persist(delta) {
+    async persist(delta) {
       const line = Buffer.from(JSON.stringify({ seq: seq + 1, ...delta }) + '\n', 'utf8');
       const before = journalBytes;
+      // 3.10.93 : la ligne est écrite tout de suite, puis fdatasync part sur un fil du système : la boucle principale reste libre
+      // pendant l'attente du disque (avant : elle était bloquée ≈ 0,2 ms par lot, retardant la requête suivante). Un seul lot à la
+      // fois (store-core) ; le repli du journal attend la fin du lot en cours (`inflight`).
+      inflight = true;
       try {
         writeAll(journalFd, line);
-        fs.fdatasyncSync(journalFd);
+        await fdatasync(journalFd);
       } catch (e) {
         // 2.10.0 : ligne écrite en partie (disque plein) → le journal est ramené à sa dernière longueur saine,
         // sinon la ligne suivante se collerait à la ligne coupée et le journal serait endommagé au milieu.
         try { fs.ftruncateSync(journalFd, before); fs.fsyncSync(journalFd); } catch (e2) { console.error('Journal : remise à la longueur saine impossible :', e2.message); }
         throw e;
+      } finally {
+        inflight = false;
       }
       seq++;
       journalBytes += line.length;
@@ -257,7 +266,7 @@ export function createFileStore(dataDir, opts = {}) {
     },
   });
   // Repli périodique du journal (et copie du jour), même quand l'activité est faible.
-  const timer = setInterval(() => { try { if (journalBytes > 0 || lastDailyCopy !== new Date().toISOString().slice(0, 10)) compact(); } catch (e) { console.error('Photographie des données impossible :', e.message); } }, 10 * 60_000);
+  const timer = setInterval(() => { try { if (inflight) return; if (journalBytes > 0 || lastDailyCopy !== new Date().toISOString().slice(0, 10)) compact(); } catch (e) { console.error('Photographie des données impossible :', e.message); } }, 10 * 60_000);
   timer.unref?.();
 
   return {

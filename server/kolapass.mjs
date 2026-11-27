@@ -3,6 +3,7 @@
 // Le serveur est la seule source de vérité : il calcule les prix, attribue les codes, signe les
 // billets et valide les entrées. Un billet ne peut donc être validé qu'une seule fois, même si
 // plusieurs portiques scannent en même temps.
+import { randomHex } from './random.mjs';
 import crypto from 'node:crypto';
 import { appendAudit } from './audit.mjs';
 import { cleanInvitationPricing, publishFeeIsEnabled, publishFeeStatus, quarterInfo } from './invitation-pricing.mjs';
@@ -36,7 +37,7 @@ export const CATEGORIES = ['Concert & Festival', 'Conférence & Business', 'Form
 
 const round2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const nowIso = () => new Date().toISOString();
-export const newId = prefix => `${prefix}-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
+export const newId = prefix => `${prefix}-${Date.now().toString(36)}-${randomHex(4)}`;
 const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 const num = v => (typeof v === 'number' ? v : Number(String(v ?? '').replace(',', '.')));
 

@@ -52,6 +52,37 @@ export function createTracker(db, collections, { onDirty = () => {}, indexes = {
   }
   let undo = null; // journal d'annulation de la transaction en cours (null : hors transaction)
 
+  // 3.10.93 : insertion en tête DIFFÉRÉE (collections « deferFront », ex. le journal des scans : 100 000 lignes). Insérer en tête d'un
+  // grand tableau coûte ≈ 0,2 ms (tout le tableau est déplacé) : à chaque scan, c'était le premier poste de la requête. Les nouveaux
+  // éléments attendent dans `heads` (plus récent d'abord) et sont placés d'un seul coup, par lot : dès que quelqu'un LIT la liste
+  // (accesseur sur la base, ou proxy de la collection), ou au plus tard 20 ms plus tard. Les lectures voient donc toujours la liste
+  // complète et dans l'ordre ; l'enregistrement (markAdded, take) ne dépend pas de la position physique.
+  const deferred = new Set(Object.keys(collections).filter(n => collections[n].deferFront && collections[n].dir === 'front'));
+  const heads = {};
+  const rawArr = {};
+  const flushTimers = {};
+  function flushHead(name) {
+    const h = heads[name];
+    if (!h || !h.length) return;
+    heads[name] = [];
+    const arr = rawArr[name];
+    // Par tranches (l'étalement d'un très grand lot dépasse la pile d'appels), de la plus ancienne à la plus récente.
+    for (let end = h.length; end > 0; end -= 4000) arr.unshift(...h.slice(Math.max(0, end - 4000), end));
+  }
+  function installDeferred(name) {
+    const desc = Object.getOwnPropertyDescriptor(db, name);
+    if (desc && desc.get) return;
+    heads[name] = [];
+    rawArr[name] = Array.isArray(db[name]) ? db[name] : [];
+    Object.defineProperty(db, name, {
+      enumerable: true, configurable: true,
+      get() { flushHead(name); return rawArr[name]; },
+      set(v) { heads[name] = []; rawArr[name] = v; },
+    });
+  }
+  for (const name of deferred) installDeferred(name);
+  const arrOf = name => (deferred.has(name) ? rawArr[name] : db[name]);
+
   // Index secondaires (ex. code du billet → billet) : recherche instantanée au portique, quelle que soit la
   // taille de la base. Clé en majuscules (les codes se comparent sans tenir compte de la casse).
   const idx = {};
@@ -171,13 +202,28 @@ export function createTracker(db, collections, { onDirty = () => {}, indexes = {
   // Listes d'enregistrements (collections) : méthodes de modification interceptées en bloc.
   const collectionProxies = new Map();
   function collection(name) {
-    const arr = db[name];
+    const arr = arrOf(name);
     let entry = collectionProxies.get(name);
     if (entry && entry.arr === arr) return entry.proxy;
     const wrapRec = r => (isObj(r) ? wrap(r, { name, rec: r }) : r);
     const methods = {
       push(...items) { items = items.map(x => unwrapDeep(x)); const n = arr.push(...items); if (undo) { const len = n - items.length; undo.push(() => { arr.length = len; markRebuild(name); }); } markAdded(name, items); return n; },
-      unshift(...items) { items = items.map(x => unwrapDeep(x)); const n = arr.unshift(...items); if (undo) { const k = items.length; undo.push(() => { arr.splice(0, k); markRebuild(name); }); } markAdded(name, items); return n; },
+      unshift(...items) {
+        items = items.map(x => unwrapDeep(x));
+        const k = items.length;
+        let n;
+        if (deferred.has(name)) {
+          heads[name].unshift(...items);
+          n = arr.length + heads[name].length;
+          if (!flushTimers[name]) { flushTimers[name] = setTimeout(() => { flushTimers[name] = null; flushHead(name); }, 20); flushTimers[name].unref?.(); }
+          if (undo) undo.push(() => { const h = heads[name]; const take = Math.min(k, h.length); h.splice(0, take); if (k > take) arr.splice(0, k - take); markRebuild(name); });
+        } else {
+          n = arr.unshift(...items);
+          if (undo) undo.push(() => { arr.splice(0, k); markRebuild(name); });
+        }
+        markAdded(name, items);
+        return n;
+      },
       splice(start, count, ...items) {
         items = items.map(x => unwrapDeep(x));
         const removedItems = arguments.length < 2 ? arr.splice(start) : arr.splice(start, count, ...items);
@@ -227,16 +273,30 @@ export function createTracker(db, collections, { onDirty = () => {}, indexes = {
     };
     const proxy = new Proxy(arr, {
       get(t, k, receiver) {
-        if (k === RAW) return t;
+        if (k === RAW) { if (deferred.has(name)) flushHead(name); return t; }
+        if (deferred.has(name) && heads[name].length) {
+          if (k === 'length') return t.length + heads[name].length;
+          if (k !== 'unshift') flushHead(name);
+        }
         if (typeof k === 'string') {
           if (MUTATORS.has(k)) return methods[k];
-          if (Object.prototype.hasOwnProperty.call(readers, k)) return readers[k];
+          if (Object.prototype.hasOwnProperty.call(readers, k)) { if (deferred.has(name)) flushHead(name); return readers[k]; }
           const c = k.charCodeAt(0);
           if (c >= 48 && c <= 57) return wrapRec(t[k]); // index
         }
         return Reflect.get(t, k, receiver); // length, find, filter… (appelées sur le proxy : éléments enveloppés)
       },
       set(t, k, v) {
+        if (k === 'length' && deferred.has(name) && heads[name].length && Number.isInteger(v) && v >= heads[name].length && v <= t.length + heads[name].length) {
+          // Coupe des plus anciens (fin de liste) : les éléments en attente en tête ne bougent pas.
+          const cutAt = v - heads[name].length;
+          const cut = t.slice(cutAt);
+          t.length = cutAt;
+          if (undo) undo.push(() => { for (const x of cut) t.push(x); markRebuild(name); });
+          markRemoved(name, cut);
+          return true;
+        }
+        if (deferred.has(name)) flushHead(name);
         if (k === 'length' && Number.isInteger(v) && v >= 0 && v <= t.length) {
           // Liste raccourcie (les plus anciens en fin de liste) : simple suppression des éléments retirés.
           const cut = t.slice(v);
@@ -268,7 +328,7 @@ export function createTracker(db, collections, { onDirty = () => {}, indexes = {
     get(t, k) {
       if (k === RAW) return t;
       if (k === LOOKUP) return (name, field, value) => { const r = lookup(name, field, value); return isObj(r) ? wrap(r, { name, rec: r }) : r; };
-      const v = t[k];
+      const v = deferred.has(k) ? rawArr[k] : t[k];
       if (collections[k] && Array.isArray(v)) return collection(k);
       return isObj(v) ? wrap(v, { meta: k }) : v;
     },
@@ -292,6 +352,7 @@ export function createTracker(db, collections, { onDirty = () => {}, indexes = {
     },
   });
   function after(k) {
+    if (deferred.has(k)) installDeferred(k);
     if (collections[k]) { if (!Array.isArray(db[k])) db[k] = []; markRebuild(k); } else { dirty.meta.add(k); touched(); }
   }
 
@@ -322,23 +383,28 @@ export function createTracker(db, collections, { onDirty = () => {}, indexes = {
       dirty = emptyDirty();
       const out = { meta: {}, rebuild: {}, added: {}, changed: {}, removed: {} };
       for (const k of d.meta) if (!collections[k]) out.meta[k] = db[k];
-      for (const name of d.rebuild) out.rebuild[name] = db[name];
+      for (const name of d.rebuild) out.rebuild[name] = db[name]; // (accesseur : vide l'insertion différée)
       for (const name of Object.keys(collections)) {
         if (d.rebuild.has(name)) { const r = [...(d.removed.get(name) || [])].filter(k => !members[name].has(k)); if (r.length) out.removed[name] = r; continue; }
         const m = members[name];
         const addedKeys = d.added.get(name);
         if (addedKeys?.size) {
           // Ordre de la liste : les ajouts sont en tête (front) ou en fin (back) : parcours depuis ce bout.
-          const arr = db[name];
+          const defer = deferred.has(name);
+          const arr = defer ? rawArr[name] : db[name];
+          const hd = defer ? heads[name] : [];
+          const total = arr.length + hd.length;
+          const at = i => (i < hd.length ? hd[i] : arr[i - hd.length]); // liste virtuelle : éléments en attente puis liste
           const found = [];
           const want = new Set([...addedKeys].filter(k => m.has(k)));
           const front = collections[name].dir === 'front';
           // Les ajouts doivent occuper les `want.size` premières (front) ou dernières (back) places.
-          for (let i = 0; i < Math.min(arr.length, want.size); i++) {
-            const r = arr[front ? i : arr.length - 1 - i];
+          for (let i = 0; i < Math.min(total, want.size); i++) {
+            const r = at(front ? i : total - 1 - i);
             if (isObj(r) && want.has(keyOf(name, r))) found.push(r);
           }
           if (found.length < want.size) { // ajoutés ailleurs qu'au bout attendu : réécriture complète
+            if (defer) flushHead(name);
             out.rebuild[name] = arr;
             const r = d.removed.get(name); if (r?.size) out.removed[name] = [...r];
             continue;

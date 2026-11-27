@@ -1,4 +1,5 @@
 // server/app.mjs — API HTTP Ticket Nde Biso (sans dépendance externe : module http de Node).
+import { randomHex } from './random.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,6 +45,7 @@ const IP_FAIL_LIMIT = 30;
 const CONFIRM_TTL_MS = 5 * 60_000;
 const MAX_BODY = 2 * 1024 * 1024;
 
+const SERVER_TIMING = process.env.TNB_SERVER_TIMING === '1';
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -111,6 +113,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   const summaryCache = new Map();
   // 3.10.93 : flux temps réel des entrées entre portiques.
   const scanHub = createScanHub();
+  // TNB_SCAN_DURABILITY=fast : le scan est confirmé dès qu'il est en mémoire (voir store.write { early }) ; par défaut : après l'enregistrement sur disque / MySQL.
+  const SCAN_EARLY_ACK = process.env.TNB_SCAN_DURABILITY === 'fast';
   let checksInFlight = 0;
 
   /**
@@ -268,6 +272,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   function send(res, status, body, extra = {}) {
     const json = JSON.stringify(body);
     const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding', ...SECURITY_HEADERS, ...extra };
+    if (SERVER_TIMING && res._t0) headers['Server-Timing'] = `app;dur=${(performance.now() - res._t0).toFixed(3)}`; // mesure (TNB_SERVER_TIMING=1) : durée de traitement dans le serveur
     // Grosses réponses (état complet) compressées : ~10 fois moins de données sur le réseau.
     if (json.length > 32 * 1024 && /\bgzip\b/.test(String(res.req?.headers['accept-encoding'] || ''))) {
       res.writeHead(status, { ...headers, 'Content-Encoding': 'gzip' });
@@ -1784,7 +1789,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       ['POST', /^\/api\/events\/([\w-]+)\/invitations$/, (d, u, b, id) => ({ passes: createInvitations(d, u, id, b) })],
       ['POST', /^\/api\/invitations\/([\w-]+)\/cancel$/, (d, u, b, id) => cancelInvitation(d, u, id, b)],
       // En exploitation (paiement réel), les billets « achetés » en mode test sont refusés au portique.
-      ['POST', /^\/api\/scan$/, (d, u, b) => scan(d, u, b, { rejectTestPasses: !payment.testMode, onGranted: (pass, gate, at, by) => scanHub.publish([{ pass, gate, at, by }], u.id) })],
+      // 3.10.93 : réponse du scan dès la décision ; avec TNB_SCAN_DURABILITY=fast, l'enregistrement part par lots juste derrière (0,5 ms) ; par défaut il précède la réponse.
+      ['POST', /^\/api\/scan$/, (d, u, b) => scan(d, u, b, { rejectTestPasses: !payment.testMode, onGranted: (pass, gate, at, by) => scanHub.publish([{ pass, gate, at, by }], u.id) }), undefined, { early: SCAN_EARLY_ACK }],
       ['POST', /^\/api\/scan\/sync$/, (d, u, b) => ({ by: u.name, results: syncOfflineScans(d, u, b.scans, { rejectTestPasses: !payment.testMode, onGranted: (pass, gate, at, by) => scanHub.publish([{ pass, gate, at, by }], u.id) }) }), notifyOfflineAnomalies],
       ['POST', /^\/api\/passes\/([\w-]+)\/blacklist$/, (d, u, b, id) => setPassBlacklist(d, u, id, true, b.reason)],
       ['POST', /^\/api\/passes\/([\w-]+)\/reactivate$/, (d, u, b, id) => setPassBlacklist(d, u, id, false)],
@@ -1805,7 +1811,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       // 3.10.92 : paiement de publication des hôtes, activé ou désactivé par l'Administrateur ou le Chef d'entreprise (double authentification reconfirmée).
       ['PUT', /^\/api\/settings\/publish-fee$/, (d, u, b) => setPublishFee(d, u, b)],
     ];
-    for (const [method, re, fn, after] of routes) {
+    for (const [method, re, fn, after, wopts] of routes) {
       const match = re.exec(p);
       if (match && m === method) {
         const s = await requireUser(req);
@@ -1813,7 +1819,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const body = await readBody(req);
         // Décision d'un reversement (argent), ou levée de la double authentification obligatoire.
         if ((/^\/api\/(payouts|transfers|deposits)(\/|$)/.test(p) || /^\/api\/(orders|sales)\/[\w-]+\/refunded$/.test(p) || /^\/api\/events\/[\w-]+\/cancel$/.test(p)) || (p === '/api/settings' && (body.require2fa === false || body.financeEmail !== undefined)) || p === '/api/settings/publish-fee') requireConfirmed(s);
-        let result = await store.write(d => fn(d, d.users.find(x => x.id === user.id), body, match[1]));
+        let result = await store.write(d => fn(d, d.users.find(x => x.id === user.id), body, match[1]), wopts);
         if (after) await after(result);
         if (user.role === 'agent') result = redactForAgent(result);
         return send(res, 200, { result, version: store.read().version });
@@ -1963,6 +1969,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
 
   let blockedCount = 0;
   async function handler(req, res) {
+    if (SERVER_TIMING) res._t0 = performance.now();
     // Aucune requête, même malformée, ne doit pouvoir arrêter le serveur.
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400); return res.end(); }
@@ -1992,7 +1999,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
           throw new HttpError(403, 'Requête refusée.');
         }
         // 2.13.0 : chaque action tracée dans le journal d'audit porte l'adresse et un numéro de requête (X-Request-Id).
-        const reqId = crypto.randomBytes(5).toString('hex');
+        const reqId = randomHex(5);
         res.setHeader('X-Request-Id', reqId);
         await withAuditContext({ ip: clientIp(req), req: reqId }, () => handleApi(req, res, url));
       } catch (err) {

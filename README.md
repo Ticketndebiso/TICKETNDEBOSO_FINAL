@@ -596,6 +596,23 @@ Le serveur répond à un scan en 1 à 2 ms (mesuré sur 20 000 billets et 100 00
 
 Mesure et test : `npm run bench:scan` (latences) et `npm run test:flux` (27 vérifications : diffusion, confidentialité, doublon, idempotence).
 
+#### Temps de réponse du serveur : 0,3 ms par scan (3.10.93)
+
+Mesuré avec `npm run bench:serveur [strict|fast]` (serveur et générateur de charge dans deux processus ; 20 000 billets, 100 000 lignes de journal ; en-tête `Server-Timing` activé par `TNB_SERVER_TIMING=1`). Machine de test : 2 cœurs partagés avec le générateur, donc les durées « client » sont pessimistes.
+
+| Mode | 1 portique (dans le serveur) | 30 scans simultanés (dans le serveur) | Mesuré par le client (1 portique) |
+|---|---|---|---|
+| avant (3.10.92) | ≈ 1,4 ms | ≈ 11–13 ms | ≈ 1,5 ms |
+| strict (défaut) | ≈ 0,95 ms | ≈ 3 ms | ≈ 1,4 ms |
+| `TNB_SCAN_DURABILITY=fast` | ≈ 0,3–0,4 ms | ≈ 0,1 ms | ≈ 0,7–1,1 ms |
+
+Ce qui a été fait :
+- **Journal des scans** : l'insertion en tête d'une liste de 100 000 lignes déplaçait toute la liste à chaque scan (≈ 194 µs, premier poste). Les nouvelles lignes attendent maintenant en tête et sont placées par lot (à la première lecture, ou au plus tard 20 ms après) : 14 µs par scan. Les lectures voient toujours la liste complète et dans l'ordre ; l'enregistrement et l'annulation (rollback) sont inchangés (`npm run test:differe`, 17 vérifications).
+- **Disque** : l'attente du disque (`fdatasync`) ne bloque plus la boucle principale du serveur ; plusieurs scans simultanés partent dans le même lot d'enregistrement (débit ≈ 2 000 → 2 800 scans/s).
+- **Identifiants** et en-têtes : un seul appel système de hasard pour plusieurs milliers d'identifiants (`server/random.mjs`) ; les jetons de session et mots de passe gardent `crypto.randomBytes`.
+- **Mode `fast`** (`TNB_SCAN_DURABILITY=fast`, désactivé par défaut) : la réponse du scan part dès que la décision est prise en mémoire (la mémoire fait foi : un doublon est refusé immédiatement) ; l'enregistrement part juste derrière. **Contrepartie** : si le *processus* est tué (kill -9, panne mémoire) dans la fenêtre d'un lot (≈ 1 ms sur fichier, quelques ms sur MySQL), l'entrée confirmée est perdue et le billet redevient valable une fois. L'arrêt normal (SIGTERM, redéploiement Railway) enregistre tout avant de quitter. Le test de plantage `qa-crash` échoue volontairement dans ce mode : ne l'activez que si cette fenêtre est acceptable. Les synchronisations hors ligne et tous les autres traitements (argent, reversements…) restent toujours confirmés après enregistrement (`npm run test:durabilite`).
+
+
 ## Billet envoyé au client
 
 Depuis la fiche d'un billet, on peut l'envoyer par **WhatsApp, SMS ou e-mail**, ou copier son lien. Le client ouvre `…/billet?c=CODE&s=SIGNATURE` et voit son QR code. Le lien est signé et ne peut pas être deviné.

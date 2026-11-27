@@ -17,7 +17,7 @@ export const COLLECTION_KEYS = {
   events: { key: 'id', dir: 'front' },
   batches: { key: 'id', dir: 'front' },
   passes: { key: 'id', dir: 'front' },
-  logs: { key: 'id', dir: 'front' },
+  logs: { key: 'id', dir: 'front', deferFront: true }, // 3.10.93 : insertion en tête différée (voir tracking.mjs)
   payouts: { key: 'id', dir: 'front' },
   orders: { key: 'id', dir: 'front' },
   audit: { key: 'id', dir: 'front' },
@@ -129,7 +129,7 @@ export function createStoreCore(db, { persist, collections = COLLECTION_KEYS, ve
         stats.batches++; stats.rows += deltaSize(frozen);
         if (process.env.TNB_DEBUG) console.error("LOT", JSON.stringify({ m: Object.keys(frozen.meta), r: Object.keys(frozen.rebuild), a: Object.fromEntries(Object.entries(frozen.added).map(([k, v]) => [k, v.length])), c: Object.fromEntries(Object.entries(frozen.changed).map(([k, v]) => [k, v.length])), d: frozen.removed }));
         // Contrôle sur ce qui a VRAIMENT été écrit (relu et déchiffré).
-        if (shadow) check(stored === frozen ? frozen : decodeDelta(JSON.parse(JSON.stringify(stored))));
+        if (shadow) check(stored === frozen ? frozen : decodeDelta(JSON.parse(JSON.stringify(stored))), !tracker.hasDirty());
         for (const w of batch) w.resolve();
       }
       const rest = waiters; waiters = [];
@@ -139,8 +139,11 @@ export function createStoreCore(db, { persist, collections = COLLECTION_KEYS, ve
       if (tracker.hasDirty() && !retryTimer) schedule();
     }
   }
-  function check(delta) {
+  function check(delta, compare = true) {
     applyDelta(shadow, JSON.parse(JSON.stringify(delta)), collections);
+    // 3.10.93 : l'enregistrement attend le disque sans bloquer la boucle : des modifications plus récentes sont déjà en
+    // mémoire et partiront au lot suivant. La comparaison se fait donc quand plus rien n'attend (fin de la boucle d'enregistrement).
+    if (!compare) return;
     const a = fingerprint(db, collections);
     const b = fingerprint(shadow, collections);
     const diffs = [];
@@ -191,9 +194,15 @@ export function createStoreCore(db, { persist, collections = COLLECTION_KEYS, ve
     /** Lecture (pas de copie : ne pas modifier l'objet renvoyé hors de `write`). */
     read: () => db,
     /** Modification durable : résolue une fois enregistrée. */
-    write(fn) {
+    write(fn, opts) {
       const run = queue.then(() => { refuseIfDown(); return transaction(fn, true); });
       queue = run.catch(() => {});
+      // 3.10.93 : { early: true } (option TNB_SCAN_DURABILITY=fast, réservée aux scans) — réponse dès que la modification est en
+      // mémoire (source de vérité) ; l'enregistrement part aussitôt, par lots, derrière. Contrepartie : si le PROCESSUS est tué
+      // dans la fenêtre d'un lot (≈ 1 ms sur fichier, quelques ms sur MySQL), l'entrée confirmée est perdue (le billet redevient
+      // valable une fois). Arrêt normal : tout est enregistré avant de quitter. Stockage en panne : la modification reste en
+      // mémoire et repart au retour (écritures suivantes refusées en 503). Par défaut : pas d'option, réponse après enregistrement.
+      if (opts?.early) return run.then(result => { schedule(); return result; });
       return run.then(result => durable().then(() => result));
     },
     /** Mise à jour technique : enregistrée sans attendre (ignorée si le stockage est indisponible). */
