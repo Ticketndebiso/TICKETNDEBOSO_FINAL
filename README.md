@@ -602,7 +602,7 @@ Mesuré avec `npm run bench:serveur [strict|fast]` (serveur et générateur de c
 
 | Mode | 1 portique (dans le serveur) | 30 scans simultanés (dans le serveur) | Mesuré par le client (1 portique) |
 |---|---|---|---|
-| avant (3.10.92) | ≈ 1,4 ms | ≈ 11–13 ms | ≈ 1,5 ms |
+| avant (3.10.92) | non mesuré (pas d'en-tête) | non mesuré | ≈ 1,45 ms (30 scans simultanés : ≈ 11 ms vus par le client) |
 | strict (défaut) | ≈ 0,95 ms | ≈ 3 ms | ≈ 1,4 ms |
 | `TNB_SCAN_DURABILITY=fast` | ≈ 0,3–0,4 ms | ≈ 0,1 ms | ≈ 0,7–1,1 ms |
 
