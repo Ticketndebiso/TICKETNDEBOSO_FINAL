@@ -92,7 +92,7 @@ class HomeActivity : AppCompatActivity() {
         val gate = store.gate.ifBlank { "à choisir" }
         findViewById<TextView>(R.id.selection).text = "Événement : $evTitle\nPortique : $gate"
 
-        val pending = store.queue().length()
+        val pending = store.queueSize()
         val mode = when {
             online -> "● En ligne"
             store.offlineAllowed(eventId) -> "○ Hors ligne (contrôle hors ligne autorisé)"

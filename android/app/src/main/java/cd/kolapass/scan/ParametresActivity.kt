@@ -43,6 +43,9 @@ class ParametresActivity : AppCompatActivity() {
         sound.isChecked = store.soundOn
         vibrate.isChecked = store.vibrateOn
         keepOn.isChecked = store.keepScreenOn
+        val instant = findViewById<SwitchCompat>(R.id.instant)
+        instant.isChecked = store.instantOn
+        instant.setOnCheckedChangeListener { _, v -> store.instantOn = v }
         sound.setOnCheckedChangeListener { _, v -> store.soundOn = v }
         vibrate.setOnCheckedChangeListener { _, v -> store.vibrateOn = v }
         keepOn.setOnCheckedChangeListener { _, v -> store.keepScreenOn = v }
@@ -78,7 +81,7 @@ class ParametresActivity : AppCompatActivity() {
             "Version de l'application : $version",
             "Dernière synchronisation : ${fmtTime(store.lastSync())}",
             "Billets en mémoire : ${fmtInt(store.counts("").second)}",
-            "Scans en attente d'envoi : ${store.queue().length()}",
+            "Scans en attente d'envoi : ${store.queueSize()}",
         ).joinToString("\n")
     }
 
@@ -110,7 +113,7 @@ class ParametresActivity : AppCompatActivity() {
     }
 
     private fun confirmLogout() {
-        val pending = store.queue().length()
+        val pending = store.queueSize()
         AlertDialog.Builder(this)
             .setTitle("Se déconnecter ?")
             .setMessage(if (pending > 0) "$pending scan(s) hors ligne n'ont pas encore été envoyés. Ils seront envoyés à la prochaine connexion sur ce téléphone." else "Vous devrez saisir à nouveau votre mot de passe.")

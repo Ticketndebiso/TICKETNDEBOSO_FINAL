@@ -24,6 +24,8 @@
     "test:fin": "node server/tests/fin-evenement.test.mjs",
     "test:limite": "node server/tests/vente-limite.test.mjs",
     "test:resume": "node server/tests/resume-scan.test.mjs",
+    "test:flux": "node server/tests/flux-scan.test.mjs",
+    "bench:scan": "node server/tests/bench-scan.mjs",
     "test:frais-publication": "node server/tests/frais-publication.test.mjs",
     "test:tout": "node server/tests/tout.mjs",
     "test:journal": "node server/tests/journal-audit.test.mjs",

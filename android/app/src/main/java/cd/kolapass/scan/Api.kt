@@ -33,11 +33,14 @@ class Api(private val store: Store) {
             setRequestProperty("User-Agent", "TicketNdeBiso/Android")
             store.cookie?.let { setRequestProperty("Cookie", "kp_session=$it") }
         }
+        var done = false
         try {
             if (body != null) {
+                val bytes = body.toString().toByteArray(Charsets.UTF_8)
                 conn.doOutput = true
+                conn.setFixedLengthStreamingMode(bytes.size) // envoi direct, sans mise en mémoire ni transfert fragmenté
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                conn.outputStream.use { it.write(bytes) }
             }
             val code = conn.responseCode
             conn.headerFields["Set-Cookie"]?.forEach { header ->
@@ -52,9 +55,13 @@ class Api(private val store: Store) {
                 if (code in 300..399) JSONObject().put("error", "Redirection : vérifiez l'adresse (https:// ?)")
                 else JSONObject().put("error", "Réponse inattendue : est-ce bien un serveur Ticket Nde Biso ?")
             }
+            done = true
             return ApiResponse(code, json)
         } finally {
-            conn.disconnect()
+            // 3.10.93 : la connexion sécurisée est GARDÉE ouverte entre deux appels (réponse lue en entier) : le scan suivant
+            // ne refait ni la connexion TCP ni la négociation TLS (plusieurs centaines de ms sur le réseau mobile).
+            // Seule une connexion en erreur est fermée.
+            if (!done) runCatching { conn.disconnect() }
         }
     }
 }

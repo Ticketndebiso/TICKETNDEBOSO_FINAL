@@ -33,6 +33,7 @@ export function client(base, ip = `198.51.100.${(ipN++ % 250) + 1}`) {
     let json = null; try { json = JSON.parse(text); } catch { /* texte brut (CSV…) */ }
     return { status: res.status, json, text };
   };
+  c.cookie = () => cookie; // 3.10.93 : flux temps réel (SSE) ouvert avec la session du client
   return c;
 }
 

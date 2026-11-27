@@ -70,6 +70,20 @@
                 android:minHeight="48dp"
                 android:text="Garder l'écran allumé pendant le scan" />
 
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/instant"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="Validation instantanée" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Un billet valide de la liste du téléphone est accepté tout de suite ; le serveur le confirme en arrière-plan et vous alerte si une copie est déjà entrée ailleurs. Désactivez pour attendre le serveur à chaque scan."
+                android:textColor="@color/slate"
+                android:textSize="12sp" />
+
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

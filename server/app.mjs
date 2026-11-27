@@ -20,6 +20,7 @@ import { PaymentError, callbackTokenValid, createPaymentProvider, normalizePhone
 import { BackupError, validBackupData } from './backups.mjs';
 import { StoreUnavailableError } from './store-core.mjs';
 import { canTakeOver, checkCode, issueCode, markVerified, maskedDestination, messageFor, pendingChannels, sendFailed, verifyWithGoogle } from './verification.mjs';
+import { createScanHub } from './flux-scan.mjs';
 import { createVisitCounter } from './visits.mjs';
 import { HOST_TEMPLATES, templateView, hostByToken, rotateHostLink, startGuestHost, regenerateQr, rsvpIcs, pendingManageSms, markManageSms, requestManageLink, purgeAbandonedGuests, invitationRevenue, invitationRevenueCsv } from './hotes.mjs';
 import { invitationPricing } from './invitation-pricing.mjs';
@@ -108,6 +109,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   const lastCheck = new Map();
   const stateCache = new Map();
   const summaryCache = new Map();
+  // 3.10.93 : flux temps réel des entrées entre portiques.
+  const scanHub = createScanHub();
   let checksInFlight = 0;
 
   /**
@@ -1438,6 +1441,21 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       return res.end(c.json);
     }
 
+    // 3.10.93 : flux temps réel des entrées (Server-Sent Events). Un portique qui accepte un billet le signale tout de suite aux autres.
+    if (p === '/api/scan/stream' && m === 'GET') {
+      const s = await requireUser(req);
+      const { user } = s;
+      if (!['admin', 'organizer', 'agent'].includes(user.role)) throw new HttpError(403, 'Action non autorisée pour votre rôle.');
+      const evOf = id => store.read().events.find(e => e.id === id);
+      const ok = scanHub.attach(req, res, user, {
+        full: user.role !== 'agent',
+        canSee: id => user.role !== 'organizer' || canManageEvent(user, evOf(id)),
+        valid: () => { const x = store.read().sessions.find(z => z.tokenHash === s.tokenHash); const uu = x && store.read().users.find(z => z.id === x.userId); return !!(uu && uu.active); },
+      });
+      if (!ok) throw new HttpError(503, 'Trop de connexions temps réel : la synchronisation périodique prend le relais.');
+      return; // la réponse reste ouverte
+    }
+
     // 3.10.93 : résumé du contrôle d'accès (agents, organisateurs, administrateur) : totaux seulement, calculé une fois par version de la base.
     if (p === '/api/scan/summary' && m === 'GET') {
       const { user } = await requireUser(req);
@@ -1766,8 +1784,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       ['POST', /^\/api\/events\/([\w-]+)\/invitations$/, (d, u, b, id) => ({ passes: createInvitations(d, u, id, b) })],
       ['POST', /^\/api\/invitations\/([\w-]+)\/cancel$/, (d, u, b, id) => cancelInvitation(d, u, id, b)],
       // En exploitation (paiement réel), les billets « achetés » en mode test sont refusés au portique.
-      ['POST', /^\/api\/scan$/, (d, u, b) => scan(d, u, b, { rejectTestPasses: !payment.testMode })],
-      ['POST', /^\/api\/scan\/sync$/, (d, u, b) => ({ by: u.name, results: syncOfflineScans(d, u, b.scans, { rejectTestPasses: !payment.testMode }) }), notifyOfflineAnomalies],
+      ['POST', /^\/api\/scan$/, (d, u, b) => scan(d, u, b, { rejectTestPasses: !payment.testMode, onGranted: (pass, gate, at, by) => scanHub.publish([{ pass, gate, at, by }], u.id) })],
+      ['POST', /^\/api\/scan\/sync$/, (d, u, b) => ({ by: u.name, results: syncOfflineScans(d, u, b.scans, { rejectTestPasses: !payment.testMode, onGranted: (pass, gate, at, by) => scanHub.publish([{ pass, gate, at, by }], u.id) }) }), notifyOfflineAnomalies],
       ['POST', /^\/api\/passes\/([\w-]+)\/blacklist$/, (d, u, b, id) => setPassBlacklist(d, u, id, true, b.reason)],
       ['POST', /^\/api\/passes\/([\w-]+)\/reactivate$/, (d, u, b, id) => setPassBlacklist(d, u, id, false)],
       ['POST', /^\/api\/payouts$/, (d, u, b) => requestPayout(d, u, b), r => notifyFinance(r)],
@@ -1997,6 +2015,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   }
   /** Enregistre les comptes en attente (arrêt du serveur). */
   handler.flushVisits = () => visits.flush();
+  handler.closeStreams = () => scanHub.closeAll();
   return handler;
 }
 

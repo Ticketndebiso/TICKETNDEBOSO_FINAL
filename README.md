@@ -584,6 +584,18 @@ Le dossier `android/` contient l'application native des agents de contrôle (por
 
 GitHub Actions compile l'APK à chaque modification et le publie dans les [Releases](https://github.com/kams77/KolaPos/releases). Installation et configuration : [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md#7-application-android-kolapass-scan-agents).
 
+### Vitesse du scan et synchronisation en temps réel (3.10.93)
+
+Le serveur répond à un scan en 1 à 2 ms (mesuré sur 20 000 billets et 100 000 lignes de journal ; `npm run bench:scan`). Le temps perdu à un portique venait du téléphone et du réseau ; il est réduit ainsi :
+
+- **Validation instantanée** (Paramètres → « Validation instantanée », activée par défaut) : un billet *valide* de la liste du téléphone est accepté tout de suite, sans attendre le réseau. Le téléphone l'envoie au serveur aussitôt (scan « confirmé », route `POST /api/scan/sync` avec `confirm: true`). Le serveur reste l'autorité : s'il refuse (copie déjà entrée ailleurs au même instant, billet bloqué), une alerte rouge s'affiche sur le téléphone avec le porteur, le portique et l'heure du premier passage. Le serveur décide toujours seul pour une saisie manuelle, un billet inconnu, bloqué, d'un autre événement, au mauvais portique, une invitation, ou quand la liste n'est pas à jour.
+- **Flux temps réel entre portiques** (`GET /api/scan/stream`, Server-Sent Events) : dès qu'un portique accepte un billet, le serveur le signale aux autres, avant même de répondre au premier téléphone (0,5 ms d'écart mesuré en local). Un agent reçoit le code abrégé et l'empreinte de la signature, comme dans sa liste ; l'administrateur et l'organisateur (pour ses événements seulement) reçoivent le code complet. Jamais de téléphone, de montant ni de signature. Si le flux est coupé, tout continue comme avant (synchronisation toutes les N secondes) et il se reconnecte seul ; l'écran affiche « En ligne ⚡ » quand il est ouvert.
+- **Connexion gardée ouverte** : l'application ne referme plus la connexion sécurisée après chaque appel, et le serveur garde les connexions 65 s (au lieu de 10 s) : plus de nouvelle négociation TLS entre deux scans.
+- **Caméra** : l'analyse des images se fait sur son propre fil, et un résultat encore affiché n'empêche plus de scanner le billet suivant.
+- **Hors ligne** : file d'attente en mémoire (plus de relecture complète à chaque scan).
+
+Mesure et test : `npm run bench:scan` (latences) et `npm run test:flux` (27 vérifications : diffusion, confidentialité, doublon, idempotence).
+
 ## Billet envoyé au client
 
 Depuis la fiche d'un billet, on peut l'envoyer par **WhatsApp, SMS ou e-mail**, ou copier son lien. Le client ouvre `…/billet?c=CODE&s=SIGNATURE` et voit son QR code. Le lien est signé et ne peut pas être deviné.

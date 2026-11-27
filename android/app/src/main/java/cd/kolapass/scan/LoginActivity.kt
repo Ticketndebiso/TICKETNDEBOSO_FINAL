@@ -128,7 +128,7 @@ class LoginActivity : AppCompatActivity() {
 
     private fun doLogin(url: String, id: String, pwd: String) {
         if (url != store.serverUrl) {
-            val pending = store.queue().length()
+            val pending = store.queueSize()
             if (pending > 0 && store.serverUrl.isNotBlank()) {
                 return showError("$pending scan(s) hors ligne n'ont pas encore été envoyés à ${store.serverUrl}. Reconnectez-vous d'abord à ce serveur pour les synchroniser, puis changez d'adresse.")
             }

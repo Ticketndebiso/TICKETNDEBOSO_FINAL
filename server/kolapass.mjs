@@ -1038,7 +1038,7 @@ export function scan(db, u, body, opts = {}) {
       notes: manual ? `Saisie manuelle — ${notes}` : notes,
       manual: manual || undefined,
       recordedAt: manual ? nowIso() : undefined,
-      offlineSynced: opts.offline || undefined,
+      offlineSynced: (opts.offline && !opts.confirmed) || undefined, // 3.10.93 : « confirmé » = scan accepté en ligne à l'instant, confirmé après coup
     };
     db.logs.unshift(entry);
     if (db.logs.length > 100000) db.logs.length = 100000;
@@ -1078,7 +1078,7 @@ export function scan(db, u, body, opts = {}) {
   // Scan fait hors ligne alors que l'administrateur ne l'avait pas autorisé (ancienne application, téléphone
   // modifié) : le billet est quand même marqué utilisé (pas de seconde entrée), mais l'anomalie est tracée.
   // Autorisation 2.9.3 sans portiques définis (avant la 2.9.5) : ne vaut plus autorisation.
-  const offlineUnauthorized = !!opts.offline && !passEvent?.offlineScan?.gates?.length;
+  const offlineUnauthorized = !!opts.offline && !opts.confirmed && !passEvent?.offlineScan?.gates?.length;
   if (offlineUnauthorized) {
     const g = log;
     log = (result, notes, p) => { const e = g(result, `${notes} — SCAN HORS LIGNE NON AUTORISÉ`, p); e.offlineUnauthorized = true; return e; };
@@ -1112,12 +1112,28 @@ export function scan(db, u, body, opts = {}) {
     return { outcome: 'fraud_duplicate', pass, previousCheckIn: pass.checkedInAt, offlineUnauthorized: offlineUnauthorized || undefined };
   }
   Object.assign(pass, { status: 'used', checkedInAt: at, checkedInGate: gate, checkedInBy: u.name });
+  opts.onGranted?.(pass, gate, at, u.name); // 3.10.93 : diffusion immédiate aux autres portiques (flux temps réel)
   if (pass.batchId) {
     const b = db.batches.find(x => x.id === pass.batchId);
     if (b) b.scannedCount = (b.scannedCount || 0) + 1;
   }
   log('granted', `Entrée autorisée — ${pass.tierName}${pass.rangeIndex ? ` (N° ${pass.rangeIndex})` : ''}${pass.hostInvitation && pass.rsvp?.status === 'declined' ? ' — avait DÉCLINÉ sa présence' : ''}`, pass);
   return { outcome: 'valid_entry', pass, invitation: pass.hostInvitation || undefined, declined: (pass.hostInvitation && pass.rsvp?.status === 'declined') || undefined, offlineUnauthorized: offlineUnauthorized || undefined };
+}
+
+/** Pourquoi le serveur refuse un scan (réponse à la synchronisation) : nom, motif, première entrée. */
+export function refusalDetail(r) {
+  const p = r.pass;
+  const reason = r.outcome === 'fraud_duplicate' ? 'duplicate'
+    : r.outcome === 'blacklisted' ? 'blocked'
+    : r.eventCancelled ? 'cancelled' : r.eventClosed ? 'closed' : r.wrongGate ? 'wrong_gate' : r.wrongEvent ? 'wrong_event'
+    : r.testPass ? 'test' : r.tooEarly ? 'too_early' : r.tooLate ? 'too_late' : 'unknown';
+  return {
+    reason, holderName: p?.holderName || '', tierName: p?.tierName || '',
+    previousCheckIn: r.previousCheckIn || undefined, previousGate: r.outcome === 'fraud_duplicate' ? p?.checkedInGate || '' : undefined,
+    previousBy: r.outcome === 'fraud_duplicate' ? p?.checkedInBy || '' : undefined,
+    expectedGate: r.expectedGate || undefined,
+  };
 }
 
 /** Scans faits hors connexion, rejoués dans l'ordre chronologique. */
@@ -1129,14 +1145,17 @@ export function syncOfflineScans(db, u, scans, opts = {}) {
   // (ou ancienne version de l'application), comptée dans la limite des saisies manuelles.
   const ordered = scans
     .slice(0, 5000)
-    .map(s => ({ raw: String(s?.qr || s?.passCode || s?.code || ''), gate: s?.gate, t: Date.parse(s?.timestamp) }))
+    .map(s => ({ raw: String(s?.qr || s?.passCode || s?.code || ''), gate: s?.gate, t: Date.parse(s?.timestamp), confirm: s?.confirm === true }))
     .map(s => ({ ...s, t: Number.isFinite(s.t) && s.t <= now && s.t > now - 7 * 86400000 ? s.t : now }))
     .sort((a, b) => a.t - b.t);
   return ordered.map(s => {
     const code = parseScanned(s.raw).code;
     try {
-      const r = scan(db, u, { code: s.raw, gate: s.gate }, { ...opts, timestamp: new Date(s.t).toISOString(), offline: true });
-      return { code, outcome: r.outcome, offlineUnauthorized: r.offlineUnauthorized };
+      const r = scan(db, u, { code: s.raw, gate: s.gate }, { ...opts, timestamp: new Date(s.t).toISOString(), offline: true, confirmed: s.confirm });
+      const out = { code, outcome: r.outcome, offlineUnauthorized: r.offlineUnauthorized };
+      // 3.10.93 : le téléphone qui a laissé entrer sur sa liste locale apprend pourquoi le serveur refuse (alerte immédiate).
+      if (r.outcome !== 'valid_entry' && r.outcome !== 'already_synced') Object.assign(out, refusalDetail(r));
+      return out;
     } catch (e) {
       if (e instanceof HttpError && e.status !== 500) return { code, outcome: 'refused', error: e.message };
       throw e;

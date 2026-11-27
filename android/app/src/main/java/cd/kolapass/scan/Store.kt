@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Billet tel que l'agent le reçoit : ni téléphone, ni montant, ni signature, ni code complet.
@@ -33,6 +34,9 @@ data class CachedPass(
     /** Identifiant local unique (empreinte, ou code complet si pas d'empreinte). */
     val uid: String get() = key.ifBlank { code }
 }
+
+/** 3.10.93 : billet déjà entré — ici (`local`, scan en attente de confirmation) ou à un autre portique (flux temps réel). */
+class UsedInfo(val at: String, val gate: String, val local: Boolean, val ts: Long = System.currentTimeMillis())
 
 /** Même calcul que le serveur (offlineKeyOf dans server/kolapass.mjs). */
 fun offlineKeyOf(sig: String): String {
@@ -102,6 +106,14 @@ class Store(context: Context) {
         get() = prefs.getInt("syncSeconds", 15)
         set(v) = prefs.edit().putInt("syncSeconds", v).apply()
 
+    /**
+     * 3.10.93 : validation instantanée. Un billet VALIDE de la liste locale est accepté tout de suite (aucune attente du
+     * réseau) ; le serveur le confirme dans la seconde, en arrière-plan, et alerte si un autre portique l'avait déjà accepté.
+     */
+    var instantOn: Boolean
+        get() = prefs.getBoolean("instantOn", true)
+        set(v) = prefs.edit().putBoolean("instantOn", v).apply()
+
     /** Dernier résumé (scannés / non scannés, coût) reçu du serveur, gardé pour l'affichage hors ligne. */
     fun saveSummary(eventId: String, json: JSONObject) {
         prefs.edit().putString("sum:$eventId", json.toString()).putLong("sumAt:$eventId", System.currentTimeMillis()).apply()
@@ -131,14 +143,14 @@ class Store(context: Context) {
 
     // ----- État (événements, portes, billets) -----
     @Volatile private var cached: JSONObject? = null
-    @Volatile private var passIndex: Map<String, CachedPass> = emptyMap()
-    @Volatile private var keyIndex: Map<String, CachedPass> = emptyMap()
+    @Volatile private var passIndex: ConcurrentHashMap<String, CachedPass> = ConcurrentHashMap()
+    @Volatile private var keyIndex: ConcurrentHashMap<String, CachedPass> = ConcurrentHashMap()
     @Volatile private var offlineEvents: Set<String> = emptySet()
     /** 2.10.0 : portiques de chaque événement : (nom, catégorie Standard / VIP / VVIP). */
     @Volatile private var eventGates: Map<String, List<Pair<String, String>>> = emptyMap()
     /** 3.10.93 : compteurs prêts à l'emploi par événement : [billets, entrés] (calculés une fois, hors du fil d'affichage). */
     @Volatile private var evCounts: Map<String, IntArray> = emptyMap()
-    @Volatile private var uidIndex: Map<String, CachedPass> = emptyMap()
+    @Volatile private var uidIndex: ConcurrentHashMap<String, CachedPass> = ConcurrentHashMap()
 
     /** Portiques par lesquels ce billet peut entrer (vide : pas de contrainte). */
     fun expectedGates(pass: CachedPass): List<String> {
@@ -223,10 +235,10 @@ class Store(context: Context) {
         }
         offlineEvents = off
         eventGates = evGates
-        passIndex = byCode
-        keyIndex = byKey
+        passIndex = ConcurrentHashMap(byCode)
+        keyIndex = ConcurrentHashMap(byKey)
         evCounts = counts
-        uidIndex = byUid
+        uidIndex = ConcurrentHashMap(byUid)
         cached = json
     }
 
@@ -275,38 +287,104 @@ class Store(context: Context) {
 
     fun state(): JSONObject? = cached
 
-    // ----- File hors connexion -----
-    fun queue(): JSONArray = runCatching { JSONArray(prefs.getString("queue", "[]")) }.getOrDefault(JSONArray())
+    // ----- File hors connexion / scans à confirmer (en mémoire : aucune relecture du JSON à chaque scan) -----
+    private val lock = Any()
+    private var queueCache: ArrayList<JSONObject>? = null
 
-    /** `qr` : contenu complet du QR lu (le serveur revérifie sa signature à la synchronisation). */
-    fun enqueue(pass: CachedPass, code: String, qr: String?, gate: String, timestamp: String) {
-        val q = queue()
+    private fun q(): ArrayList<JSONObject> { // verrou `lock` tenu par l'appelant
+        queueCache?.let { return it }
+        val l = ArrayList<JSONObject>()
+        runCatching {
+            val a = JSONArray(prefs.getString("queue", "[]"))
+            for (i in 0 until a.length()) a.optJSONObject(i)?.let { l.add(it) }
+        }
+        queueCache = l
+        return l
+    }
+
+    private fun saveQueue() { // verrou tenu
+        val a = JSONArray()
+        q().forEach { a.put(it) }
+        prefs.edit().putString("queue", a.toString()).apply()
+    }
+
+    /** Copie de la file (envoi, historique). */
+    fun queue(): JSONArray = synchronized(lock) { JSONArray().also { a -> q().forEach { a.put(it) } } }
+
+    fun queueSize(): Int = synchronized(lock) { q().size }
+
+    /**
+     * `qr` : contenu complet du QR lu (le serveur revérifie sa signature à la synchronisation).
+     * `confirm` : scan accepté EN LIGNE sur la liste locale (validation instantanée) : le serveur le confirme, sans le traiter
+     * comme un scan hors ligne non autorisé.
+     */
+    fun enqueue(pass: CachedPass, code: String, qr: String?, gate: String, timestamp: String, confirm: Boolean = false) {
         val item = JSONObject().put("passCode", code).put("gate", gate).put("timestamp", timestamp)
         if (qr != null) item.put("qr", qr)
-        q.put(item)
-        prefs.edit().putString("queue", q.toString()).apply()
-        markUsedLocally(pass.uid)
+        if (confirm) item.put("confirm", true)
+        synchronized(lock) { q().add(item); saveQueue() }
+        markUsedLocally(pass.uid, timestamp, gate)
     }
 
     /** Retire les n premiers éléments (synchronisés avec succès). */
     fun dropQueued(n: Int) {
-        val q = queue()
-        val rest = JSONArray()
-        for (i in n until q.length()) rest.put(q.get(i))
-        prefs.edit().putString("queue", rest.toString()).apply()
+        synchronized(lock) {
+            val l = q()
+            repeat(minOf(n, l.size)) { l.removeAt(0) }
+            saveQueue()
+        }
     }
 
-    fun usedLocally(): Set<String> = prefs.getStringSet("usedLocal", emptySet()) ?: emptySet()
+    // ----- Billets déjà entrés mais pas encore dans la liste reçue (ici ou à un autre portique) -----
+    private val used = ConcurrentHashMap<String, UsedInfo>()
+    @Volatile private var usedLoaded = false
 
-    private fun markUsedLocally(code: String) {
-        prefs.edit().putStringSet("usedLocal", usedLocally() + code).apply()
+    private fun loadUsed() {
+        if (usedLoaded) return
+        synchronized(lock) {
+            if (usedLoaded) return
+            (prefs.getStringSet("usedLocal", emptySet()) ?: emptySet()).forEach { used.putIfAbsent(it, UsedInfo("", "", true, 0L)) }
+            usedLoaded = true
+        }
     }
 
-    fun clearUsedLocally() = prefs.edit().remove("usedLocal").apply()
+    private fun persistUsed() {
+        prefs.edit().putStringSet("usedLocal", used.filter { it.value.local }.keys.toSet()).apply()
+    }
+
+    fun usedLocally(): Set<String> { loadUsed(); return used.keys }
+
+    fun usedInfo(uid: String): UsedInfo? { loadUsed(); return used[uid] }
+
+    fun markUsedLocally(uid: String, at: String = "", gate: String = "") {
+        loadUsed()
+        used[uid] = UsedInfo(at, gate, true)
+        persistUsed()
+    }
+
+    /** Entrée signalée en temps réel par un autre portique. true si le billet est connu et n'était pas déjà marqué entré. */
+    fun markRemoteUsed(code: String, key: String, at: String, gate: String): Boolean {
+        val p = (if (key.isNotBlank()) keyIndex[key.lowercase()] else null) ?: (if (code.isNotBlank()) passIndex[code.uppercase()] else null) ?: return false
+        loadUsed()
+        if (p.status == "used" || used.containsKey(p.uid)) return false
+        used[p.uid] = UsedInfo(at, gate, false)
+        return true
+    }
+
+    /**
+     * Après une mise à jour de la liste : les entrées déjà dans la liste n'ont plus besoin d'être retenues à part. On garde
+     * 2 minutes celles qui viennent d'avoir lieu (la liste reçue peut avoir été préparée juste avant).
+     */
+    fun clearUsedLocally(keepMs: Long = 120_000L) {
+        loadUsed()
+        val limit = System.currentTimeMillis() - keepMs
+        used.entries.removeIf { it.value.ts < limit }
+        persistUsed()
+    }
 
     /** Déconnexion : on garde l'adresse du serveur, l'identifiant et la file non envoyée. */
     fun logout() {
-        val keepQueue = queue().length() > 0
+        val keepQueue = queueSize() > 0
         prefs.edit().apply {
             remove("cookie"); remove("user"); remove("version"); remove("lastSyncAt")
             if (!keepQueue) remove("usedLocal")
@@ -315,9 +393,12 @@ class Store(context: Context) {
         cached = null
         offlineEvents = emptySet()
         eventGates = emptyMap()
-        passIndex = emptyMap()
-        keyIndex = emptyMap()
+        passIndex = ConcurrentHashMap()
+        keyIndex = ConcurrentHashMap()
         evCounts = emptyMap()
-        uidIndex = emptyMap()
+        uidIndex = ConcurrentHashMap()
+        synchronized(lock) { queueCache = null }
+        used.clear()
+        usedLoaded = false
     }
 }

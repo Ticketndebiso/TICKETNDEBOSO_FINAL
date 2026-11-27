@@ -268,9 +268,12 @@ const handler = createApp({
 
 const server = http.createServer(handler);
 // Protection contre les connexions lentes (attaque « slowloris ») et les requêtes interminables.
-server.headersTimeout = 20_000;
+server.headersTimeout = 66_000;
 server.requestTimeout = 120_000;
-server.keepAliveTimeout = 10_000;
+// 3.10.93 : connexions gardées ouvertes plus longtemps que celles des proxys (≈ 60 s) : le téléphone n'a plus à refaire
+// la connexion sécurisée (plusieurs centaines de ms sur le réseau mobile) entre deux scans. Les connexions lentes à envoyer
+// leurs en-têtes restent coupées par requestTimeout (120 s) et par la limite de 20 000 connexions.
+server.keepAliveTimeout = 65_000;
 server.maxHeadersCount = 100;
 server.maxConnections = 20_000; // au-delà, le système refuse proprement au lieu de saturer la mémoire
 server.listen(PORT, HOST, 1024, () => { // 2.13.0 : file d’attente de 1 024 connexions (pic d’entrée de stade) au lieu de 511
@@ -308,6 +311,7 @@ for (const sig of ['SIGTERM', 'SIGINT']) {
     if (stopping) return;
     stopping = true;
     setTimeout(() => process.exit(0), 8000).unref();
+    try { handler.closeStreams?.(); } catch { /* sans effet */ }
     server.close();
     try { await handler.flushVisits?.(); } catch { /* stockage indisponible : quelques visites perdues */ }
     try { await store.flush(); } catch (e) { console.error('Enregistrement final impossible :', e.message); }

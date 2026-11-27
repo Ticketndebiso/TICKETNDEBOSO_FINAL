@@ -51,6 +51,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class ScanActivity : AppCompatActivity() {
     private lateinit var store: Store
@@ -74,6 +76,10 @@ class ScanActivity : AppCompatActivity() {
     private var processing = false
     private var lastValue = ""
     private var lastValueAt = 0L
+    /** Code dont le résultat est affiché : un autre billet peut être scanné sans attendre la fin de l'affichage. */
+    private var shownRaw = ""
+    /** 3.10.93 : analyse des images sur son propre fil (le fil d'affichage reste libre : écran et résultat instantanés). */
+    private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
     private var eventIds = listOf<String>()
     private var gates = listOf<String>()
@@ -153,12 +159,22 @@ class ScanActivity : AppCompatActivity() {
                 }
             }
         }
+        // 3.10.93 : flux temps réel : les entrées des autres portiques arrivent en quelques millisecondes.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                Live.run(store, onChange = { runOnUiThread { updateStatus() } }, onReady = { reconnect ->
+                    // Après une coupure du flux, des entrées ont pu être manquées : une synchronisation les rattrape.
+                    if (reconnect) lifecycleScope.launch { syncNow(manual = false) }
+                })
+            }
+        }
     }
 
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
         scanner?.close()
+        analysisExecutor.shutdown()
         tone?.release()
     }
 
@@ -171,7 +187,7 @@ class ScanActivity : AppCompatActivity() {
         val executor = ContextCompat.getMainExecutor(this)
         val c = LifecycleCameraController(this)
         c.setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
-        c.setImageAnalysisAnalyzer(executor, MlKitAnalyzer(listOf(sc), CameraController.COORDINATE_SYSTEM_VIEW_REFERENCED, executor) { result ->
+        c.setImageAnalysisAnalyzer(analysisExecutor, MlKitAnalyzer(listOf(sc), CameraController.COORDINATE_SYSTEM_VIEW_REFERENCED, executor) { result ->
             val value = result?.getValue(sc)?.firstOrNull()?.rawValue
             if (!value.isNullOrBlank()) onScanned(value)
         })
@@ -196,14 +212,98 @@ class ScanActivity : AppCompatActivity() {
         // (sinon il passerait en « DÉJÀ ENTRÉ » alors que la personne vient d'entrer).
         val fresh = raw != lastValue || now - lastValueAt > 4000
         lastValue = raw; lastValueAt = now
-        if (!fresh || processing || resultPanel.visibility == View.VISIBLE) return
+        if (!fresh || processing) return
+        // 3.10.93 : un résultat encore affiché ne bloque plus le billet SUIVANT (file d'attente au portique) ; le même billet
+        // reste ignoré tant que son résultat est à l'écran.
+        if (resultPanel.visibility == View.VISIBLE && raw == shownRaw) return
         check(raw)
     }
 
+    /**
+     * 3.10.93 : décision immédiate sur la liste locale, sans attendre le réseau. Renvoie false pour laisser le serveur décider
+     * (saisie manuelle, billet inconnu, bloqué, mauvais portique ou événement, invitation, liste pas à jour, hors ligne).
+     * Un billet valide est accepté tout de suite et confirmé au serveur dans la seconde ; une copie déjà entrée est refusée.
+     */
+    private fun instantCheck(raw: String, gate: String, eventId: String): Boolean {
+        if (!store.instantOn || !online) return false
+        val sig = extractSig(raw) ?: return false
+        // Liste à jour à la seconde près (flux temps réel ouvert) ou synchronisée très récemment.
+        val fresh = Live.connected || System.currentTimeMillis() - store.lastSync() < (store.syncSeconds * 2 + 10) * 1000L
+        if (!fresh) return false
+        val code = extractCode(raw)
+        val pass = store.find(code, sig) ?: return false
+        if (eventId.isNotBlank() && pass.eventId != eventId) return false
+        if (pass.invitation) return false
+        if (pass.status == "used" || pass.uid in store.usedLocally()) {
+            val info = store.usedInfo(pass.uid)
+            val at = info?.at?.ifBlank { null } ?: pass.checkedInAt.ifBlank { null }
+            val where = info?.gate?.ifBlank { null } ?: pass.checkedInGate.ifBlank { null }
+            showResult(Tone.WARN, "DÉJÀ ENTRÉ", pass.holderName,
+                "Billet déjà scanné" + (at?.let { " le ${formatDate(it)}" } ?: "") + (where?.let { " — $it" } ?: "") + "\n${pass.tierName} · ${pass.code}")
+            return true
+        }
+        if (pass.status != "valid") return false
+        val ex = store.expectedGates(pass)
+        if (ex.isNotEmpty() && ex.none { it.equals(gate, ignoreCase = true) }) return false
+        store.enqueue(pass, code, raw.trim(), gate, isoNow(), confirm = true)
+        showResult(Tone.OK, "ENTRÉE OK", pass.holderName,
+            "${pass.tierName} · ${pass.code}" + if (pass.declined) "\nCet invité avait DÉCLINÉ sa présence : vérifiez son identité." else "")
+        updateStatus()
+        lifecycleScope.launch { flushNow() }
+        return true
+    }
+
+    /** Envoie tout de suite les scans acceptés localement ; un refus du serveur est signalé à l'agent. */
+    private suspend fun flushNow() {
+        try {
+            val f = Sync.flushQueue(store, api)
+            if (f.code == 401 || f.code == 403) { if (f.code == 403) store.cookie = null; return sessionExpired() }
+            setOnline(true)
+        } catch (e: IOException) {
+            setOnline(false)
+        } finally {
+            updateStatus()
+            showAlerts()
+        }
+    }
+
+    /** Refus du serveur sur des scans déjà acceptés ici (copie entrée ailleurs au même moment, billet bloqué…) : alerte visible. */
+    private fun showAlerts() {
+        val list = Sync.takeAlerts()
+        if (list.isEmpty() || isFinishing || isDestroyed) return
+        val text = list.take(5).joinToString("\n\n") { alertText(it) } +
+            if (list.size > 5) "\n\n… et ${list.size - 5} autre(s) : voir l'historique." else ""
+        if (store.soundOn) tone?.startTone(ToneGenerator.TONE_SUP_ERROR, 900)
+        if (store.vibrateOn) vibrate(longArrayOf(0, 300, 150, 300, 150, 300))
+        AlertDialog.Builder(this)
+            .setTitle("⚠ Le serveur refuse ${list.size} billet(s) déjà accepté(s)")
+            .setMessage(text)
+            .setPositiveButton("Compris", null)
+            .show()
+    }
+
+    private fun alertText(o: JSONObject): String {
+        val name = o.optString("holderName").ifBlank { "Porteur inconnu" }
+        val tier = o.optString("tierName").ifBlank { null }?.let { " ($it)" } ?: ""
+        return when (o.optString("reason")) {
+            "duplicate" -> "$name$tier : DÉJÀ ENTRÉ" +
+                (o.optString("previousGate").ifBlank { null }?.let { " au portique « $it »" } ?: "") +
+                (o.optString("previousCheckIn").ifBlank { null }?.let { " le ${formatDate(it)}" } ?: "") +
+                ". Une copie du billet vient d'être acceptée ici : vérifiez l'identité de la personne."
+            "blocked" -> "$name$tier : billet BLOQUÉ ou annulé par l'organisateur. Ne laissez pas entrer."
+            "closed", "cancelled" -> "$name$tier : événement clôturé ou annulé."
+            "wrong_gate" -> "$name$tier : mauvais portique${o.optString("expectedGate").ifBlank { null }?.let { " (attendu : $it)" } ?: ""}."
+            "wrong_event" -> "$name$tier : billet d'un autre événement."
+            else -> "$name$tier : refusé par le serveur."
+        }
+    }
+
     private fun check(raw: String) {
-        processing = true
         val gate = gates.getOrElse(gateSpinner.selectedItemPosition) { "Portique" }
         val eventId = eventIds.getOrElse(eventSpinner.selectedItemPosition) { "" }
+        shownRaw = raw
+        if (instantCheck(raw, gate, eventId)) return
+        processing = true
         lifecycleScope.launch {
             try {
                 // Déjà hors ligne : contrôle local immédiat (la boucle de fond détecte le retour du réseau).
@@ -382,7 +482,7 @@ class ScanActivity : AppCompatActivity() {
             }
             if (r.updated) applyState()
             setOnline(true)
-            if (r.rejected > 0) Toast.makeText(this, "${r.rejected} scan(s) hors ligne refusé(s) par le serveur (déjà entrés ailleurs ?) — voir l'historique.", Toast.LENGTH_LONG).show()
+            if (r.rejected > 0) showAlerts()
             else if (manual) Toast.makeText(this, "Synchronisé", Toast.LENGTH_SHORT).show()
         } catch (e: IOException) {
             setOnline(false)
@@ -428,9 +528,9 @@ class ScanActivity : AppCompatActivity() {
     private fun updateStatus() {
         val eventId = eventIds.getOrElse(eventSpinner.selectedItemPosition) { "" }
         val (entered, total) = store.counts(eventId)
-        val pending = store.queue().length()
+        val pending = store.queueSize()
         status.text = buildString {
-            append(if (online) "● En ligne" else if (store.offlineAllowed(eventId)) "○ HORS LIGNE" else "○ HORS LIGNE — scan bloqué (connexion requise)")
+            append(if (online) (if (Live.connected) "● En ligne ⚡" else "● En ligne") else if (store.offlineAllowed(eventId)) "○ HORS LIGNE" else "○ HORS LIGNE — scan bloqué (connexion requise)")
             append(" · $entered/$total entrés")
             if (pending > 0) append(" · $pending en attente d'envoi")
         }
@@ -448,7 +548,7 @@ class ScanActivity : AppCompatActivity() {
     }
 
     private fun confirmLogout() {
-        val pending = store.queue().length()
+        val pending = store.queueSize()
         AlertDialog.Builder(this)
             .setTitle("Se déconnecter ?")
             .setMessage(if (pending > 0) "$pending scan(s) hors ligne n'ont pas encore été envoyés. Ils seront envoyés à la prochaine connexion sur ce téléphone." else "Vous devrez saisir à nouveau votre mot de passe.")
