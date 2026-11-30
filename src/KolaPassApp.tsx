@@ -33,7 +33,7 @@ type StaffRole = Exclude<ServerUser['role'], 'client'>;
 const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de contrôle', ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', finance: 'Admin financier' } as const;
 
 /** Onglets visibles selon le rôle. */
-function tabsFor(role: StaffRole, counts: { batches: number; passes: number; logs: number; orders?: number; invitationsOn?: boolean }) {
+function tabsFor(role: StaffRole, counts: { batches: number; passes: number; logs: number; orders?: number }) {
   const all: Array<{ id: Tab; label: string; roles: StaffRole[] }> = [
     { id: 'dashboard', label: 'Tableau de bord', roles: ['admin', 'organizer'] },
     { id: 'events', label: 'Événements & Vente', roles: ['admin', 'organizer'] },
@@ -54,8 +54,7 @@ function tabsFor(role: StaffRole, counts: { batches: number; passes: number; log
     { id: 'audit', label: 'Journal d\'audit', roles: ['admin', 'ceo'] },
     { id: 'admin', label: 'Administration', roles: ['admin'] },
   ];
-  // 3.10.93 : l'Administrateur ou le Chef d'entreprise peut masquer l'onglet Invitations (Revenus invitations → interrupteur).
-  return all.filter(t => t.roles.includes(role) && (t.id !== 'invitations' || counts.invitationsOn !== false));
+  return all.filter(t => t.roles.includes(role));
 }
 
 interface Toast { id: number; type: 'success' | 'error'; message: string }
@@ -145,7 +144,7 @@ export const KolaPassApp: React.FC = () => {
 
   useEffect(() => {
     if (user && state && user.role !== 'client') {
-      const allowed = tabsFor(user.role, { batches: 0, passes: 0, logs: 0, invitationsOn: state.settings.invitationsTab?.enabled !== false }).map(t => t.id);
+      const allowed = tabsFor(user.role, { batches: 0, passes: 0, logs: 0 }).map(t => t.id);
       if (!allowed.includes(tab)) setTab(allowed[0]);
     }
   }, [user, state, tab]);
@@ -217,7 +216,7 @@ export const KolaPassApp: React.FC = () => {
   if (!state || !storeSettings || !session) return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Chargement des données…</div>;
 
   const pending = user.role === 'admin' ? pendingCounts(state) : null;
-  const tabs = tabsFor(user.role, { batches: state.batches.length, passes: state.passes.length, logs: state.logs.length, orders: state.orderStats?.paid, invitationsOn: state.settings.invitationsTab?.enabled !== false })
+  const tabs = tabsFor(user.role, { batches: state.batches.length, passes: state.passes.length, logs: state.logs.length, orders: state.orderStats?.paid })
     .map(t => (t.id === 'admin' && pending?.total ? { ...t, label: `${t.label} (${pending.total} à traiter)` } : t));
   const organizers = state.users.filter(u => u.role === 'organizer' && u.active).map(u => ({ id: u.id, name: u.name, phone: u.phone }));
 
@@ -274,7 +273,7 @@ export const KolaPassApp: React.FC = () => {
         )}
         {user.role === 'ceo' && state.settings.invitationsTab?.canApprove && tab !== 'inv-revenue' && (
           <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
-            <span>L'administrateur demande la réactivation de l'onglet Invitations{state.settings.invitationsTab.pending?.by ? ` (${state.settings.invitationsTab.pending.by})` : ''} : votre validation est nécessaire.</span>
+            <span>L'administrateur demande la réactivation de l'onglet Invitations du site{state.settings.invitationsTab.pending?.by ? ` (${state.settings.invitationsTab.pending.by})` : ''} : votre validation est nécessaire.</span>
             <button type="button" onClick={() => setTab('inv-revenue')} className="rounded bg-amber-700 px-2 py-1 text-white">Traiter la demande</button>
           </div>
         )}

@@ -1,6 +1,7 @@
-// src/components/InvitationsTabCard.tsx — interrupteur de l'onglet « Invitations » (3.10.93).
-// Seuls l'Administrateur et le Chef d'entreprise le voient. Désactivé : l'onglet disparaît pour tout le monde et plus aucune invitation
-// ne peut être émise (celles déjà envoyées restent valables au portique).
+// src/components/InvitationsTabCard.tsx — interrupteur de l'onglet « Invitations » du SITE PUBLIC (3.10.93).
+// Seuls l'Administrateur et le Chef d'entreprise le voient. Désactivé : l'onglet disparaît du site et plus aucun nouvel hôte, événement
+// d'hôte ni commande n'est accepté (les invitations déjà envoyées restent valables au portique). L'onglet « Invitations offertes » des
+// organisateurs n'est pas concerné.
 //   - Désactivé par le Chef d'entreprise : lui seul peut le réactiver.
 //   - Désactivé par l'Administrateur : il peut demander la réactivation ; elle ne prend effet qu'une fois validée par le Chef d'entreprise.
 import React, { useState } from 'react';
@@ -14,9 +15,9 @@ const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('fr-FR
 const WHO: Record<string, string> = { admin: 'l\'Administrateur', ceo: 'le Chef d\'entreprise' };
 const ROLE: Record<string, string> = { admin: 'Administrateur', ceo: 'Chef d\'entreprise' };
 const DONE: Record<Action, string> = {
-  disable: 'Onglet Invitations désactivé : plus personne ne peut en émettre.',
+  disable: 'Onglet Invitations du site désactivé : il n\'est plus visible des visiteurs.',
   enable: 'Demande de réactivation envoyée : elle attend la validation du Chef d\'entreprise.',
-  approve: 'Réactivation validée : l\'onglet Invitations est de nouveau actif.',
+  approve: 'Réactivation validée : l\'onglet Invitations du site est de nouveau visible.',
   reject: 'Demande refusée : l\'onglet reste désactivé.',
   withdraw: 'Demande retirée.',
 };
@@ -31,7 +32,7 @@ export const InvitationsTabCard: React.FC<Props> = ({ status, role, onChanged, o
     try {
       const r = await op<InvitationsTabStatus>('PUT', '/api/settings/invitations-tab', { action, reason: reason.trim() || undefined });
       setReason('');
-      onNotify('success', action === 'enable' && role === 'ceo' && r.enabled ? 'Onglet Invitations réactivé.' : DONE[action]);
+      onNotify('success', action === 'enable' && role === 'ceo' && r.enabled ? 'Onglet Invitations du site réactivé.' : DONE[action]);
       onChanged();
     } catch (e) { onNotify('error', e instanceof ApiError ? e.message : 'Changement impossible.'); } finally { setBusy(false); }
   };
@@ -39,13 +40,13 @@ export const InvitationsTabCard: React.FC<Props> = ({ status, role, onChanged, o
   const waitingForCeo = !on && !!status.pending;
   const cardTone = status.canApprove ? 'border-amber-400 bg-amber-50' : on ? 'border-slate-200 bg-white' : 'border-slate-300 bg-slate-50';
   return (
-    <section className={`rounded-xl border p-4 ${cardTone}`} aria-label="Onglet Invitations : activer ou désactiver">
+    <section className={`rounded-xl border p-4 ${cardTone}`} aria-label="Onglet Invitations du site public : activer ou désactiver">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 max-w-3xl">
-          <h3 className="flex items-center gap-2 text-sm font-black text-slate-950">{on ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />} Onglet « Invitations offertes »</h3>
+          <h3 className="flex items-center gap-2 text-sm font-black text-slate-950">{on ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />} Onglet « Invitations » du site public</h3>
           <p className="mt-1 text-xs text-slate-700">
-            État actuel : <strong className={on ? 'text-emerald-700' : 'text-rose-700'}>{on ? 'ACTIF (visible des organisateurs et de l\'administrateur)' : 'DÉSACTIVÉ (masqué, aucune émission possible)'}</strong>.
-            {' '}Seuls l'Administrateur et le Chef d'entreprise peuvent le changer. Les invitations déjà envoyées restent valables à l'entrée.
+            État actuel : <strong className={on ? 'text-emerald-700' : 'text-rose-700'}>{on ? 'ACTIF (visible des visiteurs du site)' : 'DÉSACTIVÉ (masqué, aucune nouvelle commande possible)'}</strong>.
+            {' '}Seuls l'Administrateur et le Chef d'entreprise peuvent le changer. Les invitations déjà envoyées restent valables à l'entrée ; l'onglet « Invitations offertes » des organisateurs n'est pas touché.
           </p>
           {!on && (
             <p className="mt-2 text-xs text-slate-800">

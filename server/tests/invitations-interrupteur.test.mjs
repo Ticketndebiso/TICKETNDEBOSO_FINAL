@@ -1,4 +1,4 @@
-// 3.10.93 — Onglet Invitations : activé / désactivé par l'administrateur ou le Chef d'entreprise (réactivation par l'administrateur
+// 3.10.93 — Onglet « Invitations » du SITE PUBLIC : activé / désactivé par l'administrateur ou le Chef d'entreprise (réactivation par l'administrateur
 // validée par le Chef d'entreprise) ; photo jointe aux invitations. Autonome : TNB_VERIFY_TRACKING=1 node server/tests/invitations-interrupteur.test.mjs
 import { createPaymentProvider } from '../payments.mjs';
 import { bootApp, check, client, finish, newClient, verifiedOrganizer } from './qa-outils.mjs';
@@ -9,14 +9,14 @@ const db = () => store.read();
 const future = new Date(Date.now() + 10 * 86400_000).toISOString();
 const A = await verifiedOrganizer(ctx);
 const mk = async (c, title, cap = 200) => (await c('POST', '/api/events', { standardGates: ['Porte A'], title, venue: 'Salle', city: 'Kinshasa', eventDate: future, endsAt: new Date(Date.parse(future) + 4 * 3600_000).toISOString(), standardPriceUSD: 10, standardCap: cap, plan: 'online' })).json.result;
-const ev = await mk(A.c, 'Fête des invités');
+const ev = await mk(A.c, 'Fête des invités', 1000);
 const guests = n => Array.from({ length: n }, (_, i) => ({ name: `Invité ${Math.random().toString(36).slice(2, 7)}${i}` }));
 const send = (c, body = {}, id = ev.id) => c('POST', `/api/events/${id}/invitations`, { tierName: 'Standard', template: 'concert', guests: guests(1), ...body });
 const tab = (c, action, reason) => c('PUT', '/api/settings/invitations-tab', { action, ...(reason ? { reason } : {}) });
 const stateOf = async c => (await c('GET', '/api/state')).json.settings.invitationsTab;
 
 // ----- État initial : actif, et seule la direction voit le détail -----
-check((await stateOf(A.c)).enabled === true && Object.keys(await stateOf(A.c)).join() === 'enabled', 'par défaut : actif ; l\'organisateur ne voit que « actif / inactif »');
+check((await stateOf(A.c)).enabled === true && Object.keys(await stateOf(A.c)).join() === 'enabled', 'par défaut : actif ; l\'organisateur ne voit que « actif / inactif » (jamais les noms ni les motifs)');
 let st = await stateOf(admin);
 check(st.enabled === true && st.canDisable === true && st.canEnable === false && Array.isArray(st.history), 'administrateur : voit le détail, peut désactiver', st);
 check((await stateOf(team.ceo)).canDisable === true, 'Chef d\'entreprise : peut désactiver');
@@ -46,11 +46,9 @@ check((await pubCall('GET', '/api/public/events')).json.invitationsEnabled === t
 const first = (await send(A.c)).json.result.passes[0];
 let r = await tab(admin, 'disable', 'Audit en cours');
 check(r.status === 200 && r.json.result.enabled === false && r.json.result.offBy === 'admin', 'administrateur : désactive', r.json);
-check((await stateOf(A.c)).enabled === false, 'l\'organisateur voit « inactif »');
 r = await send(A.c);
-check(r.status === 403 && /désactivées/.test(r.json.error), 'organisateur : émission refusée', r.json);
-check((await send(admin)).status === 403, 'administrateur : émission refusée aussi tant que l\'onglet est désactivé');
-check((await A.c('GET', '/api/invitation-templates')).json.enabled === false, 'la liste des modèles annonce l\'état');
+check(r.status === 200, 'l\'onglet « Invitations offertes » des organisateurs n\'est PAS touché : l\'émission reste possible', r.json);
+check((await send(admin)).status === 200 && (await A.c('GET', '/api/invitation-templates')).status === 200, 'administrateur : idem');
 const sig = String(db().passes.find(p => p.id === first.id).qrSignature).replace(/^HMAC-SHA256:/, '');
 const pub = await client(B)('GET', `/api/public/ticket?c=${encodeURIComponent(first.passCode)}&s=${encodeURIComponent(sig)}`);
 check(pub.status === 200 && pub.json.status === 'valid', 'une invitation déjà envoyée reste valable (page publique)', pub.json);
@@ -68,7 +66,7 @@ st = await stateOf(admin);
 check(st.canEnable === true && st.canWithdraw === false, 'administrateur : peut demander la réactivation', st);
 r = await tab(admin, 'enable', 'Contrôle terminé');
 check(r.status === 200 && r.json.result.enabled === false && r.json.result.pending?.by, 'la demande ne réactive PAS l\'onglet : elle attend le Chef d\'entreprise', r.json);
-check((await send(A.c)).status === 403, 'toujours désactivé pendant la demande');
+check((await startHost()).status === 403, 'toujours fermé pendant la demande');
 check((await tab(admin, 'enable')).status === 409, 'deuxième demande : 409');
 st = await stateOf(team.ceo);
 check(st.canApprove === true && st.pending?.reason === 'Contrôle terminé', 'Chef d\'entreprise : voit la demande et peut la traiter', st);
@@ -82,7 +80,6 @@ check((await tab(admin, 'withdraw')).status === 409, 'rien à retirer : 409');
 await tab(admin, 'enable', 'Nouvelle demande');
 r = await tab(team.ceo, 'approve');
 check(r.status === 200 && r.json.result.enabled === true && r.json.result.offBy === null, 'Chef d\'entreprise : valide, l\'onglet est actif', r.json);
-check((await send(A.c)).status === 200, 'après validation : l\'organisateur émet de nouveau');
 check((await startHost()).status === 201 && (await pubCall('GET', '/api/public/events')).json.invitationsEnabled === true, 'après validation : le site public rouvre le service');
 
 // ----- Le Chef d'entreprise désactive : lui seul réactive -----
@@ -93,10 +90,10 @@ check(r.status === 403 && /lui seul/.test(r.json.error), 'administrateur : ne pe
 st = await stateOf(admin);
 check(st.canEnable === false && st.offBy === 'ceo', 'administrateur : l\'interface n\'offre pas la réactivation', st);
 check((await tab(admin, 'approve')).status === 403 && (await tab(admin, 'withdraw')).status === 409, 'administrateur : ne valide pas, et n\'a aucune demande à retirer');
-check((await send(admin)).status === 403 && (await send(A.c)).status === 403, 'émission refusée');
+check((await startHost()).status === 403 && (await send(A.c)).status === 200, 'site public fermé ; organisateurs non concernés');
 r = await tab(team.ceo, 'enable');
 check(r.status === 200 && r.json.result.enabled === true, 'Chef d\'entreprise : réactive directement', r.json);
-check((await send(A.c)).status === 200, 'réactivé : émission possible');
+check((await startHost()).status === 201, 'réactivé : le site public rouvre');
 
 // ----- Journal d'audit et historique -----
 const acts = db().audit.filter(a => /^Onglet Invitations/.test(a.action));
@@ -150,10 +147,10 @@ check(r.status === 200 && r.json.result.passes[0].invitation.photoId === undefin
 import { readFileSync } from 'node:fs';
 const src = f => readFileSync(new URL(`../../src/${f}`, import.meta.url), 'utf8');
 const app = src('KolaPassApp.tsx'), portal = src('components/ClientPortal.tsx'), tick = src('components/PublicTicket.tsx'), view = src('components/InvitationsView.tsx'), card = src('components/InvitationsTabCard.tsx'), revenue = src('components/InvitationRevenueView.tsx');
-check(/id !== 'invitations' \|\| counts\.invitationsOn !== false/.test(app) && /invitationsOn: state\.settings\.invitationsTab\?\.enabled !== false/.test(app), 'interface : l\'onglet « Invitations offertes » est masqué quand il est désactivé');
+check(!/invitationsOn/.test(app) && !/invitationsTab/.test(view), 'interface : l\'onglet « Invitations offertes » du personnel n\'est pas concerné par l\'interrupteur');
 check(/canApprove/.test(app) && /Traiter la demande/.test(app), 'interface : le Chef d\'entreprise est alerté d\'une demande de réactivation');
 check(/<InvitationsTabCard/.test(revenue) && /Désactiver l'onglet/.test(card) && /Demander la réactivation/.test(card) && /Valider la réactivation/.test(card) && /Retirer ma demande/.test(card), 'interface : carte de contrôle (désactiver, demander, valider, retirer) dans Revenus invitations');
-check(/invitationsEnabled !== false/.test(portal) && /invitationsOn \? \[\['invitations'/.test(portal) && /Invitations momentanément indisponibles/.test(portal), 'interface : l\'onglet public « Invitations » disparaît quand le service est fermé');
+check(/invitationsEnabled !== false/.test(portal) && /invitationsOn \? \[\['invitations'/.test(portal) && /Invitations momentanément indisponibles/.test(portal), 'interface : l\'onglet « Invitations » du site public disparaît quand le service est fermé');
 check(/InvitationCard/.test(tick) && /photoId/.test(tick), 'interface : la page de l\'invité affiche la carte du modèle avec la photo');
 check(/type="file" accept="image\/\*"/.test(view) && /compressImage\(file, \{ maxSide: 1000, maxBytes: PHOTO_MAX_BYTES \}\)/.test(view) && /photoId/.test(view) && /Retirer la photo/.test(view), 'interface : choix, réduction, réutilisation et retrait de la photo');
 check(/Pour quel événement/.test(view) && /Choisissez un modèle/.test(view) && /Ajoutez une photo/.test(view) && /Ajoutez vos invités/.test(view) && /Vérifiez et envoyez/.test(view) && /Aperçu de l'invitation/.test(view), 'interface : cinq étapes en langage simple et aperçu en direct');

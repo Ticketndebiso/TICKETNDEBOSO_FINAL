@@ -816,9 +816,10 @@ export const isNoSale = p => !!(p.isBatchTicket || p.isInvitation);
 export { INVITATION_TEMPLATES };
 
 // ---------------------------------------------------------------------------
-// 3.10.93 — Onglet « Invitations » : seuls l'administrateur et le Chef d'entreprise peuvent l'activer ou le désactiver.
-//   - Actif par défaut. Désactivé : l'onglet disparaît pour tout le monde et plus aucune invitation ne peut être émise
-//     (les invitations déjà envoyées gardent leur QR code et restent valables au portique).
+// 3.10.93 — Onglet « Invitations » du SITE PUBLIC (espace des hôtes) : seuls l'administrateur et le Chef d'entreprise
+// peuvent l'activer ou le désactiver. L'onglet « Invitations offertes » des organisateurs n'est pas concerné.
+//   - Actif par défaut. Désactivé : l'onglet disparaît du site et plus aucun nouvel hôte, événement d'hôte ou commande n'est
+//     accepté (les invitations déjà envoyées gardent leur QR code et restent valables au portique).
 //   - Désactivé par le CHEF D'ENTREPRISE : lui seul peut le réactiver.
 //   - Désactivé par l'ADMINISTRATEUR : il peut demander la réactivation, qui ne prend effet qu'une fois VALIDÉE par le Chef
 //     d'entreprise (qui peut aussi réactiver directement, ou refuser la demande).
@@ -908,7 +909,6 @@ export const MAX_INVITATION_PHOTOS_PER_EVENT = 30;
  */
 export function createInvitations(db, u, eventId, input = {}) {
   requireRole(u, 'admin', 'organizer');
-  if (!invitationsEnabled(db)) throw new HttpError(403, 'Les invitations sont désactivées par la direction (Chef d\'entreprise ou administrateur). Les invitations déjà envoyées restent valables.');
   const ev = findEvent(db, eventId);
   notArchived(ev);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez inviter que sur vos événements.');

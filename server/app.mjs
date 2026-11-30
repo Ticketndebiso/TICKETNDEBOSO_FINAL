@@ -607,7 +607,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (p === '/api/invitation-templates' && m === 'GET') {
       const { user } = await requireUser(req);
       if (!['admin', 'organizer'].includes(user.role)) throw new HttpError(403, 'Action non autorisée pour votre rôle.');
-      return send(res, 200, { templates: INVITATION_TEMPLATES.filter(t => !t.host), maxPercent: store.read().settings.maxInvitationPercent ?? 10, enabled: store.read().settings.invitationsTab?.enabled !== false });
+      return send(res, 200, { templates: INVITATION_TEMPLATES.filter(t => !t.host), maxPercent: store.read().settings.maxInvitationPercent ?? 10 });
     }
 
     // Page publique d'un billet (lien envoyé à l'acheteur) : accessible seulement avec la signature.

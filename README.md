@@ -668,19 +668,19 @@ Le plan de la phase de test se trouve dans [docs/PHASE_TEST.md](docs/PHASE_TEST.
 - Prix, remises, capacités et entrées sont calculés et vérifiés **par le serveur**.
 - Journal d'administration (comptes, paramètres, ventes, blocages, reversements) et journal des scans, que personne ne peut effacer.
 
-## Onglet Invitations : interrupteur de la direction, photo et modèles (3.10.93)
+## Onglet « Invitations » du site public : interrupteur de la direction, photo et modèles (3.10.93)
 
-**Qui décide.** Seuls l'**administrateur** et le **Chef d'entreprise** peuvent activer ou désactiver l'onglet Invitations (carte « Onglet Invitations » en haut de *Revenus invitations*, avec confirmation d'identité et motif facultatif). Il est **actif par défaut**.
+**Qui décide.** Seuls l'**administrateur** et le **Chef d'entreprise** peuvent activer ou désactiver l'onglet **« Invitations » du site public** (l'espace des hôtes) : carte « Onglet Invitations du site public » en haut de *Revenus invitations*, avec confirmation d'identité et motif facultatif. Il est **actif par défaut**. L'onglet « Invitations offertes » des organisateurs n'est **pas** concerné.
 
 | Situation | Qui peut le réactiver |
 |---|---|
 | Désactivé par le **Chef d'entreprise** | **Lui seul** (l'administrateur ne peut même pas le demander) |
 | Désactivé par l'**administrateur** | L'administrateur **demande** la réactivation, qui ne prend effet qu'une fois **validée par le Chef d'entreprise** (qui peut aussi la refuser, ou réactiver directement) |
 
-**Effet.** Désactivé, l'onglet « Invitations offertes » (organisateurs et administrateur) et l'onglet public « Invitations » (hôtes) disparaissent, et le serveur refuse toute **nouvelle** émission, nouvel hôte, nouvel événement d'hôte et nouvelle commande. Les invitations **déjà envoyées** gardent leur QR code et restent valables à l'entrée ; les réponses des invités et les paiements déjà lancés ne sont pas coupés. Chaque décision est dans le journal d'audit et dans un historique de 20 entrées (`PUT /api/settings/invitations-tab`, action `disable`, `enable`, `approve`, `reject` ou `withdraw`).
+**Effet.** Désactivé, l'onglet « Invitations » disparaît du site (et la page « Tarifs » n'y renvoie plus) ; le serveur refuse tout **nouvel** hôte, nouvel événement d'hôte et nouvelle commande d'invitations. Les invitations **déjà envoyées** gardent leur QR code et restent valables à l'entrée ; les réponses des invités et les paiements déjà lancés ne sont pas coupés. Chaque décision est dans le journal d'audit et dans un historique de 20 entrées (`PUT /api/settings/invitations-tab`, action `disable`, `enable`, `approve`, `reject` ou `withdraw`).
 
-**Photo.** On peut joindre une photo à un envoi d'invitations : réduite dans le navigateur (≈ 1000 px, 380 Ko), contrôlée par le serveur (type, signature, métadonnées GPS retirées, 400 Ko au plus), stockée **une seule fois** et partagée par les invitations du lot, ou réutilisée depuis un envoi précédent du même événement (30 photos au plus par événement). Elle disparaît de la base quand plus aucune invitation active ne l'utilise ; elle est archivée avec l'événement.
+**Photo.** Dans l'onglet « Invitations offertes », on peut joindre une photo à un envoi d'invitations : réduite dans le navigateur (≈ 1000 px, 380 Ko), contrôlée par le serveur (type, signature, métadonnées GPS retirées, 400 Ko au plus), stockée **une seule fois** et partagée par les invitations du lot, ou réutilisée depuis un envoi précédent du même événement (30 photos au plus par événement). Elle disparaît de la base quand plus aucune invitation active ne l'utilise ; elle est archivée avec l'événement.
 
 **Modèles et parcours.** Trois modèles ajoutés (baptême/communion, inauguration, retrouvailles de famille) et un décor, une police et une occasion pour chacun des neuf modèles du personnel. La page de l'invité utilise désormais la même carte riche que les hôtes. La création suit cinq étapes en langage simple (événement, modèle par occasion, photo, invités ajoutés un par un ou collés en liste, envoi) avec aperçu en direct de la vraie carte ; le message WhatsApp est prêt et reste modifiable.
 
-Tests : `npm run test:invitations-interrupteur` (77 vérifications).
+Tests : `npm run test:invitations-interrupteur` (74 vérifications).

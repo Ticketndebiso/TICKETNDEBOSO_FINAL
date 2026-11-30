@@ -170,7 +170,6 @@ export const InvitationsView: React.FC<Props> = ({ state, onChanged, onNotify })
     window.open(`https://wa.me/${n}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
   };
 
-  if (state.settings.invitationsTab?.enabled === false) return <section className={box}><h2 className="text-base font-black text-slate-900">Invitations</h2><p className="text-sm text-slate-600">Ce service est désactivé par la direction. Les invitations déjà envoyées restent valables.</p></section>;
   if (!events.length) return <section className={box}><h2 className="text-base font-black text-slate-900">Invitations</h2><p className="text-sm text-slate-600">Aucun événement en cours : créez d'abord un événement.</p></section>;
 
   const previewName = guests[0]?.name || 'Nom de l\'invité';
