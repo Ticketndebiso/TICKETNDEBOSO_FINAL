@@ -148,7 +148,7 @@ export function restoreArchive(db, admin, id, content) {
     back[coll] = items.length;
   }
   const file = ev.archived.file;
-  const img = (content.media || [])[0];
+  const img = (content.media || []).find(m => !m.invitationPhoto); // les photos d'invitation (3.10.93) ne sont pas la photo de l'événement
   ev.archived = undefined;
   if (img) ev.imageId = img.id;
   // État d'avant l'archivage (clôture, vente en ligne).

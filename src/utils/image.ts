@@ -3,7 +3,10 @@
 const MAX_SIDE = 1280;
 const MAX_BYTES = 650 * 1024;
 
-export async function compressImage(file: File): Promise<string> {
+/** `opts.maxSide` / `opts.maxBytes` : réglages plus serrés (ex. photo d'invitation : 1000 px, 380 Ko ; le serveur en accepte 400 Ko). */
+export async function compressImage(file: File, opts: { maxSide?: number; maxBytes?: number } = {}): Promise<string> {
+  const maxSide = opts.maxSide ?? MAX_SIDE;
+  const maxBytes = opts.maxBytes ?? MAX_BYTES;
   if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) && !/\.(jpe?g|png|webp)$/i.test(file.name)) {
     throw new Error('Choisissez une image (JPEG, PNG ou WebP).');
   }
@@ -15,7 +18,7 @@ export async function compressImage(file: File): Promise<string> {
       el.onerror = () => reject(new Error('Image illisible : essayez une photo JPEG ou PNG.'));
       el.src = url;
     });
-    const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -24,9 +27,9 @@ export async function compressImage(file: File): Promise<string> {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    for (const q of [0.85, 0.75, 0.65, 0.5]) {
+    for (const q of [0.85, 0.75, 0.65, 0.5, 0.4]) {
       const data = canvas.toDataURL('image/jpeg', q);
-      if (Math.floor((data.length - data.indexOf(',') - 1) * 0.75) <= MAX_BYTES) return data;
+      if (Math.floor((data.length - data.indexOf(',') - 1) * 0.75) <= maxBytes) return data;
     }
     throw new Error('Image trop détaillée : choisissez une photo plus légère.');
   } finally {

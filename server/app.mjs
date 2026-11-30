@@ -12,7 +12,7 @@ import {
 import {
   CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, autoCloseAtOf, autoCloseEvents, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
   generateBatch, scanSummary, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
-  cancelEvent, cancelInvitation, createInvitations, INVITATION_TEMPLATES, invitationCardOf, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, setPublishFee, stateFor, syncOfflineScans, updateEvent, updateSettings,
+  cancelEvent, cancelInvitation, createInvitations, setInvitationsTab, INVITATION_TEMPLATES, invitationCardOf, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, setPublishFee, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
   setBrandLogo, eventDossier, setMomoAccounts, decideMomoChange, reconciliationCsv, reconcileStatement, setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
   TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, setObjectives, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
@@ -607,7 +607,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (p === '/api/invitation-templates' && m === 'GET') {
       const { user } = await requireUser(req);
       if (!['admin', 'organizer'].includes(user.role)) throw new HttpError(403, 'Action non autorisée pour votre rôle.');
-      return send(res, 200, { templates: INVITATION_TEMPLATES.filter(t => !t.host), maxPercent: store.read().settings.maxInvitationPercent ?? 10 });
+      return send(res, 200, { templates: INVITATION_TEMPLATES.filter(t => !t.host), maxPercent: store.read().settings.maxInvitationPercent ?? 10, enabled: store.read().settings.invitationsTab?.enabled !== false });
     }
 
     // Page publique d'un billet (lien envoyé à l'acheteur) : accessible seulement avec la signature.
@@ -638,6 +638,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         phone: db.settings.phone || '',
         brand: brandOf(db.settings),
         googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+        invitationsEnabled: db.settings.invitationsTab?.enabled !== false,
         invitationPriceUSD: invitationPricing(db.settings).baseUSD, invitationPriceTiers: invitationPricing(db.settings).tiers, eventPublishFeeUSD: invitationPricing(db.settings).publishFeeUSD,
         rates: { CDF: db.settings.rates?.CDF || 0 },
         payment: { provider: payment.name, label: payment.label, testMode: payment.testMode, methods: payment.methods, available: !payment.configProblem },
@@ -783,10 +784,15 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
 
     // ----- Hôtes : invitations numériques payantes (mariage, fêtes, gala, conférence, réunion d'affaires) -----
     // Organisateur sans compte : premier pas (coordonnées + événement), puis gestion par lien personnel.
+    // 3.10.93 : l'Administrateur ou le Chef d'entreprise peut fermer le service d'invitations (onglet public « Invitations » et onglet « Invitations offertes »).
+    // Fermé : plus de nouvel hôte, de nouvel événement d'hôte ni de nouvelle commande ; les invitations déjà envoyées, les réponses des invités
+    // et les paiements déjà lancés ne sont jamais coupés.
+    const requireInvitationsOpen = () => { if (store.read().settings.invitationsTab?.enabled === false) throw new HttpError(403, 'Le service d\'invitations est momentanément fermé. Les invitations déjà envoyées restent valables.'); };
     if (p === '/api/public/invitations/config' && m === 'GET') {
-      return send(res, 200, { categories: HOST_CATEGORIES, priceUSD: invitationPricing(store.read().settings).baseUSD, priceTiers: invitationPricing(store.read().settings).tiers, publishFeeUSD: invitationPricing(store.read().settings).publishFeeUSD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, paymentAvailable: !payment.configProblem });
+      return send(res, 200, { enabled: store.read().settings.invitationsTab?.enabled !== false, categories: HOST_CATEGORIES, priceUSD: invitationPricing(store.read().settings).baseUSD, priceTiers: invitationPricing(store.read().settings).tiers, publishFeeUSD: invitationPricing(store.read().settings).publishFeeUSD, maxPerOrder: MAX_INVITES_PER_ORDER, rsvpDays: RSVP_DEADLINE_DAYS, paymentAvailable: !payment.configProblem });
     }
     if (p === '/api/public/invitations/start' && m === 'POST') {
+      requireInvitationsOpen();
       const body = await readBody(req, 6 * 1024 * 1024);
       const passwordHash = await hashPassword(crypto.randomBytes(24).toString('base64url') + 'aA1!');
       const r = await store.write(d => startGuestHost(d, body, passwordHash, PRIVACY_VERSION));
@@ -866,6 +872,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       return send(res, 201, { kyc: kycOwnView(store.read().users.find(x => x.id === user.id)) });
     }
     if (p === '/api/host/events' && m === 'POST') {
+      requireInvitationsOpen();
       const { user } = await hostAuth(req);
       const body = await readBody(req);
       const ev = await store.write(d => createHostEvent(d, d.users.find(x => x.id === user.id), body));
@@ -881,6 +888,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         return res.end(csv);
       }
       if (hostEv[2] === 'orders' && m === 'POST') {
+        requireInvitationsOpen();
         if (payment.configProblem) throw new HttpError(503, 'Paiement en ligne momentanément indisponible.');
         const body = await readBody(req);
         const order = await store.write(d => createInviteOrder(d, d.users.find(x => x.id === user.id), hostEv[1], body, { provider: payment }));
@@ -1810,6 +1818,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       ['PUT', /^\/api\/settings$/, (d, u, b) => updateSettings(d, u, b)],
       // 3.10.92 : paiement de publication des hôtes, activé ou désactivé par l'Administrateur ou le Chef d'entreprise (double authentification reconfirmée).
       ['PUT', /^\/api\/settings\/publish-fee$/, (d, u, b) => setPublishFee(d, u, b)],
+      // 3.10.93 : onglet Invitations activé / désactivé par l'Administrateur ou le Chef d'entreprise (réactivation par l'administrateur validée par le Chef d'entreprise).
+      ['PUT', /^\/api\/settings\/invitations-tab$/, (d, u, b) => setInvitationsTab(d, u, b)],
     ];
     for (const [method, re, fn, after, wopts] of routes) {
       const match = re.exec(p);
@@ -1818,7 +1828,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const { user } = s;
         const body = await readBody(req);
         // Décision d'un reversement (argent), ou levée de la double authentification obligatoire.
-        if ((/^\/api\/(payouts|transfers|deposits)(\/|$)/.test(p) || /^\/api\/(orders|sales)\/[\w-]+\/refunded$/.test(p) || /^\/api\/events\/[\w-]+\/cancel$/.test(p)) || (p === '/api/settings' && (body.require2fa === false || body.financeEmail !== undefined)) || p === '/api/settings/publish-fee') requireConfirmed(s);
+        if ((/^\/api\/(payouts|transfers|deposits)(\/|$)/.test(p) || /^\/api\/(orders|sales)\/[\w-]+\/refunded$/.test(p) || /^\/api\/events\/[\w-]+\/cancel$/.test(p)) || (p === '/api/settings' && (body.require2fa === false || body.financeEmail !== undefined)) || p === '/api/settings/publish-fee' || p === '/api/settings/invitations-tab') requireConfirmed(s);
         let result = await store.write(d => fn(d, d.users.find(x => x.id === user.id), body, match[1]), wopts);
         if (after) await after(result);
         if (user.role === 'agent') result = redactForAgent(result);

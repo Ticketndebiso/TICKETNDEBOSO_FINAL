@@ -207,6 +207,8 @@ export interface ServerSettings extends Partial<Brand> {
   invitationPriceUSD?: number; eventPublishFeeUSD?: number; invitationTiers?: Array<{ min: number; priceUSD: number }>;
   /** 3.10.92 : paiement de publication d'un événement d'hôte, activé ou désactivé par l'Administrateur ou le Chef d'entreprise. */
   publishFee?: PublishFeeStatus;
+  /** 3.10.93 : onglet Invitations (actif par défaut) ; le détail n'est donné qu'à l'administrateur et au Chef d'entreprise. */
+  invitationsTab?: InvitationsTabStatus;
   /** Contrat, article 7.3 : part du solde reversable avant l'événement (tous les organisateurs). */
   payoutBeforeEventPercent?: number;
   /** 3.10.92 : délai (heures) entre l'heure de fin d'un événement et sa clôture automatique. */
@@ -240,7 +242,7 @@ export interface PublicEvent {
   imageUrl?: string | null;
 }
 export interface PaymentInfo { provider: 'simulation' | 'flexpay' | 'off'; label: string; testMode: boolean; methods: Array<'mobile'>; available: boolean }
-export interface PublicCatalog { eventPublishFeeUSD?: number; invitationPriceTiers?: Array<{ min: number; priceUSD: number }>; organizationName: string; phone: string; brand?: Brand; googleClientId?: string; invitationPriceUSD?: number; rates: { CDF: number }; payment: PaymentInfo; events: PublicEvent[] }
+export interface PublicCatalog { invitationsEnabled?: boolean; eventPublishFeeUSD?: number; invitationPriceTiers?: Array<{ min: number; priceUSD: number }>; organizationName: string; phone: string; brand?: Brand; googleClientId?: string; invitationPriceUSD?: number; rates: { CDF: number }; payment: PaymentInfo; events: PublicEvent[] }
 
 export type OrderStatus = 'pending' | 'paid' | 'failed' | 'expired' | 'refund_required' | 'refunded';
 export interface OnlineOrder {
@@ -261,6 +263,14 @@ export interface OnlineOrder {
 export interface OrderStats { paid: number; tickets: number; totalUSD: number; pending: number; failed: number; refund: number }
 
 export interface PublishFeeDecision { enabled: boolean; amountUSD: number; at: string; by: string; byId: string; byRole: string; quarter: string; window?: 'début' | 'fin'; outsideWindow?: boolean; confirmed?: boolean; reason?: string }
+export interface InvitationsTabHistory { at: string; by: string; byRole: 'admin' | 'ceo'; action: string; reason?: string }
+export interface InvitationsTabStatus {
+  enabled: boolean;
+  offBy?: 'admin' | 'ceo' | null; offByName?: string | null; offAt?: string | null; offReason?: string | null;
+  pending?: { at: string; by: string; reason: string | null } | null;
+  history?: InvitationsTabHistory[];
+  canDisable?: boolean; canEnable?: boolean; canApprove?: boolean; canWithdraw?: boolean;
+}
 export interface PublishFeeStatus { enabled: boolean; amountUSD: number; effectiveUSD: number; quarter: string; windowKind: 'début' | 'fin' | null; inWindow: boolean; dueNow: boolean; decision: PublishFeeDecision | null; history: PublishFeeDecision[] }
 export interface ServerState {
   version: number;

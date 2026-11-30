@@ -3,10 +3,11 @@
 // avec ou sans compte, KYC), par jour. Les paiements simulés (mode test) sont comptés à part. Lecture seule + export CSV.
 import React, { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, Download, Users, Wallet } from 'lucide-react';
-import { api, ApiError, type PublishFeeStatus } from '../lib/api';
+import { api, ApiError, type InvitationsTabStatus, type PublishFeeStatus } from '../lib/api';
 import { PublishFeeCard } from './PublishFeeCard';
+import { InvitationsTabCard } from './InvitationsTabCard';
 
-interface Props { onNotify: (type: 'success' | 'error', message: string) => void; publishFee?: PublishFeeStatus; onChanged?: () => void }
+interface Props { onNotify: (type: 'success' | 'error', message: string) => void; publishFee?: PublishFeeStatus; invitationsTab?: InvitationsTabStatus; role?: 'admin' | 'ceo'; onChanged?: () => void }
 interface EventRow { id: string; code: string; title: string; category: string; eventDate: string; status: string; creatorName: string; creatorPhone: string; creatorGuest: boolean; orders: number; invitations: number; revenueUSD: number; confirmed: number; declined: number; pending: number; present: number }
 interface CreatorRow { id: string; name: string; phone: string; guest: boolean; kyc: string; events: number; orders: number; invitations: number; revenueUSD: number; firstAt: string; lastAt: string }
 interface Revenue {
@@ -21,7 +22,7 @@ const KYC: Record<string, string> = { none: 'Sans KYC', pending: 'KYC en attente
 const field = 'rounded border border-slate-300 px-2 py-1 text-xs';
 const day = (iso: string) => String(iso).slice(0, 10).split('-').reverse().join('/');
 
-export const InvitationRevenueView: React.FC<Props> = ({ onNotify, publishFee, onChanged }) => {
+export const InvitationRevenueView: React.FC<Props> = ({ onNotify, publishFee, invitationsTab, role = 'admin', onChanged }) => {
   const [range, setRange] = useState({ from: '', to: '' });
   const [data, setData] = useState<Revenue | null>(null);
   const [view, setView] = useState<'events' | 'creators'>('events');
@@ -51,6 +52,8 @@ export const InvitationRevenueView: React.FC<Props> = ({ onNotify, publishFee, o
         <h2 className="flex items-center gap-2 text-lg font-black text-slate-900"><Wallet className="h-5 w-5" /> Revenus des invitations</h2>
         <p className="text-xs text-slate-600">Invitations numériques payantes des hôtes ({data ? usd(data.priceUSD) : '0,60 $'} par invitation, payées avant émission) : ce qu'elles rapportent, les événements associés et leurs créateurs.</p>
       </header>
+
+      <InvitationsTabCard status={invitationsTab} role={role} onNotify={onNotify} onChanged={() => { onChanged?.(); load(); }} />
 
       <PublishFeeCard status={publishFee} onNotify={onNotify} onChanged={() => { onChanged?.(); load(); }} />
 

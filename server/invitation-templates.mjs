@@ -8,35 +8,36 @@
 // « Organisé par … » (l'organisateur) et le pied de page TNB « Entrée contrôlée par Ticket Nde Biso ».
 //
 // Variables du message : {invite} {evenement} {date} {heure} {lieu} {organisateur} {lien}
-export const INVITATION_TEMPLATE_VERSION = 4; // 2 (3.0.0) : couleurs au contraste conforme (4,5:1 au moins), décor et filigrane TNB
+export const INVITATION_TEMPLATE_VERSION = 5; // 5 (3.10.93) : décor, police et occasion pour tous les modèles ; trois nouveaux modèles pour le personnel (les modèles d'hôtes restent réservés aux hôtes)
+//   4 (3.0.6) // 2 (3.0.0) : couleurs au contraste conforme (4,5:1 au moins), décor et filigrane TNB
 
 export const INVITATION_TEMPLATES = [
   {
-    id: 'concert', name: 'Concert et spectacle', category: 'concert', icon: '🎤',
+    id: 'concert', name: 'Concert et spectacle', category: 'concert', occasion: 'Concert et spectacle', pattern: 'sparkles', font: 'sans', icon: '🎤',
     title: 'Vous êtes invité(e) au concert',
     colors: { from: '#4c1d95', to: '#be185d', accent: '#fde68a', text: '#ffffff' },
     message: 'Bonjour {invite}, {organisateur} a le plaisir de vous inviter à « {evenement} », le {date} à {heure}, à {lieu}. Présentez votre QR code personnel à l\'entrée : {lien}',
   },
   {
-    id: 'soiree', name: 'Soirée et gala', category: 'soiree', icon: '🥂',
+    id: 'soiree', name: 'Soirée et gala', category: 'soiree', occasion: 'Soirée', pattern: 'lines', font: 'serif', icon: '🥂',
     title: 'Soirée sur invitation',
     colors: { from: '#0f172a', to: '#334155', accent: '#fbbf24', text: '#f8fafc' },
     message: 'Bonjour {invite}, nous serions heureux de vous accueillir à « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien} (tenue de soirée souhaitée).',
   },
   {
-    id: 'conference', name: 'Conférence, séminaire, formation', category: 'conference', icon: '🎓',
+    id: 'conference', name: 'Conférence, séminaire, formation', category: 'conference', occasion: 'Conférence', pattern: 'grid', font: 'sans', icon: '🎓',
     title: 'Invitation à la rencontre',
     colors: { from: '#075985', to: '#0e7490', accent: '#e0f2fe', text: '#ffffff' },
     message: 'Bonjour {invite}, {organisateur} vous invite à « {evenement} », le {date} à {heure}, à {lieu}. Votre accès personnel : {lien}. Merci d\'arriver 30 minutes avant le début.',
   },
   {
-    id: 'sport', name: 'Match et compétition', category: 'sport', icon: '⚽',
+    id: 'sport', name: 'Match et compétition', category: 'sport', occasion: 'Sport', pattern: 'lines', font: 'sans', icon: '⚽',
     title: 'Vous avez une place pour le match',
     colors: { from: '#14532d', to: '#15803d', accent: '#fef9c3', text: '#ffffff' },
     message: 'Bonjour {invite}, une place vous attend pour « {evenement} », le {date} à {heure}, à {lieu}. Votre QR code d\'entrée : {lien}. Une seule entrée par QR code.',
   },
   {
-    id: 'ceremonie', name: 'Mariage et cérémonie', category: 'ceremonie', icon: '💐',
+    id: 'ceremonie', name: 'Mariage et cérémonie', category: 'ceremonie', occasion: 'Mariage', pattern: 'floral', font: 'script', icon: '💐',
     title: 'Nous avons la joie de vous inviter',
     colors: { from: '#fdf2f8', to: '#fce7f3', accent: '#9d174d', text: '#500724' },
     message: 'Bonjour {invite}, {organisateur} a la joie de vous convier à « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
@@ -46,6 +47,25 @@ export const INVITATION_TEMPLATES = [
     title: 'Invitation d\'honneur',
     colors: { from: '#1c1917', to: '#44403c', accent: '#facc15', text: '#fafaf9' },
     message: 'Bonjour {invite}, c\'est un honneur de vous compter parmi nos invités à « {evenement} », le {date} à {heure}, à {lieu}. Votre accès personnel : {lien}',
+  },
+  // ----- 3.10.93 : modèles ajoutés pour tout public (cérémonies religieuses, inaugurations, retrouvailles de famille) -----
+  {
+    id: 'bapteme', name: 'Baptême, communion, dédicace', category: 'ceremonie', occasion: 'Cérémonie religieuse', icon: '🕊️', pattern: 'frame', font: 'serif',
+    title: 'Vous êtes invité(e) à notre célébration',
+    colors: { from: '#f0f9ff', to: '#e0f2fe', accent: '#075985', text: '#0c4a6e' },
+    message: 'Bonjour {invite}, {organisateur} a la joie de vous inviter à « {evenement} », le {date} à {heure}, à {lieu}. Votre invitation personnelle : {lien}',
+  },
+  {
+    id: 'inauguration', name: 'Inauguration et lancement', category: 'conference', occasion: 'Inauguration', icon: '🎀', pattern: 'lines', font: 'sans',
+    title: 'Vous êtes invité(e) à l\'inauguration',
+    colors: { from: '#0f766e', to: '#115e59', accent: '#fef3c7', text: '#ffffff' },
+    message: 'Bonjour {invite}, {organisateur} vous invite à « {evenement} », le {date} à {heure}, à {lieu}. Merci de présenter votre QR code à l\'entrée : {lien}',
+  },
+  {
+    id: 'famille', name: 'Réunion de famille et retrouvailles', category: 'standard', occasion: 'Famille et amis', icon: '👨‍👩‍👧‍👦', pattern: 'floral', font: 'sans',
+    title: 'Nous serons heureux de vous retrouver',
+    colors: { from: '#fff7ed', to: '#ffedd5', accent: '#9a3412', text: '#431407' },
+    message: 'Bonjour {invite}, {organisateur} vous invite à « {evenement} », le {date} à {heure}, à {lieu}. Venez nombreux ! Votre invitation : {lien}',
   },
   // ----- Modèles pour les hôtes (invitations numériques payantes) : utilisables tels quels, un par grande occasion. -----
   // pattern : décor de la carte (frame, floral, confetti, lines, minimal, grid, sparkles, deco, damask, foil) ; font : serif, script ou sans ; host : proposé aux hôtes.

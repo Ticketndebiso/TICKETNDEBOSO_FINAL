@@ -119,8 +119,10 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
   const brand = { ...DEFAULT_BRAND, ...(catalog?.brand || {}) };
   const orgName = brand.brandName;
   useEffect(() => { document.title = `${brand.brandName} — Billetterie en ligne`; }, [brand.brandName]);
+  // 3.10.93 : l'Administrateur ou le Chef d'entreprise peut masquer l'onglet Invitations (le serveur refuse alors toute nouvelle commande).
+  const invitationsOn = catalog?.invitationsEnabled !== false;
   const navItems: Array<[View, string]> = [
-    ['home', 'Accueil'], ['events', 'Événements'], ['invitations', 'Invitations'], ['tarifs', 'Tarifs'], ['contact', 'Nous contacter'],
+    ['home', 'Accueil'], ['events', 'Événements'], ...(invitationsOn ? [['invitations', 'Invitations']] as Array<[View, string]> : []), ['tarifs', 'Tarifs'], ['contact', 'Nous contacter'],
     ...(user ? [['tickets', `Mes billets (${mine.passes.length})`], ['orders', `Mes commandes${pendingOrders.length ? ` · ${pendingOrders.length}` : ''}`]] as Array<[View, string]> : []),
   ];
 
@@ -166,8 +168,14 @@ export const ClientPortal: React.FC<Props> = ({ user, notice, onAuthenticated, o
         {notice && <p className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{notice}</p>}
 
         {view === 'home' && <HomeSection brand={brand} catalog={catalog} onGo={setView} onOpenEvent={setDetail} onRegisterOrganizer={registerOrganizer} />}
-        {view === 'invitations' && <HostSpace user={user} onUserChange={onAuthenticated} />}
-        {view === 'tarifs' && <PricingSection brand={brand} onRegisterOrganizer={registerOrganizer} invitation={catalog?.invitationPriceUSD ? { priceUSD: catalog.invitationPriceUSD, cdfRate: catalog.rates.CDF, tiers: catalog.invitationPriceTiers, publishFeeUSD: catalog.eventPublishFeeUSD } : undefined} onInvitations={() => setView('invitations')} />}
+        {view === 'invitations' && (invitationsOn ? <HostSpace user={user} onUserChange={onAuthenticated} /> : (
+          <section className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm" role="status">
+            <h2 className="text-lg font-black text-slate-950">Invitations momentanément indisponibles</h2>
+            <p className="mt-2 text-sm text-slate-700">Ce service est fermé pour le moment. Les invitations déjà envoyées restent valables : vos invités peuvent toujours les présenter à l'entrée.</p>
+            <button type="button" onClick={() => setView('home')} className="mt-4 rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold text-slate-800">Retour à l'accueil</button>
+          </section>
+        ))}
+        {view === 'tarifs' && <PricingSection brand={brand} onRegisterOrganizer={registerOrganizer} invitation={invitationsOn && catalog?.invitationPriceUSD ? { priceUSD: catalog.invitationPriceUSD, cdfRate: catalog.rates.CDF, tiers: catalog.invitationPriceTiers, publishFeeUSD: catalog.eventPublishFeeUSD } : undefined} onInvitations={invitationsOn ? () => setView('invitations') : undefined} />}
         {view === 'contact' && <ContactSection key={organizerIntro ? 'orga' : 'tous'} brand={brand} organizerIntro={organizerIntro} />}
 
         {view === 'events' && (

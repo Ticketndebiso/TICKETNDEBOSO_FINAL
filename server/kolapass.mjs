@@ -200,6 +200,7 @@ export function stateFor(db, u, opts = {}) {
   // 2.12.0 : les numéros Mobile Money de l'entreprise sont chiffrés en base ; seuls le Chef d'entreprise et l'Admin
   // financier les reçoivent en clair (pour les modifier). Tous les autres rôles n'en voient que le libellé masqué.
   const settings = { ...db.settings, ...brandOf(db.settings) };
+  settings.invitationsTab = invitationsTabView(db.settings, u); // 3.10.93 : onglet Invitations (activé / désactivé par la direction)
   settings.publishFee = publishFeeStatus(db.settings); // 3.10.92 : paiement de publication (activé / désactivé, trimestre, rappel)
   if (u && (u.role === 'ceo' || u.role === 'finance')) {
     if (Array.isArray(settings.momoAccounts)) settings.momoAccounts = momoPlain(db.settings);
@@ -814,6 +815,92 @@ export const DEFAULT_MAX_INVITATION_PERCENT = 10;
 export const isNoSale = p => !!(p.isBatchTicket || p.isInvitation);
 export { INVITATION_TEMPLATES };
 
+// ---------------------------------------------------------------------------
+// 3.10.93 — Onglet « Invitations » : seuls l'administrateur et le Chef d'entreprise peuvent l'activer ou le désactiver.
+//   - Actif par défaut. Désactivé : l'onglet disparaît pour tout le monde et plus aucune invitation ne peut être émise
+//     (les invitations déjà envoyées gardent leur QR code et restent valables au portique).
+//   - Désactivé par le CHEF D'ENTREPRISE : lui seul peut le réactiver.
+//   - Désactivé par l'ADMINISTRATEUR : il peut demander la réactivation, qui ne prend effet qu'une fois VALIDÉE par le Chef
+//     d'entreprise (qui peut aussi réactiver directement, ou refuser la demande).
+//   Chaque décision est journalisée (qui, quand, motif) ; l'historique garde les 20 dernières.
+// Body : { action: 'disable' | 'enable' | 'approve' | 'reject' | 'withdraw', reason?: texte }.
+// ---------------------------------------------------------------------------
+export const invitationsEnabled = db => db?.settings?.invitationsTab?.enabled !== false;
+const TAB_ROLE = { admin: 'Administrateur', ceo: 'Chef d\'entreprise' };
+/** Vue de l'interrupteur : tout le monde sait s'il est actif ; seules l'administration et la direction voient le détail. */
+export function invitationsTabView(settings, u) {
+  const t = settings?.invitationsTab || {};
+  const enabled = t.enabled !== false;
+  if (!u || (u.role !== 'admin' && u.role !== 'ceo')) return { enabled };
+  return {
+    enabled,
+    offBy: enabled ? null : (t.offBy || null), offByName: enabled ? null : (t.offByName || null), offAt: enabled ? null : (t.offAt || null), offReason: enabled ? null : (t.offReason || null),
+    pending: !enabled && t.pending ? { at: t.pending.at, by: t.pending.by, reason: t.pending.reason || null } : null,
+    history: Array.isArray(t.history) ? t.history : [],
+    canDisable: enabled,
+    canEnable: !enabled && (u.role === 'ceo' || t.offBy !== 'ceo') && !(u.role === 'admin' && t.pending),
+    canApprove: !enabled && u.role === 'ceo' && !!t.pending,
+    canWithdraw: !enabled && u.role === 'admin' && !!t.pending,
+  };
+}
+export function setInvitationsTab(db, u, body = {}) {
+  requireRole(u, 'admin', 'ceo');
+  if (u.teamPending) throw new HttpError(403, 'Compte d\'équipe à confirmer par un autre membre.');
+  const action = str(body.action, 20);
+  const reason = str(body.reason, 200);
+  if (!db.settings.invitationsTab) db.settings.invitationsTab = { enabled: true };
+  const t = db.settings.invitationsTab; // relu via la base : les modifications restent suivies (transaction)
+  const on = t.enabled !== false;
+  const log = (what, details) => {
+    const rec = { at: nowIso(), by: u.name, byId: u.id, byRole: u.role, action: what, ...(reason ? { reason } : {}) };
+    t.history = [rec, ...(Array.isArray(t.history) ? t.history : [])].slice(0, 20);
+    audit(db, u, `Onglet Invitations : ${what}`, `${details}${reason ? ` — ${reason}` : ''}`);
+  };
+  switch (action) {
+    case 'disable': {
+      if (!on) throw new HttpError(409, 'L\'onglet Invitations est déjà désactivé.');
+      Object.assign(t, { enabled: false, offBy: u.role, offByName: u.name, offAt: nowIso(), offReason: reason || undefined, pending: undefined });
+      log('désactivé', TAB_ROLE[u.role]);
+      break;
+    }
+    case 'enable': {
+      if (on) throw new HttpError(409, 'L\'onglet Invitations est déjà actif.');
+      if (u.role === 'ceo') {
+        Object.assign(t, { enabled: true, pending: undefined, offBy: undefined, offByName: undefined, offAt: undefined, offReason: undefined });
+        log('réactivé', 'Chef d\'entreprise');
+        break;
+      }
+      if (t.offBy === 'ceo') throw new HttpError(403, `Désactivé par le Chef d'entreprise${t.offByName ? ` (${t.offByName})` : ''} : lui seul peut le réactiver.`);
+      if (t.pending) throw new HttpError(409, 'Une demande de réactivation attend déjà la validation du Chef d\'entreprise.');
+      t.pending = { at: nowIso(), by: u.name, byId: u.id, ...(reason ? { reason } : {}) };
+      log('réactivation demandée', 'à valider par le Chef d\'entreprise');
+      break;
+    }
+    case 'approve': case 'reject': {
+      if (u.role !== 'ceo') throw new HttpError(403, 'Seul le Chef d\'entreprise valide ou refuse une demande de réactivation.');
+      if (on || !t.pending) throw new HttpError(409, 'Aucune demande de réactivation à traiter.');
+      if (action === 'approve') {
+        Object.assign(t, { enabled: true, pending: undefined, offBy: undefined, offByName: undefined, offAt: undefined, offReason: undefined });
+        log('réactivation validée', 'Chef d\'entreprise');
+      } else { const by = t.pending.by; t.pending = undefined; log('réactivation refusée', `demande de ${by}`); }
+      break;
+    }
+    case 'withdraw': {
+      if (u.role !== 'admin') throw new HttpError(403, 'Seul l\'administrateur peut retirer sa demande.');
+      if (on || !t.pending) throw new HttpError(409, 'Aucune demande de réactivation en cours.');
+      t.pending = undefined;
+      log('demande retirée', 'Administrateur');
+      break;
+    }
+    default: throw new HttpError(400, 'Action inconnue : disable, enable, approve, reject ou withdraw.');
+  }
+  return invitationsTabView(db.settings, u);
+}
+
+/** Photo jointe à un lot d'invitations (3.10.93) : stockée une seule fois dans « media », partagée par les invitations du lot. */
+export const MAX_INVITATION_PHOTO_BYTES = 400 * 1024;
+export const MAX_INVITATION_PHOTOS_PER_EVENT = 30;
+
 /**
  * Émet des invitations : un billet par personne (un QR code = une entrée), prix 0, rattaché à une catégorie de
  * l'événement dont il consomme la place. Un organisateur ne peut inviter que dans la limite de 10 % de la
@@ -821,6 +908,7 @@ export { INVITATION_TEMPLATES };
  */
 export function createInvitations(db, u, eventId, input = {}) {
   requireRole(u, 'admin', 'organizer');
+  if (!invitationsEnabled(db)) throw new HttpError(403, 'Les invitations sont désactivées par la direction (Chef d\'entreprise ou administrateur). Les invitations déjà envoyées restent valables.');
   const ev = findEvent(db, eventId);
   notArchived(ev);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez inviter que sur vos événements.');
@@ -861,6 +949,22 @@ export function createInvitations(db, u, eventId, input = {}) {
   const message = str(input.message, 600) || tpl.message;
   const note = str(input.note, 300) || undefined;
   const hostName = str(input.hostName, 120) || ev.organizerName || u.name;
+  // Photo facultative (3.10.93) : mêmes contrôles que la photo d'un événement (type, signature, métadonnées retirées), 400 Ko au plus.
+  let photoId;
+  if (input.photo !== undefined && input.photo !== null && input.photo !== '') {
+    const img = parseEventImage(input.photo);
+    if (img.clean.length > MAX_INVITATION_PHOTO_BYTES) throw new HttpError(413, `Photo trop lourde pour une invitation (${Math.round(MAX_INVITATION_PHOTO_BYTES / 1024)} Ko au maximum).`);
+    db.media ||= [];
+    if (db.media.filter(m => m.eventId === ev.id && m.invitationPhoto).length >= MAX_INVITATION_PHOTOS_PER_EVENT) throw new HttpError(409, `Au plus ${MAX_INVITATION_PHOTOS_PER_EVENT} photos d'invitation par événement : annulez d'anciennes invitations ou réutilisez une photo déjà envoyée.`);
+    const media = { id: `img-${crypto.randomBytes(12).toString('hex')}`, mime: img.mime, data: img.clean.toString('base64'), size: img.clean.length, eventId: ev.id, invitationPhoto: true, createdAt: nowIso() };
+    db.media.unshift(media);
+    photoId = media.id;
+  } else if (typeof input.photoId === 'string' && input.photoId) {
+    // Réutilise la photo d'un lot précédent du même événement (pas de nouvel envoi).
+    const m = (db.media || []).find(x => x.id === input.photoId && x.invitationPhoto && x.eventId === ev.id);
+    if (!m) throw new HttpError(400, 'Photo d\'invitation introuvable pour cet événement.');
+    photoId = m.id;
+  }
   const ref = nextReference('INV', unwrap(db.passes).map(p => p.transactionReference), 5);
   const created = [];
   const used = usedPassCodes();
@@ -873,7 +977,7 @@ export function createInvitations(db, u, eventId, input = {}) {
         paymentRail: 'Invitation',
         transactionReference: ref,
         isInvitation: true,
-        invitation: { template: tpl.id, templateVersion: 1, guestName: g.name, seat: k, seats: g.seats, message, note, hostName },
+        invitation: { template: tpl.id, templateVersion: 1, guestName: g.name, seat: k, seats: g.seats, message, note, hostName, photoId },
         soldById: u.id, soldByName: u.name, soldByAdmin: isAdmin(u),
       }, used));
     }
@@ -882,7 +986,7 @@ export function createInvitations(db, u, eventId, input = {}) {
   db.passes.unshift(...created);
   gateNewPasses(db, ev);
   // Les noms des invités ne sont pas recopiés dans le journal (données personnelles) : seulement le nombre.
-  audit(db, u, 'Invitations émises', `${total} × ${tier.name} (${guests.length} invité(s)) — ${ev.code} — modèle ${tpl.id} — ${ref}`);
+  audit(db, u, 'Invitations émises', `${total} × ${tier.name} (${guests.length} invité(s)) — ${ev.code} — modèle ${tpl.id}${photoId ? ' — avec photo' : ''} — ${ref}`);
   return created;
 }
 
@@ -890,7 +994,7 @@ export function createInvitations(db, u, eventId, input = {}) {
 export function invitationCardOf(pass) {
   const i = pass.invitation || {};
   const t = templateById(i.template) || INVITATION_TEMPLATES[0];
-  return { template: { id: t.id, name: t.name, icon: t.icon, title: t.title, colors: t.colors }, guestName: i.guestName || pass.holderName, seat: i.seat || 1, seats: i.seats || 1, note: i.note, hostName: i.hostName };
+  return { template: { id: t.id, name: t.name, icon: t.icon, title: t.title, colors: t.colors, pattern: t.pattern || 'plain', font: t.font || 'sans' }, guestName: i.guestName || pass.holderName, seat: i.seat || 1, seats: i.seats || 1, note: i.note, hostName: i.hostName, photoId: i.photoId || null };
 }
 
 /** Annule une invitation non utilisée : la place est rendue à la catégorie. */
@@ -909,6 +1013,9 @@ export function cancelInvitation(db, u, passId, body = {}) {
   const tier = (ev.tiers || []).find(t => t.name === p.tierName);
   if (tier) tier.sold = Math.max(0, tier.sold - 1);
   audit(db, u, 'Invitation annulée', `${p.passCode} — ${ev.code} — ${p.cancelReason}`);
+  // Photo du lot : retirée de la base quand plus aucune invitation active ne l'utilise.
+  const ph = p.invitation?.photoId;
+  if (ph && !unwrap(db.passes).some(x => x.isInvitation && x.status !== 'cancelled' && x.invitation?.photoId === ph)) db.media = (db.media || []).filter(m => m.id !== ph);
   return p;
 }
 

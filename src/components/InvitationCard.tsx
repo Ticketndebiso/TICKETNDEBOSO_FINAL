@@ -84,7 +84,7 @@ const Corner: React.FC<{ color: string; pos: 'tl' | 'tr' | 'bl' | 'br'; floral?:
  *   et lisible par le lecteur du portique.
  * La mise en page suit la largeur de la CARTE (requête de conteneur), pas celle de l'écran.
  */
-export const InvitationCard: React.FC<{ inv: Pick<InvitationData, 'guestName' | 'group' | 'event' | 'card' | 'qrPayload' | 'passCode'>; preview?: boolean }> = ({ inv, preview }) => {
+export const InvitationCard: React.FC<{ inv: Pick<InvitationData, 'guestName' | 'group' | 'event' | 'card' | 'qrPayload' | 'passCode'>; preview?: boolean; photoUrl?: string | null }> = ({ inv, preview, photoUrl }) => {
   const tpl = inv.card.template;
   const c = tpl.colors;
   const { event } = inv;
@@ -124,8 +124,8 @@ export const InvitationCard: React.FC<{ inv: Pick<InvitationData, 'guestName' | 
 
           <div className="flex flex-col items-center gap-4 @xl:flex-row @xl:items-center">
             {/* 4. Photo de la ou des personnes à l'honneur */}
-            {event.imageId && (
-              <img src={`/api/public/media/${event.imageId}`} alt={event.honorees.length ? `À l'honneur : ${event.honorees.join(' et ')}` : 'Photo de l\'événement'}
+            {(photoUrl || event.imageId) && (
+              <img src={photoUrl || `/api/public/media/${event.imageId}`} alt={event.honorees.length ? `À l'honneur : ${event.honorees.join(' et ')}` : 'Photo de l\'événement'}
                 className="h-44 w-full rounded-md border-4 object-cover shadow-lg @xl:h-36 @xl:w-40 @xl:shrink-0" style={{ borderColor: c.accent, filter: imageFilter(event.faire) }} />
             )}
             <div className="min-w-0 flex-1">
