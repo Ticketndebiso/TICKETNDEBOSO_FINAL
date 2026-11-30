@@ -321,6 +321,8 @@ export interface TicketingEvent {
   imageId?: string;
   /** Événement archivé : billets, scans et commandes rangés dans un fichier d'archive ; résumé gardé ici. */
   archived?: EventArchiveSummary;
+  /** 3.10.93 : événement passé « scellé » pour l'organisateur — fiche réduite, sans billets ni ventes (historique réservé à l'équipe de validation). */
+  sealed?: boolean;
 }
 
 export interface EventArchiveSummary {

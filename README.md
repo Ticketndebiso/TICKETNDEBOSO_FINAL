@@ -706,3 +706,24 @@ Chaque rôle ne voit que les rubriques où il a au moins une section ; une rubri
 **Tableau de bord de l'administrateur** : « À traiter » complété (événements à déclarer clos, décision trimestrielle) et trois blocs de pilotage sous les chiffres clés (objectifs, trésorerie, événements à surveiller). Le compteur « à traiter » n'est plus collé dans le libellé de l'onglet Administration : c'est une pastille.
 
 Tests : `npm run test:navigation-groupee` (32 vérifications).
+
+## Événements : en cours, à venir, passés — historique réservé à l'équipe de validation (3.10.93)
+
+**Trois rubriques** dans l'onglet « Événements & Vente » (administrateur, organisateur) et dans « Événements » (Chef d'entreprise, Responsable commercial, Admin financier) :
+
+| Rubrique | Règle |
+|---|---|
+| **En cours** | en direct, ou qui commence dans **14 jours au plus** |
+| **À venir** | qui commence dans **plus de 14 jours** |
+| **Passés** | heure de fin dépassée, ou événement clos |
+
+La règle est la même côté serveur (`eventPhaseOf`, `server/kolapass.mjs`) et côté écran (`src/utils/eventPhase.ts`).
+
+**Historique des événements passés.** Un événement passé reste dans l'historique mais son détail (billets, plages, scans, commandes, rapports, dossier avec revenus) n'est plus accessible qu'à l'**équipe de validation** : administrateur, Chef d'entreprise, Responsable commercial, Admin financier. Pour l'**organisateur** et l'**agent de contrôle**, l'événement est « scellé » dès qu'il est **clos**, ou une fois écoulé le **délai de clôture automatique** après sa fin (6 h par défaut, réglage `autoCloseGraceHours`). Ce délai laisse à l'organisateur le temps de signaler la fin et de relever ses chiffres.
+
+- Le serveur n'envoie plus les billets, plages, journaux et commandes des événements scellés (`stateFor`), refuse le dossier, la synthèse des entrées, la consultation d'un billet, la vente, les plages et les invitations (403, message « historique réservé à l'équipe de validation »), et ne les ouvre plus dans le flux temps réel des entrées.
+- L'organisateur garde une **fiche verrouillée** (titre, date, lieu) dans la rubrique « Passés », et conserve ses **reversements, soldes et sommes dues** (l'argent qui lui revient) dans « Reversements ».
+- Exception volontaire : si la clôture automatique est suspendue et que la fin n'a pas été signalée, l'événement n'est pas scellé tant que l'organisateur ne l'a pas signalée (sinon aucun reversement possible).
+- Les agents ne reçoivent plus les listes de billets des événements scellés.
+
+Tests : `npm run test:evenements-phases` (48 vérifications) ; `dossier-evenement` adapté (le dossier d'un événement clos est désormais fermé à l'organisateur).

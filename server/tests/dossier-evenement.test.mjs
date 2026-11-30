@@ -77,14 +77,16 @@ check(dd.payouts[0].approvals.every(a => a.by && !('sig' in a) && !('signature' 
 check(dd.cash.collectedUSD === 30 && dd.cash.notDepositedUSD === 30 && dd.alerts.some(a => /espèces/i.test(a.text)), 'espèces du guichet : 30 $ non versés signalés');
 
 // Confidentialité : aucune donnée d'acheteur pour l'équipe de validation et l'organisateur
-for (const [who, c] of [['ceo', team.ceo], ['commercial', team.commercial], ['organisateur', A.c]]) {
+for (const [who, c] of [['ceo', team.ceo], ['commercial', team.commercial]]) {
   const txt = JSON.stringify((await get(c)).json);
   check(!/Kabila/.test(txt) && !/0812223344/.test(txt) && !/qrPayload|qrSignature|passCode/.test(txt), `${who} : dossier sans nom, téléphone ni QR code d'acheteur`);
 }
 const fin = JSON.stringify((await get(team.finance)).json);
 check(!/qrPayload|qrSignature|passCode/.test(fin), 'finance : jamais de QR code');
-const org = (await get(A.c)).json.result;
-check(org.journal === undefined && (await get(team.ceo)).json.result.journal.length > 0, 'journal d\'audit : administrateur et Chef d\'entreprise seulement');
+// 3.10.93 : l'événement est clos, donc passé : son dossier (revenus, scans, journal) est réservé à l'équipe de validation.
+const orgDos = await get(A.c);
+check(orgDos.status === 403 && /équipe de validation/.test(orgDos.json.error || ''), 'organisateur : dossier d\'un événement clos fermé (historique réservé à l\'équipe de validation)');
+check((await get(team.ceo)).json.result.journal.length > 0, 'journal d\'audit : administrateur et Chef d\'entreprise');
 check(/•/.test((await get(team.ceo)).json.result.payouts.find(p => p.destinationAccount)?.destinationAccount || '•') , 'compte de destination masqué hors Admin financier');
 
 // Événement annulé : alerte et remboursements
@@ -106,6 +108,6 @@ for (const status of ['suspended', 'pending']) {
   r = await get(team.ceo); check(r.status === 200, `organisateur « ${status} » : l'équipe garde l'accès au dossier`);
 }
 await store.write(d => { d.users.find(x => x.id === A.id).organizerStatus = 'approved'; });
-r = await get(A.c); check(r.status === 200, 'organisateur revalidé : dossier de nouveau ouvert', r.json);
+r = await get(A.c); check(r.status === 403 && /équipe de validation/.test(r.json.error || ''), 'organisateur revalidé : plus de suspension, mais l\'événement est clos (passé) : dossier réservé à l\'équipe de validation', r.json);
 
 finish();

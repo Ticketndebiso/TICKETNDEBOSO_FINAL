@@ -35,6 +35,7 @@
     "test:invitations": "node server/tests/invitations.test.mjs",
     "test:invitations-interrupteur": "node server/tests/invitations-interrupteur.test.mjs",
     "test:navigation-groupee": "node server/tests/navigation-groupee.test.mjs",
+    "test:evenements-phases": "TNB_VERIFY_TRACKING=1 node server/tests/evenements-phases.test.mjs",
     "test:invitations-hotes": "node server/tests/invitations-hotes.test.mjs",
     "test:kyc-hotes": "node server/tests/kyc-hotes.test.mjs",
     "test:invites-sans-compte": "node server/tests/invites-sans-compte.test.mjs",

@@ -215,18 +215,22 @@ export function stateFor(db, u, opts = {}) {
   // détails techniques de la passerelle. Il garde le nom et le téléphone du client (contrat, article 9).
   const orderForOrganizer = ({ payPhone, paymentAction, providerOrderNumber, providerCandidates, gatewayUncertain, ...o }) => o;
   const staffView = eventIds => {
-    const inScope = x => !eventIds || eventIds.has(x.eventId);
+    // 3.10.93 : l'organisateur ne reçoit plus le détail de ses événements passés (scellés) : seulement une fiche réduite,
+    // ses reversements et ses soldes (l'argent qui lui revient). L'administrateur reçoit tout.
+    const sealed = eventIds ? new Set(db.events.filter(e => eventIds.has(e.id) && isEventSealed(db, e)).map(e => e.id)) : new Set();
+    const inScope = x => (!eventIds || eventIds.has(x.eventId)) && !sealed.has(x.eventId);
     const scopedOrders = eventIds ? orders.filter(inScope).map(orderForOrganizer) : orders;
-    const events = eventIds ? db.events.filter(e => eventIds.has(e.id)) : db.events;
+    const owned = eventIds ? db.events.filter(e => eventIds.has(e.id)) : db.events;
+    const events = owned.map(e => (sealed.has(e.id) ? sealedStub(e) : e));
     return {
       version: db.version, settings, events,
       batches: db.batches.filter(inScope),
       passes: db.passes.filter(inScope).map(lean),
       logs: db.logs.filter(inScope).slice(0, 3000),
-      payouts: db.payouts.filter(inScope),
+      payouts: db.payouts.filter(x => !eventIds || eventIds.has(x.eventId)),
       orders: scopedOrders.slice(0, 2000),
       orderStats: orderStats(scopedOrders),
-      balances: payoutBalances(db, events.map(e => e.id)),
+      balances: payoutBalances(db, owned.map(e => e.id)),
     };
   };
   if (isAdmin(u)) {
@@ -266,7 +270,7 @@ export function stateFor(db, u, opts = {}) {
   }
   // Agent de contrôle : événements à venir et billets correspondants, réduits au strict nécessaire
   // pour contrôler (même hors ligne) : ni téléphone, ni montant, ni signature, ni acheteur.
-  const active = new Set(db.events.filter(e => e.status !== 'completed').map(e => e.id));
+  const active = new Set(db.events.filter(e => e.status !== 'completed' && !isEventSealed(db, e)).map(e => e.id)); // 3.10.93 : les événements passés ne sont plus envoyés aux agents
   // 2.10.0 : les agents reçoivent à l'avance les listes de tous les billets achetés des événements en cours (le
   // téléphone ne s'en sert sans réseau que si le hors ligne est autorisé pour l'événement). Agent à un portique VIP
   // ou VVIP (opts.premium) : seulement les billets VIP et VVIP.
@@ -339,7 +343,7 @@ const agentLogView = l => ({ ...l, passCode: codeHint(l.passCode), holderPhone: 
 export function scanSummary(db, u, eventId) {
   requireRole(u, 'admin', 'organizer', 'agent');
   const wanted = str(eventId, 80);
-  const evs = db.events.filter(e => e.status !== 'completed' && !e.archived && (!wanted || e.id === wanted) && (u.role === 'agent' || canManageEvent(u, e)));
+  const evs = db.events.filter(e => e.status !== 'completed' && !e.archived && (!wanted || e.id === wanted) && (u.role === 'agent' || canManageEvent(u, e)) && canViewEventDetails(db, u, e));
   if (wanted && !evs.length) throw new HttpError(404, 'Événement introuvable ou terminé.');
   const by = new Map(evs.map(e => [e.id, { id: e.id, code: e.code, title: e.title, eventDate: e.eventDate, total: 0, scanned: 0, unscanned: 0, blocked: 0, unscannedValueUSD: 0, tiers: new Map(), gates: new Map() }]));
   for (const p of db.passes) {
@@ -762,6 +766,7 @@ export function sellPasses(db, u, input) {
   const ev = findEvent(db, body.eventId);
   notArchived(ev);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez vendre que les billets de vos événements.');
+  if (u.role === 'organizer' && isEventSealed(db, ev)) throw new HttpError(403, SEALED_MESSAGE); // 3.10.93
   if (!isEventApproved(ev)) throw new HttpError(409, 'Événement en attente de validation par l\'administrateur : vente impossible pour l\'instant.');
   if (organizerStatusOf(u) && organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
   if (ev.cancelled) throw new HttpError(409, 'Événement annulé : aucun billet ne peut plus être émis.');
@@ -912,6 +917,7 @@ export function createInvitations(db, u, eventId, input = {}) {
   const ev = findEvent(db, eventId);
   notArchived(ev);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez inviter que sur vos événements.');
+  if (u.role === 'organizer' && isEventSealed(db, ev)) throw new HttpError(403, SEALED_MESSAGE); // 3.10.93
   if (!isEventApproved(ev)) throw new HttpError(409, 'Événement en attente de validation par l\'administrateur : invitations impossibles pour l\'instant.');
   if (organizerStatusOf(u) && organizerStatusOf(u) !== 'approved') throw new HttpError(403, 'Compte organisateur pas encore validé par l\'administrateur.');
   if (ev.cancelled) throw new HttpError(409, 'Événement annulé : aucune invitation ne peut plus être émise.');
@@ -1005,6 +1011,7 @@ export function cancelInvitation(db, u, passId, body = {}) {
   const ev = findEvent(db, p.eventId);
   notArchived(ev);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez annuler que les invitations de vos événements.');
+  if (u.role === 'organizer' && isEventSealed(db, ev)) throw new HttpError(403, SEALED_MESSAGE); // 3.10.93
   if (p.status === 'cancelled') throw new HttpError(409, 'Invitation déjà annulée.');
   if (p.status === 'used') throw new HttpError(409, 'Invitation déjà utilisée à l\'entrée : elle ne peut plus être annulée.');
   p.statusBeforeCancel = p.status;
@@ -1024,6 +1031,7 @@ export function generateBatch(db, u, body) {
   const ev = findEvent(db, body.eventId);
   notArchived(ev);
   if (!canManageEvent(u, ev)) throw new HttpError(403, 'Vous ne pouvez générer des billets que pour vos événements.');
+  if (u.role === 'organizer' && isEventSealed(db, ev)) throw new HttpError(403, SEALED_MESSAGE); // 3.10.93
   if (ev.cancelled) throw new HttpError(409, 'Événement annulé : aucun billet ne peut plus être émis.');
   if (ev.status === 'completed') throw new HttpError(400, 'Événement terminé : vente fermée.');
   if (endsAtOf(ev) < Date.now()) throw new HttpError(409, 'Heure de fin de l\'événement dépassée : vente fermée.');
@@ -1160,6 +1168,7 @@ export function scan(db, u, body, opts = {}) {
   if (u.role === 'organizer' && !canManageEvent(u, db.events.find(e => e.id === pass.eventId))) {
     throw new HttpError(403, 'Ce billet appartient à un autre organisateur.');
   }
+  if (u.role === 'organizer' && isEventSealed(db, db.events.find(e => e.id === pass.eventId))) throw new HttpError(403, SEALED_MESSAGE);
   if (sig !== null && !verifyPassSignature(db.secret, pass, sig)) {
     log('invalid_unknown', 'Signature du QR invalide : billet falsifié', pass);
     return { outcome: 'not_found' };
@@ -1301,6 +1310,41 @@ export function autoCloseAtOf(db, ev) {
   if (ev.closed || ev.cancelled || ev.archived || ev.autoCloseOff) return null;
   return endsAtOf(ev) + autoCloseGraceMs(db);
 }
+// 3.10.93 : trois rubriques d'événements — « en cours » (en direct, ou dans 14 jours au plus), « à venir » (dans plus de
+// 14 jours), « passés » (heure de fin dépassée, ou événement clos). Même règle que l'interface (src/utils/eventPhase.ts).
+export const UPCOMING_FAR_DAYS = 14;
+export function eventPhaseOf(ev, now = Date.now()) {
+  if (ev.closed || ev.status === 'completed' || endsAtOf(ev) < now) return 'past';
+  return Date.parse(ev.eventDate) - now > UPCOMING_FAR_DAYS * 86400_000 ? 'upcoming' : 'ongoing';
+}
+/**
+ * 3.10.93 : un événement passé reste dans l'historique mais n'est plus accessible qu'à l'équipe de validation
+ * (administrateur, Chef d'entreprise, Responsable commercial, Admin financier). Il est « scellé » pour les
+ * organisateurs et les agents dès qu'il est clos, ou une fois écoulé le délai de clôture automatique après sa fin
+ * (6 h par défaut) : ce délai laisse à l'organisateur le temps de signaler la fin et de relever ses chiffres.
+ * Exception : fin non encore signalée sur un événement dont la clôture automatique est suspendue — l'organisateur
+ * doit pouvoir la signaler (sinon aucun reversement).
+ */
+export function isEventSealed(db, ev, now = Date.now()) {
+  if (!ev) return false;
+  if (ev.closed) return true;
+  if (ev.autoCloseOff && !ev.endSignaled) return false;
+  return endsAtOf(ev) + autoCloseGraceMs(db) < now;
+}
+/** Qui peut lire le détail d'un événement (billets, scans, commandes, rapports) : l'équipe toujours ; organisateur et agent tant qu'il n'est pas scellé. */
+export function canViewEventDetails(db, u, ev, now = Date.now()) {
+  if (!u || !ev) return false;
+  if (isAdmin(u) || isTeam(u)) return true;
+  if (u.role === 'organizer' && ev.ownerId !== u.id) return false;
+  return !isEventSealed(db, ev, now);
+}
+export const SEALED_MESSAGE = 'Événement passé : son historique est réservé à l\'équipe de validation (administrateur, Chef d\'entreprise, Responsable commercial, Admin financier).';
+/** Fiche réduite d'un événement scellé (organisateur) : de quoi l'identifier dans ses reversements, rien d'autre. */
+const sealedStub = e => ({
+  id: e.id, code: e.code, title: e.title, eventDate: e.eventDate, endsAt: new Date(endsAtOf(e)).toISOString(), venue: e.venue, city: e.city, category: e.category,
+  organizerName: e.organizerName, ownerId: e.ownerId, status: e.status, approval: e.approval, plan: e.plan, commissionRatePercent: e.commissionRatePercent,
+  closed: e.closed, endSignaled: e.endSignaled, cancelled: e.cancelled, onlineSale: false, tiers: [], gates: [], sealed: true,
+});
 /** Valide l'heure de fin par rapport au début : après le début, 14 jours au plus. */
 export function parseEndsAt(value, startMs) {
   const d = new Date(value);
@@ -3125,6 +3169,7 @@ export function eventDossier(db, u, eventId) {
   const ev = findEvent(db, eventId);
   if (u.role === 'organizer' && ev.ownerId !== u.id) throw new HttpError(403, 'Vous ne pouvez ouvrir que le dossier de vos événements.');
   if (u.role === 'organizer' && organizerStatusOf(u) !== 'approved') throw new HttpError(403, organizerStatusOf(u) === 'suspended' ? 'Compte organisateur suspendu : dossier indisponible, contactez l\'administrateur.' : 'Compte organisateur pas encore validé par l\'administrateur : dossier indisponible.');
+  if (u.role === 'organizer' && isEventSealed(db, ev)) throw new HttpError(403, SEALED_MESSAGE);
   const admins = adminIds(db);
   const now = Date.now();
   const money = x => round2(x);

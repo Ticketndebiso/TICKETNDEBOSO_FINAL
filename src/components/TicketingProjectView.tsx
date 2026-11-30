@@ -1,4 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { EventPhaseTabs } from './EventPhaseTabs';
+import { SealedCard } from './TeamEventsView';
+import { PHASES, firstFilledPhase, splitByPhase, type EventPhase } from '../utils/eventPhase';
 import {
   AlertCircle,
   AlertTriangle,
@@ -96,6 +99,8 @@ export type SubTab =
 
 interface TicketingProjectViewProps {
   events: TicketingEvent[];
+  /** 3.10.93 : événements passés « scellés » de l'organisateur (fiches réduites), affichés verrouillés dans la rubrique « Passés ». */
+  sealedEvents?: TicketingEvent[];
   passes: EventTicketPass[];
   batches?: TicketBatchRange[];
   accessLogs: AccessLogEntry[];
@@ -271,6 +276,7 @@ const RAILS: FintechRail[] = [
 
 export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   events,
+  sealedEvents,
   passes,
   accessLogs,
   organizerPayouts,
@@ -474,6 +480,10 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
   const [evtPlan, setEvtPlan] = useState('online');
   const planPercent = plans.find(p => p.id === evtPlan)?.percent ?? defaultCommissionPercent;
   const isAdminUser = currentUserSession.role === 'admin';
+  // 3.10.93 : trois rubriques — En cours · À venir (+ de 14 jours) · Passés.
+  const [phaseView, setPhaseView] = useState<EventPhase | null>(null);
+  const phaseGroups = useMemo(() => splitByPhase([...events, ...(sealedEvents || [])], Date.now()), [events, sealedEvents]);
+  const phase: EventPhase = phaseView ?? firstFilledPhase(phaseGroups);
   const [evtCustomCommission, setEvtCustomCommission] = useState('10.0');
 
   // Purchase Modal with Mobile Money processing state
@@ -1210,8 +1220,14 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
             </button>
           </div>
 
+          <EventPhaseTabs value={phase} onChange={setPhaseView} pastLocked={!isAdminUser}
+            counts={{ ongoing: phaseGroups.ongoing.length, upcoming: phaseGroups.upcoming.length, past: phaseGroups.past.length }} />
+          {phaseGroups[phase].length === 0 && (
+            <p className="rounded-xl border-2 border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">{PHASES.find(x => x.key === phase)?.empty}</p>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {events.map((ev) => {
+            {phaseGroups[phase].map((ev) => {
+              if (ev.sealed) return <SealedCard key={ev.id} e={ev} />;
               const totalCap = ev.tiers.reduce((s, t) => s + t.capacity, 0);
               const totalSold = ev.tiers.reduce((s, t) => s + t.sold, 0);
               const fillPct = Math.min(100, Math.round((totalSold / totalCap) * 100));

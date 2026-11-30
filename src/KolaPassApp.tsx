@@ -50,7 +50,7 @@ function tabsFor(role: StaffRole, counts: { batches: number; passes: number; log
     { id: 'logs', label: `Journal des scans (${counts.logs})`, roles: ['admin', 'organizer', 'agent'] },
     { id: 'organizers', label: 'Reversements', roles: ['admin', 'organizer'] },
     { id: 'finance', label: role === 'admin' ? 'Finance (reversements)' : 'Tableau de bord financier', roles: ['ceo', 'commercial', 'finance', 'admin'] },
-    { id: 'team-events', label: role === 'admin' || role === 'organizer' ? 'Dossiers des événements' : 'Événements en cours et passés', roles: ['ceo', 'commercial', 'finance', 'admin', 'organizer'] },
+    { id: 'team-events', label: role === 'admin' || role === 'organizer' ? 'Dossiers des événements' : 'Événements : en cours, à venir, passés', roles: ['ceo', 'commercial', 'finance', 'admin', 'organizer'] },
     { id: 'analytics', label: 'Analyse et objectifs', roles: ['ceo', 'admin'] },
     { id: 'reports', label: 'Rapports et impressions', roles: ['admin', 'organizer', 'ceo', 'commercial', 'finance'] },
     { id: 'monetization', label: 'Rentabilité', roles: ['admin'] },
@@ -329,7 +329,8 @@ export const KolaPassApp: React.FC = () => {
           }} />
         ) : (
           <TicketingProjectView
-            events={state.events}
+            events={state.events.filter(e => !e.sealed)}
+            sealedEvents={state.events.filter(e => e.sealed)}
             passes={state.passes}
             batches={state.batches}
             accessLogs={state.logs}

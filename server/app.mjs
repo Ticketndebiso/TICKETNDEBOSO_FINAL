@@ -10,7 +10,7 @@ import {
   burnTime, encryptBuffer, hasDataKey, hashPassword, hashToken, needsRehash, newToken, passwordProblem, safeEqual, sealSecret, temporaryPassword, verifyPassword, ServerBusyError,
 } from './auth.mjs';
 import {
-  CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, autoCloseAtOf, autoCloseEvents, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, createEvent, createOrder, decidePayout, expireOrders, failOrder,
+  CLIENT, HttpError, PRIVACY_VERSION, ROLES, agentPassView, anonymizeClient, applyRetention, autoCloseAtOf, autoCloseEvents, retentionDue, exportPersonalData, audit, brandOf, canManageEvent, canViewEventDetails, createEvent, createOrder, decidePayout, expireOrders, failOrder,
   generateBatch, scanSummary, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
   cancelEvent, cancelInvitation, createInvitations, setInvitationsTab, INVITATION_TEMPLATES, invitationCardOf, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, setPublishFee, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
@@ -751,10 +751,11 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const id = orderMatch[1];
       const found = store.read().orders?.find(x => x.id === id);
       const ev = found && store.read().events.find(e => e.id === found.eventId);
-      if (!found || (found.userId !== user.id && !canManageEvent(user, ev))) throw new HttpError(404, 'Commande introuvable.');
+      const mayManage = !!ev && canManageEvent(user, ev) && canViewEventDetails(store.read(), user, ev); // 3.10.93 : plus d'accès organisateur aux commandes d'un événement passé
+      if (!found || (found.userId !== user.id && !mayManage)) throw new HttpError(404, 'Commande introuvable.');
       if (orderMatch[2] === '/check' && m === 'POST') {
         // Vérification manuelle par le personnel (paiement reçu tardivement, retour FlexPay perdu…).
-        if (!canManageEvent(user, ev)) throw new HttpError(403, 'Réservé à l\'organisateur ou à l\'administrateur.');
+        if (!mayManage) throw new HttpError(403, 'Réservé à l\'organisateur ou à l\'administrateur.');
         const o = await refreshOrder(id, { manual: true });
         return send(res, 200, { order: orderView(store.read(), o) });
       }
@@ -1462,7 +1463,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const evOf = id => store.read().events.find(e => e.id === id);
       const ok = scanHub.attach(req, res, user, {
         full: user.role !== 'agent',
-        canSee: id => user.role !== 'organizer' || canManageEvent(user, evOf(id)),
+        canSee: id => (user.role !== 'organizer' || canManageEvent(user, evOf(id))) && (user.role === 'admin' || canViewEventDetails(store.read(), user, evOf(id))),
         valid: () => { const x = store.read().sessions.find(z => z.tokenHash === s.tokenHash); const uu = x && store.read().users.find(z => z.id === x.userId); return !!(uu && uu.active); },
       });
       if (!ok) throw new HttpError(503, 'Trop de connexions temps réel : la synchronisation périodique prend le relais.');
