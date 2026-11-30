@@ -26,8 +26,12 @@ import { KycReviewView } from './components/KycReviewView';
 import { InvitationsView } from './components/InvitationsView';
 import { DuesSection } from './components/DuesSection';
 import { formatMoney } from './utils/format';
+import { GroupedNav } from './components/GroupedNav';
+import { CeoDashboard } from './components/CeoDashboard';
+import { AtRiskPanel, ObjectivesPanel, TreasuryPanel } from './components/DirectionPanels';
+import { tabBadges } from './utils/todo';
 
-type Tab = SubTab | 'admin' | 'audit' | 'kyc' | 'invitations' | 'inv-revenue' | 'orders' | 'dashboard' | 'finance' | 'team-events' | 'analytics' | 'reports';
+type Tab = SubTab | 'admin' | 'audit' | 'kyc' | 'invitations' | 'inv-revenue' | 'orders' | 'dashboard' | 'finance' | 'team-events' | 'analytics' | 'reports' | 'ceo-home';
 type StaffRole = Exclude<ServerUser['role'], 'client'>;
 
 const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de contrôle', ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', finance: 'Admin financier' } as const;
@@ -35,6 +39,7 @@ const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 
 /** Onglets visibles selon le rôle. */
 function tabsFor(role: StaffRole, counts: { batches: number; passes: number; logs: number; orders?: number }) {
   const all: Array<{ id: Tab; label: string; roles: StaffRole[] }> = [
+    { id: 'ceo-home', label: 'Tableau de bord', roles: ['ceo'] },
     { id: 'dashboard', label: 'Tableau de bord', roles: ['admin', 'organizer'] },
     { id: 'events', label: 'Événements & Vente', roles: ['admin', 'organizer'] },
     { id: 'orders', label: `Ventes en ligne${counts.orders ? ` (${counts.orders})` : ''}`, roles: ['admin', 'organizer'] },
@@ -216,8 +221,11 @@ export const KolaPassApp: React.FC = () => {
   if (!state || !storeSettings || !session) return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Chargement des données…</div>;
 
   const pending = user.role === 'admin' ? pendingCounts(state) : null;
+  // 3.10.93 : onglets regroupés par thème ; une pastille indique ce qui attend une action.
+  const badges = tabBadges(state, user, pending?.total || 0);
   const tabs = tabsFor(user.role, { batches: state.batches.length, passes: state.passes.length, logs: state.logs.length, orders: state.orderStats?.paid })
-    .map(t => (t.id === 'admin' && pending?.total ? { ...t, label: `${t.label} (${pending.total} à traiter)` } : t));
+    .map(t => ({ ...t, badge: badges[t.id] || 0 }));
+  const moneyFmt = (n: number) => formatMoney(n, currency, state.settings.rates);
   const organizers = state.users.filter(u => u.role === 'organizer' && u.active).map(u => ({ id: u.id, name: u.name, phone: u.phone }));
 
   return (
@@ -247,14 +255,7 @@ export const KolaPassApp: React.FC = () => {
         </div>
       </header>
 
-      <nav aria-label="Navigation principale" className="flex items-center gap-1.5 overflow-x-auto border-b-2 border-slate-300 bg-slate-100 px-3 py-2">
-        {tabs.map(t => (
-          <button key={t.id} type="button" onClick={() => setTab(t.id)}
-            className={`rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap border transition-all ${tab === t.id ? 'border-slate-800 bg-slate-800 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-200'}`}>
-            {t.label}
-          </button>
-        ))}
-      </nav>
+      <GroupedNav tabs={tabs} active={tab} onSelect={id => setTab(id as Tab)} />
 
       <main className="flex-1 mx-auto w-full max-w-[1400px] px-3 sm:px-6 py-6">
         {tab === 'dashboard' && user.role === 'organizer' && <div className="mb-5"><OrganizerAccountPanel user={user} onUserChange={setUser} plans={state.settings.plans || []} /></div>}
@@ -265,25 +266,37 @@ export const KolaPassApp: React.FC = () => {
               onSignalEnd={eventId => mutate(() => op('POST', `/api/events/${eventId}/end`), 'Fin de l\'événement signalée : l\'administrateur va le déclarer clos.').catch(() => {})} />
           </div>
         )}
-        {(user.role === 'admin' || user.role === 'ceo') && state.settings.publishFee?.dueNow && tab !== 'inv-revenue' && (
+        {(user.role === 'admin' || user.role === 'ceo') && state.settings.publishFee?.dueNow && tab !== 'inv-revenue' && tab !== 'ceo-home' && (
           <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
             <span>{state.settings.publishFee.windowKind === 'début' ? 'Début' : 'Fin'} de trimestre ({state.settings.publishFee.quarter}) : décidez d'activer ou non le paiement de publication des événements d'hôtes.</span>
             <button type="button" onClick={() => setTab('inv-revenue')} className="rounded bg-amber-700 px-2 py-1 text-white">Décider maintenant</button>
           </div>
         )}
-        {user.role === 'ceo' && state.settings.invitationsTab?.canApprove && tab !== 'inv-revenue' && (
+        {user.role === 'ceo' && state.settings.invitationsTab?.canApprove && tab !== 'inv-revenue' && tab !== 'ceo-home' && (
           <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
             <span>L'administrateur demande la réactivation de l'onglet Invitations du site{state.settings.invitationsTab.pending?.by ? ` (${state.settings.invitationsTab.pending.by})` : ''} : votre validation est nécessaire.</span>
             <button type="button" onClick={() => setTab('inv-revenue')} className="rounded bg-amber-700 px-2 py-1 text-white">Traiter la demande</button>
           </div>
         )}
-        {tab === 'dashboard' ? (
+        {tab === 'ceo-home' && user.role === 'ceo' ? (
+          <CeoDashboard state={state} user={user} money={moneyFmt} onOpen={t => setTab(t)} />
+        ) : tab === 'dashboard' ? (
           <DashboardView
             events={state.events} passes={state.passes} logs={state.logs} orders={state.orders || []}
             orderStats={state.orderStats} payouts={state.payouts} balances={state.balances}
             isAdmin={user.role === 'admin'} displayCurrency={currency} settings={storeSettings}
             onOpen={t => setTab(t)}
             userName={user.name} todo={pending}
+            publishFeeDue={user.role === 'admin' && !!state.settings.publishFee?.dueNow}
+            extra={user.role === 'admin' && state.analytics ? (
+              <div className="space-y-3">
+                <ObjectivesPanel analytics={state.analytics} money={moneyFmt} onOpen={t => setTab(t)} />
+                <div className="grid gap-3 [&>*]:min-w-0 lg:grid-cols-2">
+                  <TreasuryPanel state={state} money={moneyFmt} onOpen={t => setTab(t)} />
+                  <AtRiskPanel analytics={state.analytics} money={moneyFmt} onOpen={t => setTab(t)} />
+                </div>
+              </div>
+            ) : undefined}
             organizersCount={user.role === 'admin' ? { approved: state.users.filter(u => u.role === 'organizer' && u.active && (u.organizerStatus || 'approved') === 'approved').length, total: state.users.filter(u => u.role === 'organizer').length } : undefined}
           />
         ) : tab === 'finance' ? (

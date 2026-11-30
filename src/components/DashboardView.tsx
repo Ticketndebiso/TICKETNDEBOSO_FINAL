@@ -35,16 +35,20 @@ interface Props {
   testMode?: boolean;
   displayCurrency: CurrencyCode;
   settings: StoreSettings;
-  onOpen: (tab: 'events' | 'orders' | 'logs' | 'organizers' | 'admin' | 'scanner' | 'finance') => void;
+  onOpen: (tab: 'events' | 'orders' | 'logs' | 'organizers' | 'admin' | 'scanner' | 'finance' | 'inv-revenue') => void;
   /** Prénom affiché dans l'en-tête. */
   userName?: string;
   /** Administrateur : ce qui attend une décision (organisateurs, coordonnées, messages). */
   todo?: { organizers: number; payouts: number; messages: number; total: number } | null;
   /** Administrateur : nombre d'organisateurs (validés / total). */
   organizersCount?: { approved: number; total: number };
+  /** Administrateur : décision trimestrielle sur le paiement de publication à prendre. */
+  publishFeeDue?: boolean;
+  /** 3.10.93 : blocs de pilotage (objectifs, trésorerie, événements à surveiller) insérés sous les chiffres clés. */
+  extra?: React.ReactNode;
 }
 
-export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, orderStats, payouts, balances, isAdmin, displayCurrency, settings, onOpen, userName, todo, organizersCount }) => {
+export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, orderStats, payouts, balances, isAdmin, displayCurrency, settings, onOpen, userName, todo, organizersCount, publishFeeDue, extra }) => {
   // Visiteurs du site (administrateur) : aujourd'hui, semaine, mois.
   const [visits, setVisits] = useState<{ today: number; week: number; month: number } | null>(null);
   useEffect(() => {
@@ -166,6 +170,8 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
     { n: pendingPayouts.length, label: 'reversement(s) en validation', icon: <Banknote className="h-5 w-5" />, go: () => onOpen('finance') },
     { n: todo.messages, label: 'message(s) de contact', icon: <MessageSquare className="h-5 w-5" />, go: () => onOpen('admin') },
     { n: d.refund.length, label: 'paiement(s) à rembourser', icon: <ShieldAlert className="h-5 w-5" />, go: () => onOpen('orders') },
+    { n: toClose.length, label: 'événement(s) à déclarer clos', icon: <CalendarDays className="h-5 w-5" />, go: () => onOpen('finance') },
+    { n: publishFeeDue ? 1 : 0, label: 'décision trimestrielle : paiement de publication', icon: <Coins className="h-5 w-5" />, go: () => onOpen('inv-revenue') },
   ].filter(x => x.n > 0) : [];
 
   return (
@@ -270,6 +276,8 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
           ? <KpiCard small icon={<Users className="h-4 w-4" />} tone="slate" label="Visiteurs du site" value={compact(visits.today)} sub={`aujourd'hui · ${compact(visits.week)} cette semaine · ${compact(visits.month)} ce mois-ci`} />
           : <KpiCard small icon={<BadgeCheck className="h-4 w-4" />} tone="slate" label="Commandes en ligne (total)" value={compact(orderStats?.paid ?? 0)} sub={`${orderStats?.tickets ?? 0} billet(s) émis en ligne`} onClick={() => onOpen('orders')} />}
       </div>
+
+      {extra}
 
       {/* Tendances */}
       <div className="grid gap-3 [&>*]:min-w-0 lg:grid-cols-[1.6fr_1fr]">

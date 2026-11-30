@@ -684,3 +684,25 @@ Le plan de la phase de test se trouve dans [docs/PHASE_TEST.md](docs/PHASE_TEST.
 **Modèles et parcours.** Trois modèles ajoutés (baptême/communion, inauguration, retrouvailles de famille) et un décor, une police et une occasion pour chacun des neuf modèles du personnel. La page de l'invité utilise désormais la même carte riche que les hôtes. La création suit cinq étapes en langage simple (événement, modèle par occasion, photo, invités ajoutés un par un ou collés en liste, envoi) avec aperçu en direct de la vraie carte ; le message WhatsApp est prêt et reste modifiable.
 
 Tests : `npm run test:invitations-interrupteur` (74 vérifications).
+
+## Navigation groupée et tableaux de bord de direction (3.10.93)
+
+**Navigation à deux niveaux.** La longue barre d'onglets est remplacée par des **rubriques** (rangée du haut) et, dessous, les **sections** de la rubrique active. Une pastille orange indique ce qui attend une action, sur la rubrique et sur la section.
+
+| Rubrique | Sections |
+|---|---|
+| Pilotage | Tableau de bord · Analyse et objectifs · Rapports et impressions |
+| Événements & ventes | Événements & Vente · Ventes en ligne · Plages · Dossiers / Événements en cours et passés |
+| Accès & billets | Portique (scan) · Billets · Journal des scans |
+| Invitations | Invitations offertes · Revenus invitations |
+| Argent | Finance / Reversements · Rentabilité |
+| Contrôle & sécurité | KYC des hôtes · Journal d'audit |
+| Administration | Administration |
+
+Chaque rôle ne voit que les rubriques où il a au moins une section ; une rubrique à une seule section l'ouvre directement ; un seul groupe (agent de contrôle) → seule la rangée des sections s'affiche. Les identifiants d'onglets sont inchangés. Fichiers : `src/utils/navGroups.ts` (règles de regroupement), `src/components/GroupedNav.tsx`, `src/utils/todo.ts` (pastilles).
+
+**Tableau de bord du Chef d'entreprise** (nouvel onglet d'ouverture) : « À décider maintenant » (reversements à confirmer, membres d'équipe, réactivation de l'onglet Invitations, décision trimestrielle, événements à risque), objectifs du mois / trimestre / année avec projection, ventes sur douze mois et prévision, événements à surveiller, trésorerie, raccourcis. Données agrégées, aucune donnée d'acheteur.
+
+**Tableau de bord de l'administrateur** : « À traiter » complété (événements à déclarer clos, décision trimestrielle) et trois blocs de pilotage sous les chiffres clés (objectifs, trésorerie, événements à surveiller). Le compteur « à traiter » n'est plus collé dans le libellé de l'onglet Administration : c'est une pastille.
+
+Tests : `npm run test:navigation-groupee` (32 vérifications).
