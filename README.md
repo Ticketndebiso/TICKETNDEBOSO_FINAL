@@ -523,7 +523,7 @@ Audit de la volatilité des données, avec des pannes réellement provoquées, e
   - copie miroir.
 - **Votre propre base MySQL** : connexion chiffrée (`MYSQL_SSL`, `MYSQL_SSL_CA`), assistant d'installation et installation sans Docker.
 
-> Les anciens écrans caisse pharmacie/salon, stock et KolaPay (`src/App.tsx`) restent dans le dépôt mais ne sont pas utilisés.
+> Les anciens écrans caisse pharmacie/salon, stock et KolaPay (`src/App.tsx` et ses composants, environ 11 200 lignes) ont été **retirés du code en 3.10.93** : ils n'étaient jamais chargés. Ils restent consultables dans l'historique Git (commit précédant « Retrait du code inutilisé »).
 
 ## Rôles
 
@@ -727,3 +727,25 @@ La règle est la même côté serveur (`eventPhaseOf`, `server/kolapass.mjs`) et
 - Les agents ne reçoivent plus les listes de billets des événements scellés.
 
 Tests : `npm run test:evenements-phases` (48 vérifications) ; `dossier-evenement` adapté (le dossier d'un événement clos est désormais fermé à l'organisateur).
+
+## Mesure de charge et gros volumes (3.10.93)
+
+`node server/outils/charge.mjs` mesure, sur un serveur réel avec stockage **fichier durable** (écriture forcée sur disque à chaque opération), la génération de plages, les ventes au guichet, les scans au portique et le poids de l'état envoyé aux écrans. Réglages : `CHARGE_BILLETS` (20 000), `CHARGE_VENTES` (2 000), `CHARGE_SCANS` (2 000), `CHARGE_CONCURRENCE` (40). Tout est créé dans un dossier temporaire supprimé à la fin ; aucune donnée réelle n'est touchée.
+
+Résultats relevés le 2 décembre 2026 (machine de test à 2 cœurs, serveur et simulateur de postes sur la même machine : les chiffres sont donc plutôt pessimistes ; ils ne remplacent pas un essai sur le serveur de production) :
+
+| Opération | Débit | Médiane | p95 |
+|---|---|---|---|
+| Vente au guichet, une par une | 8 à 16 /s | 60 à 110 ms | 90 à 170 ms |
+| Vente au guichet, 20 postes simultanés | 350 à 600 /s | 40 à 55 ms | 75 ms |
+| Scan d'entrée, plusieurs postes | 240 à 750 /s | 30 à 180 ms | 110 à 330 ms |
+| Scan d'un billet déjà utilisé (refus) | 320 à 1 000 /s | 30 à 125 ms | 150 à 350 ms |
+
+Le goulot n'est pas l'écriture mais l'**état envoyé aux écrans** : environ 0,7 Ko par billet. Coût de construction côté serveur (bloquant, une fois par vue et par version) : environ 155 ms à 20 000 billets, 360 ms à 50 000, 0,9 s à 100 000 ; rechargement de la base au démarrage : environ 0,5 s à 22 000 billets.
+
+Mesures prises en 3.10.93 :
+- **Rafraîchissement automatique espacé** : 5 s, 15 s au-delà de 5 000 billets, 30 s au-delà de 30 000.
+- **Plafond de reconstruction** : au-delà de 6 Mo d'état, les rafraîchissements automatiques (`?since=`) réutilisent la vue calculée il y a moins de 4 s ; une demande explicite (après une action de l'utilisateur) reste toujours à jour. Réglable dans `createApp({ stateThrottle: { bytes, ms } })`.
+- Test : `npm run test:etat-gros-volume`.
+
+Au-delà de 50 000 billets sur un même serveur, prévoir la **pagination de la liste des billets** (non faite : elle change l'interface et ne peut être validée sans compilation).

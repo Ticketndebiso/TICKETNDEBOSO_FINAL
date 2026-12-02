@@ -11,7 +11,7 @@ Ticket Nde Biso (TNB) vend des billets et contrôle l'entrée et les paiements d
 | Élément | Choix technique |
 | --- | --- |
 | Serveur | Node 20 ou plus, sans framework (`server/*.mjs`), API JSON + fichiers statiques ; 9 575 lignes |
-| Interface | React 19, Vite, Tailwind 4, TypeScript ; 49 composants, environ 24 000 lignes avec `App.tsx` ; la compilation ne vérifie pas les types |
+| Interface | React 19, Vite, Tailwind 4, TypeScript ; environ 44 composants, environ 17 900 lignes (l'ancien code caisse/stock a été retiré en 3.10.93) ; la compilation ne vérifie pas les types |
 | Application Android | Kotlin, CameraX et ML Kit ; 1 013 lignes ; scan des agents |
 | Stockage | MySQL/MariaDB en production ; fichiers JSON en démonstration ou secours |
 | Paiement | Mobile Money uniquement (M-Pesa, Orange Money, Airtel Money) via FlexPay ; rappels jamais crus sur parole (jeton HMAC par commande) |
@@ -45,8 +45,8 @@ Ticket Nde Biso (TNB) vend des billets et contrôle l'entrée et les paiements d
 | Couche | Public concerné | Écrans principaux |
 | --- | --- | --- |
 | Site public | Visiteurs, acheteurs, invités | Accueil et événements (`PublicSite`), page d'un événement (`PublicTicket`), paiement (`CheckoutModal`), tarifs, invitations sans compte, confirmation de présence (`RsvpPage`), confidentialité |
-| Espaces connectés | Clients, hôtes, organisateurs | `ClientPortal`, `BuyerPortalView`, `HostSpace`, `OrganizerSpace`, vérification de compte, KYC |
-| Personnel et administration | Admin, agents, chef d'entreprise, commercial, finance | `AdminPanel`, `AdminControl`, `PosTerminalView`, `DashboardView`, `FinanceView`, `CeoAnalyticsView`, `KycReviewView`, `AuditView`, `BackupPanel`, `ReportsView` |
+| Espaces connectés | Clients, hôtes, organisateurs | `ClientPortal`, `HostSpace`, `OrganizerSpace`, vérification de compte, KYC |
+| Personnel et administration | Admin, agents, chef d'entreprise, commercial, finance | `AdminPanel`, `AdminControl`, `DashboardView`, `FinanceView`, `CeoAnalyticsView`, `KycReviewView`, `AuditView`, `BackupPanel`, `ReportsView` |
 
 ### 3.1 Site public
 

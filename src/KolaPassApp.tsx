@@ -139,8 +139,8 @@ export const KolaPassApp: React.FC = () => {
   useEffect(() => {
     if (!ready) return;
     refresh(true);
-    // Rafraîchissement toutes les 5 s ; 15 s pour les très gros événements (moins de charge réseau).
-    const t = setInterval(() => refresh(), (state?.passes.length || 0) > 5000 ? 15000 : 5000);
+    // Rafraîchissement toutes les 5 s ; plus espacé pour les très gros volumes (moins de charge réseau et serveur).
+    const t = setInterval(() => refresh(), (state?.passes.length || 0) > 30000 ? 30000 : (state?.passes.length || 0) > 5000 ? 15000 : 5000); // 3.10.93 : 5 s, 15 s au-delà de 5 000 billets, 30 s au-delà de 30 000
     const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };

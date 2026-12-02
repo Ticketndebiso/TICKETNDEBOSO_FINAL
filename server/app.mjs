@@ -66,7 +66,7 @@ const MIME = {
   '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
 
-export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider(), backups = null, require2fa = false, notifier = null, partners = null, googleVerify = null, baseUrl = process.env.PUBLIC_URL || '' }) {
+export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider(), backups = null, require2fa = false, notifier = null, partners = null, googleVerify = null, baseUrl = process.env.PUBLIC_URL || '', stateThrottle = {} }) {
   // Vérification des comptes inscrits en ligne (téléphone des clients ; téléphone et e-mail des organisateurs).
   const verificationOn = !!notifier && notifier.mode !== 'off';
   const mustVerify = u => (verificationOn ? pendingChannels(u) : []);
@@ -110,6 +110,10 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   const visits = createVisitCounter(store);
   const lastCheck = new Map();
   const stateCache = new Map();
+  // 3.10.93 : très gros états (plus de 6 Mo de JSON, soit environ 12 000 billets) — la reconstruction bloque le serveur
+  // (155 ms à 20 000 billets, 0,9 s à 100 000). Les rafraîchissements AUTOMATIQUES (?since=) réutilisent alors la vue
+  // calculée il y a moins de 4 s ; une demande explicite (sans ?since=, après une action de l'utilisateur) reste toujours à jour.
+  const BIG_STATE_BYTES = stateThrottle.bytes ?? 6 * 1048576, BIG_STATE_MS = stateThrottle.ms ?? 4000;
   const summaryCache = new Map();
   // 3.10.93 : flux temps réel des entrées entre portiques.
   const scanHub = createScanHub();
@@ -1443,9 +1447,11 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const scope = user.role === 'agent' ? (premium ? 'agent:premium' : 'agent') : user.role === 'admin' ? 'admin' : user.role === 'organizer' ? `org:${user.id}` : isTeam(user) ? `team:${user.role}` : null;
       if (!scope) return send(res, 200, stateFor(db, user, { premium }));
       let c = stateCache.get(scope);
-      if (!c || c.version !== db.version) {
+      const reuse = !!since && !!c && c.version !== db.version && c.json.length > BIG_STATE_BYTES && Date.now() - c.builtAt < BIG_STATE_MS;
+      if (reuse && since === c.version) return send(res, 200, { unchanged: true, version: since });
+      if (!reuse && (!c || c.version !== db.version)) {
         const json = JSON.stringify(stateFor(db, user, { premium }));
-        c = { version: db.version, json, gz: json.length > 32 * 1024 ? zlib.gzipSync(json, { level: 1 }) : null };
+        c = { version: db.version, json, builtAt: Date.now(), gz: json.length > 32 * 1024 ? zlib.gzipSync(json, { level: 1 }) : null };
         stateCache.set(scope, c);
         if (stateCache.size > 50) stateCache.delete(stateCache.keys().next().value);
       }
