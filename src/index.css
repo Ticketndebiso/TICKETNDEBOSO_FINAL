@@ -19,6 +19,36 @@
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 }
 
+/* 3.10.93 : confort d'usage et adaptation aux téléphones. Tout est dans la couche « components » : les classes Tailwind d'un
+   écran passent toujours devant ces règles. */
+@layer components {
+  /* Les ancres ne se cachent plus sous l'en-tête collant. */
+  html { scroll-padding-top: 8rem; }
+  /* Interactions : pas de zoom involontaire au double toucher, transitions douces, retour visuel au focus. */
+  button, [role="button"], a, select, summary { touch-action: manipulation; }
+  button, a, input, select, textarea { transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, opacity .15s ease; }
+  input:not([type="checkbox"]):not([type="radio"]):focus, select:focus, textarea:focus { box-shadow: 0 0 0 3px rgba(14, 116, 144, 0.18); }
+  button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
+  button:active:not(:disabled) { transform: translateY(0.5px); }
+  /* Défilement horizontal doux des barres d'onglets : barre fine, arrêt sur les éléments. */
+  [aria-label="Navigation principale"] [role="group"], [role="tablist"] { scrollbar-width: thin; scroll-snap-type: x proximity; }
+  [aria-label="Navigation principale"] [role="group"] > *, [role="tablist"] > * { scroll-snap-align: center; flex-shrink: 0; }
+  /* Texte long : jamais de débordement horizontal (noms, adresses e-mail, références). */
+  main h1, main h2, main h3, main p, main li, main td, main th { overflow-wrap: anywhere; }
+  main img, main svg, main video { max-width: 100%; }
+  /* Tableaux : défilement horizontal sur écran étroit au lieu d'élargir la page (sauf s'ils sont déjà dans un conteneur défilant). */
+  @media (max-width: 767px) {
+    main table:not(.scroll-x table) { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  }
+  /* Fenêtres : jamais plus hautes que l'écran (clavier mobile compris), contenu défilant. */
+  .fixed.inset-0 > [class*="max-w-"], .fixed.inset-0 > div > [class*="max-w-"] { max-height: calc(100dvh - 1rem); overflow-y: auto; overscroll-behavior: contain; }
+  /* Écrans tactiles : zones de toucher plus grandes, champs à 16 px (iOS ne zoome plus à la saisie). */
+  @media (pointer: coarse) {
+    button, select, input:not([type="checkbox"]):not([type="radio"]), [role="tab"] { min-height: 2.5rem; }
+    input, select, textarea { font-size: 16px; }
+  }
+}
+
 /* Filigrane 3.0.0 : le logo Ticket Nde Biso, en arrière-plan de toute l'application, à très faible visibilité.
    Le logo est celui que l'administrateur a téléversé (variable --tnb-wm posée par src/lib/watermark.ts) ;
    sinon, le logo intégré /logo-tnb.svg. Il ne gêne ni la lecture ni les clics (pointer-events: none), reste

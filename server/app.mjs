@@ -14,7 +14,7 @@ import {
   generateBatch, scanSummary, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
   cancelEvent, cancelInvitation, createInvitations, setInvitationsTab, INVITATION_TEMPLATES, invitationCardOf, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, setPublishFee, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
-  setBrandLogo, eventDossier, setMomoAccounts, decideMomoChange, reconciliationCsv, reconcileStatement, setEventImage, setMessageHandled, setPayoutInfo, updateDocuments, verifyPayoutInfo,
+  setBrandLogo, eventDossier, setMomoAccounts, decideMomoChange, reconciliationCsv, reconcileStatement, setEventImage, setMessageHandled, chatStart, chatVisitorPost, chatVisitorPoll, chatAdminList, chatAdminReply, chatAdminSet, setPayoutInfo, updateDocuments, verifyPayoutInfo,
   TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, setObjectives, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
 } from './kolapass.mjs';
 import { PaymentError, callbackTokenValid, createPaymentProvider, normalizePhone } from './payments.mjs';
@@ -90,6 +90,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   const accountFails = new Map();
   // Inscriptions de clients par adresse IP (anti-création de comptes en masse).
   const ipSignups = new Map();
+  const chatRate = new Map();
   // Limitation de débit par adresse IP (anti-saturation) : fenêtres d'une minute.
   const ipRate = new Map();
   const RATE = { api: 1200, sensitive: 40, callback: 6000 }; // 2.12.0 : les retours de l'agrégateur ont leur propre plafond (un pic de ventes ne les bloque plus, ni ne bloque les autres requêtes) // un portique entier derrière une même box reste sous 1 200/min
@@ -238,7 +239,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const db = store.read();
       const now = Date.now();
       if (visits.hasPending()) await visits.flush().catch(() => {});
-      for (const m of [lastCheck, ipSignups, ipAttempts, ipRate]) for (const [k, v] of m) if (now - (typeof v === 'number' ? v : v.t) > 3600_000) m.delete(k);
+      for (const m of [lastCheck, ipSignups, ipAttempts, ipRate, chatRate]) for (const [k, v] of m) if (now - (typeof v === 'number' ? v : v.t) > 3600_000) m.delete(k);
       // Toutes les 5 min environ : l'activité des sessions est recopiée dans la base (survit à un redémarrage).
       if (seen.size && Math.floor(now / 30_000) % 10 === 0) {
         await store.quiet(d => { for (const s of d.sessions) { const t = seen.get(s.tokenHash); if (t && t > (s.lastSeen || 0)) s.lastSeen = t; } });
@@ -1052,6 +1053,50 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       return send(res, 201, { ok: true, id: r.id, topics: CONTACT_TOPICS });
     }
 
+    // Chat en direct avec le support (3.10.93). Le visiteur n'a pas de compte : jeton secret renvoyé à l'ouverture.
+    // Limites : 5 conversations par heure et par adresse ; 30 messages par 10 minutes et par conversation ; relevé des
+    // réponses 40 fois par minute et par adresse au plus (le navigateur interroge toutes les 4 s).
+    if (p === '/api/public/chat' && m === 'POST') {
+      const ip = clientIp(req);
+      const k = `chat|${ip}`;
+      const c = ipSignups.get(k) || { n: 0, t: Date.now() };
+      if (Date.now() - c.t > 3600_000) { c.n = 0; c.t = Date.now(); }
+      if (c.n >= 5) throw new HttpError(429, 'Trop de conversations ouvertes depuis cette connexion : réessayez dans une heure, ou appelez-nous.');
+      const body = await readBody(req, 8 * 1024);
+      if (body.website) return send(res, 201, { ok: true });
+      const r = await store.write(d => chatStart(d, body));
+      c.n++; ipSignups.set(k, c);
+      for (const a of store.read().users.filter(u => u.role === 'admin' && u.active !== false && u.email)) {
+        mailTo(a.email, `[${brandOf(store.read().settings).brandName}] Nouveau chat en direct : ${r.name}`, `${r.name} vient d'ouvrir une conversation avec le support. Répondez-lui depuis Administration → Chat.`).catch(() => {});
+      }
+      return send(res, 201, { id: r.id, token: r.token, chat: r.chat });
+    }
+    const chatPub = /^\/api\/public\/chat\/([\w-]{1,60})\/(send|poll)$/.exec(p);
+    if (chatPub && m === 'POST') {
+      const ip = clientIp(req);
+      const body = await readBody(req, 8 * 1024);
+      if (chatPub[2] === 'poll') {
+        const k = `chatpoll|${ip}`;
+        const c = chatRate.get(k) || { n: 0, t: Date.now() };
+        if (Date.now() - c.t > 60_000) { c.n = 0; c.t = Date.now(); }
+        if (++c.n > 40) throw new HttpError(429, 'Trop de relevés : patientez quelques secondes.');
+        chatRate.set(k, c);
+        return send(res, 200, chatVisitorPoll(store.read(), chatPub[1], String(body.token || ''), body.since));
+      }
+      const k = `chatmsg|${chatPub[1]}`;
+      const c = chatRate.get(k) || { n: 0, t: Date.now() };
+      if (Date.now() - c.t > 600_000) { c.n = 0; c.t = Date.now(); }
+      if (c.n >= 30) throw new HttpError(429, 'Trop de messages en peu de temps : patientez quelques minutes.');
+      const r = await store.write(d => chatVisitorPost(d, chatPub[1], String(body.token || ''), body.text));
+      c.n++; chatRate.set(k, c);
+      return send(res, 201, r);
+    }
+    // Administrateur : conversations du chat (relevées toutes les quelques secondes par l'écran « Chat »).
+    if (p === '/api/chats' && m === 'GET') {
+      const { user } = await requireUser(req);
+      return send(res, 200, { chats: chatAdminList(store.read(), user) });
+    }
+
     // Compteur de visiteurs (page d'accueil) : le navigateur renvoie les périodes où il a déjà été compté.
     // Les chiffres sont renvoyés si l'administrateur les affiche sur l'accueil, et toujours à l'administrateur.
     if (p === '/api/public/visit' && m === 'POST') {
@@ -1796,6 +1841,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       ['POST', /^\/api\/events\/([\w-]+)\/end$/, (d, u, b, id) => signalEventEnd(d, u, id), ev => notifyClosure(ev, 'end')],
       ['POST', /^\/api\/events\/([\w-]+)\/close$/, (d, u, b, id) => closeEvent(d, u, id), ev => notifyClosure(ev, 'closed')],
       ['PATCH', /^\/api\/messages\/([\w-]+)$/, (d, u, b, id) => setMessageHandled(d, u, id, b.handled)],
+      ['POST', /^\/api\/chats\/([\w-]+)\/reply$/, (d, u, b, id) => chatAdminReply(d, u, id, b.text)],
+      ['PATCH', /^\/api\/chats\/([\w-]+)$/, (d, u, b, id) => chatAdminSet(d, u, id, b)],
       ['POST', /^\/api\/events$/, (d, u, b) => createEvent(d, u, b)],
       ['PATCH', /^\/api\/events\/([\w-]+)$/, (d, u, b, id) => updateEvent(d, u, id, b)],
       ['POST', /^\/api\/passes\/sell$/, (d, u, b) => ({ passes: sellPasses(d, u, b) })],

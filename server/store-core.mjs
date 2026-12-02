@@ -23,6 +23,7 @@ export const COLLECTION_KEYS = {
   audit: { key: 'id', dir: 'front' },
   media: { key: 'id', dir: 'front' },
   messages: { key: 'id', dir: 'front' },
+  chats: { key: 'id', dir: 'front' }, // 3.10.93 : chat en direct avec le support
   transfers: { key: 'id', dir: 'front' }, // virements internes (commissions vers le compte des commissions)
 };
 

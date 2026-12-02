@@ -234,7 +234,7 @@ export function stateFor(db, u, opts = {}) {
     };
   };
   if (isAdmin(u)) {
-    return { ...staffView(null), refunds: refundsView(db, u), users: db.users.map(publicUser), audit: db.audit.slice(0, 500), messages: (db.messages || []).slice(0, 500), documents: documentsOf(db), treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db), analytics: analyticsOf(db) };
+    return { ...staffView(null), refunds: refundsView(db, u), users: db.users.map(publicUser), audit: db.audit.slice(0, 500), messages: (db.messages || []).slice(0, 500), chatUnread: chatUnreadCount(db), documents: documentsOf(db), treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db), analytics: analyticsOf(db) };
   }
   if (u.role === 'organizer') {
     const mine = new Set(db.events.filter(e => e.ownerId === u.id).map(e => e.id));
@@ -2894,6 +2894,10 @@ export function applyRetention(db, now = Date.now()) {
   const before = (db.messages || []).length;
   if (before) db.messages = db.messages.filter(m => !(Date.parse(m.at) < cutoff));
   n += before - (db.messages || []).length;
+  // Conversations du chat : supprimées après la même durée (depuis le dernier message).
+  const chatsBefore = (db.chats || []).length;
+  if (chatsBefore) db.chats = db.chats.filter(c => !(Date.parse(c.lastAt || c.at) < cutoff));
+  n += chatsBefore - (db.chats || []).length;
   if (n) audit(db, null, 'Conservation des données', `${n} élément(s) anonymisé(s) ou supprimé(s) (plus de ${months} mois)`);
   return n;
 }
@@ -2907,6 +2911,7 @@ export function retentionDue(db, now = Date.now()) {
   if (db.audit.some(a => !a.anonymized && a.action === 'Vente billets' && Date.parse(a.at) < cutoff)) return true;
   if (db.audit.some(a => a.ip && Date.parse(a.at) < cutoff)) return true;
   if ((db.messages || []).some(m => Date.parse(m.at) < cutoff)) return true;
+  if ((db.chats || []).some(c => Date.parse(c.lastAt || c.at) < cutoff)) return true;
   const lastOrder = lastOrderByUser(db);
   return db.users.some(u => u.role === CLIENT && !u.deletedAt && (lastActivity(u, lastOrder) || Infinity) < cutoff);
 }
@@ -3138,6 +3143,97 @@ export function setMessageHandled(db, admin, id, handled) {
   Object.assign(msg, { handled: !!handled, handledBy: handled ? admin.name : undefined, handledAt: handled ? nowIso() : undefined });
   return msg;
 }
+
+// ---------------------------------------------------------------------------
+// Chat en direct avec le support (3.10.93) : le visiteur écrit depuis « Nous contacter », l'administrateur répond.
+// Le visiteur n'a pas de compte : il reçoit un jeton secret (gardé dans son navigateur) ; la base ne garde que son
+// empreinte. Les conversations sont supprimées avec les messages de contact (durée de conservation).
+// ---------------------------------------------------------------------------
+export const CHAT_MAX_TEXT = 1000;
+export const CHAT_MAX_MESSAGES = 300;
+export const CHAT_MAX_CHATS = 1000;
+const chatHash = token => crypto.createHash('sha256').update(String(token || '')).digest('hex');
+function chatTokenOk(chat, token) {
+  if (!chat || !token) return false;
+  const a = Buffer.from(chat.tokenHash, 'hex'), b = Buffer.from(chatHash(token), 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function chatText(v) {
+  const t = String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim();
+  if (t.length < 1) throw new HttpError(400, 'Écrivez votre message.');
+  if (t.length > CHAT_MAX_TEXT) throw new HttpError(400, `Message trop long (${CHAT_MAX_TEXT} caractères au plus).`);
+  return t;
+}
+function pushChat(chat, from, text, by) {
+  if (chat.messages.length >= CHAT_MAX_MESSAGES) throw new HttpError(429, 'Cette conversation est pleine : écrivez-nous par le formulaire ci-dessus ou appelez-nous.');
+  const m = { n: chat.messages.length, from, at: nowIso(), text, ...(by ? { by } : {}) };
+  chat.messages.push(m);
+  chat.lastAt = m.at; chat.lastFrom = from;
+  if (from === 'visitor') chat.unreadAdmin = (chat.unreadAdmin || 0) + 1;
+  return m;
+}
+/** Ce que le visiteur voit : les messages à partir du numéro `since`. */
+function chatPublicView(chat, since = 0) {
+  const s = Math.max(0, Math.floor(Number(since) || 0));
+  return { id: chat.id, status: chat.status, total: chat.messages.length, messages: chat.messages.slice(s).map(m => ({ n: m.n, from: m.from, at: m.at, text: m.text, by: m.from === 'admin' ? 'Support' : undefined })) };
+}
+/** Le visiteur ouvre une conversation (nom + premier message). */
+export function chatStart(db, body) {
+  const name = str(body.name, 80);
+  if (name.length < 2) throw new HttpError(400, 'Indiquez votre nom.');
+  const email = str(body.email, 120);
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Adresse e-mail invalide.');
+  const phone = str(body.phone, 40);
+  const text = chatText(body.text);
+  db.chats ||= [];
+  const token = crypto.randomBytes(24).toString('hex');
+  const chat = { id: newId('chat'), at: nowIso(), name, email: email || undefined, phone: phone || undefined, tokenHash: chatHash(token), status: 'open', messages: [], unreadAdmin: 0, lastAt: nowIso(), lastFrom: 'visitor' };
+  pushChat(chat, 'visitor', text);
+  db.chats.unshift(chat);
+  if (db.chats.length > CHAT_MAX_CHATS) db.chats.length = CHAT_MAX_CHATS;
+  return { id: chat.id, token, name, chat: chatPublicView(chat) };
+}
+/** Le visiteur écrit dans sa conversation. Une conversation close par le support se rouvre. */
+export function chatVisitorPost(db, id, token, textRaw) {
+  const chat = (db.chats || []).find(c => c.id === id);
+  if (!chatTokenOk(chat, token)) throw new HttpError(404, 'Conversation introuvable : démarrez-en une nouvelle.');
+  const text = chatText(textRaw);
+  if (chat.status === 'closed') chat.status = 'open';
+  const m = pushChat(chat, 'visitor', text);
+  return { n: m.n, status: chat.status };
+}
+/** Le visiteur relève les réponses (lecture seule : aucune écriture). */
+export function chatVisitorPoll(db, id, token, since) {
+  const chat = (db.chats || []).find(c => c.id === id);
+  if (!chatTokenOk(chat, token)) throw new HttpError(404, 'Conversation introuvable : démarrez-en une nouvelle.');
+  return chatPublicView(chat, since);
+}
+/** Administrateur : liste des conversations (la plus récente d'abord) ; `id` renvoie le détail d'une seule. */
+export function chatAdminList(db, admin) {
+  requireRole(admin, 'admin');
+  const chats = (db.chats || []).slice().sort((a, b) => (b.lastAt || '').localeCompare(a.lastAt || ''));
+  return chats.slice(0, 200).map(c => ({ id: c.id, at: c.at, name: c.name, email: c.email, phone: c.phone, status: c.status, unreadAdmin: c.unreadAdmin || 0, lastAt: c.lastAt, lastFrom: c.lastFrom, total: c.messages.length, messages: c.messages.slice(-100).map(({ tokenHash, ...m }) => m) }));
+}
+export function chatAdminReply(db, admin, id, textRaw) {
+  requireRole(admin, 'admin');
+  const chat = (db.chats || []).find(c => c.id === id);
+  if (!chat) throw new HttpError(404, 'Conversation introuvable.');
+  const text = chatText(textRaw);
+  pushChat(chat, 'admin', text, admin.name);
+  chat.unreadAdmin = 0;
+  if (chat.status === 'closed') chat.status = 'open';
+  return { id: chat.id };
+}
+export function chatAdminSet(db, admin, id, body) {
+  requireRole(admin, 'admin');
+  const chat = (db.chats || []).find(c => c.id === id);
+  if (!chat) throw new HttpError(404, 'Conversation introuvable.');
+  if (body.read) chat.unreadAdmin = 0;
+  if (body.closed !== undefined) { chat.status = body.closed ? 'closed' : 'open'; if (body.closed) chat.unreadAdmin = 0; }
+  return { id: chat.id, status: chat.status };
+}
+/** Nombre de conversations avec un message du visiteur pas encore lu (pour le badge de l'administrateur). */
+export const chatUnreadCount = db => (db.chats || []).filter(c => (c.unreadAdmin || 0) > 0).length;
 
 /** Administrateur : nouvelle version du contrat et/ou de l'accord de partenariat (à accepter de nouveau). */
 export function updateDocuments(db, admin, body) {

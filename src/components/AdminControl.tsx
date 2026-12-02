@@ -2,13 +2,13 @@
 // comptes (validation, suspension), coordonnées de transfert (vérification), événements (validation avant mise
 // en vente), messages du site, grille tarifaire et coordonnées publiques, contrat et accord de partenariat.
 import React, { useEffect, useMemo, useState } from 'react';
-import { Archive, BadgeCheck, CalendarCheck, FileText, Inbox, Mail, MessageCircle, Phone, Settings2, Users } from 'lucide-react';
+import { Archive, BadgeCheck, CalendarCheck, FileText, Headphones, Inbox, Mail, MessageCircle, Phone, Send, Settings2, Users } from 'lucide-react';
 import { api, ApiError, op, payoutLabel, waNumber, type ServerState, type ServerUser } from '../lib/api';
 import type { EventArchiveSummary, TicketingEvent } from '../types';
 import { loadDocuments } from '../content/documents';
 import { DEFAULT_PLANS } from './PublicSite';
 
-type Section = 'organizers' | 'events' | 'messages' | 'pricing' | 'documents' | 'archives';
+type Section = 'organizers' | 'events' | 'messages' | 'chat' | 'pricing' | 'documents' | 'archives';
 const box = 'rounded-2xl border-2 border-sky-200 bg-white p-5 shadow-xs';
 const btn = 'rounded-lg border-2 px-2.5 py-1 text-xs font-bold disabled:opacity-50';
 const input = 'w-full rounded-lg border-2 border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-800 focus:outline-none';
@@ -19,7 +19,7 @@ export function pendingCounts(state: ServerState) {
   const orgs = state.users.filter(u => u.role === 'organizer');
   const organizers = orgs.filter(u => u.organizerStatus === 'pending' && u.active).length;
   const payouts = orgs.filter(u => u.payoutInfo && !u.payoutInfo.verifiedAt).length;
-  const messages = (state.messages || []).filter(m => !m.handled).length;
+  const messages = (state.messages || []).filter(m => !m.handled).length + (state.chatUnread || 0);
   // Les événements ne sont plus validés un par un : ceux d'un compte en attente sont publiés à la validation du compte.
   return { organizers, payouts, messages, total: organizers + payouts + messages };
 }
@@ -37,7 +37,8 @@ export const AdminControl: React.FC<{ state: ServerState; onChanged: () => void;
   const sections: Array<[Section, string, React.ReactNode, number]> = [
     ['organizers', 'Organisateurs', <Users className="h-4 w-4" />, counts.organizers + counts.payouts],
     ['events', 'Événements des organisateurs', <CalendarCheck className="h-4 w-4" />, 0],
-    ['messages', 'Messages', <Inbox className="h-4 w-4" />, counts.messages],
+    ['messages', 'Messages', <Inbox className="h-4 w-4" />, (state.messages || []).filter(m => !m.handled).length],
+    ['chat', 'Chat en direct', <Headphones className="h-4 w-4" />, state.chatUnread || 0],
     ['pricing', 'Tarifs et contact', <Settings2 className="h-4 w-4" />, 0],
     ['documents', 'Contrat et partenariat', <FileText className="h-4 w-4" />, 0],
     ['archives', 'Archives', <Archive className="h-4 w-4" />, 0],
@@ -58,6 +59,7 @@ export const AdminControl: React.FC<{ state: ServerState; onChanged: () => void;
       {section === 'organizers' && <OrganizersSection state={state} busy={busy} run={run} />}
       {section === 'events' && <EventsSection state={state} busy={busy} run={run} />}
       {section === 'messages' && <MessagesSection state={state} busy={busy} run={run} />}
+      {section === 'chat' && <AdminChat busy={busy} run={run} />}
       {section === 'pricing' && <PricingSettings state={state} busy={busy} run={run} />}
       {section === 'documents' && <DocumentsSettings state={state} busy={busy} run={run} />}
       {section === 'archives' && <ArchivesSection state={state} busy={busy} run={run} />}
@@ -328,6 +330,105 @@ const MessagesSection: React.FC<SectionProps> = ({ state, busy, run }) => {
           </li>
         ))}
       </ul>
+    </div>
+  );
+};
+
+interface ChatMessage { n: number; from: 'visitor' | 'admin'; at: string; text: string; by?: string }
+interface ChatSummary { id: string; at: string; name: string; email?: string; phone?: string; status: 'open' | 'closed'; unreadAdmin: number; lastAt: string; lastFrom: 'visitor' | 'admin'; total: number; messages: ChatMessage[] }
+
+/** Chat en direct : conversations des visiteurs de « Nous contacter », relevées toutes les 4 secondes tant que l'écran est ouvert. */
+const AdminChat: React.FC<{ busy: string | null; run: RunFn }> = ({ busy, run }) => {
+  const [chats, setChats] = useState<ChatSummary[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const logRef = React.useRef<HTMLDivElement>(null);
+  const refresh = React.useCallback(async () => {
+    if (document.hidden) return;
+    try { const r = await api<{ chats: ChatSummary[] }>('GET', '/api/chats'); setChats(r.chats); setError(null); }
+    catch (e) { setError(e instanceof ApiError ? e.message : 'Serveur injoignable.'); }
+    finally { setLoaded(true); }
+  }, []);
+  useEffect(() => {
+    void refresh();
+    const t = setInterval(refresh, 4000);
+    const onVisible = () => { if (!document.hidden) void refresh(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };
+  }, [refresh]);
+  const current = chats.find(c => c.id === openId) || null;
+  // Ouvrir une conversation la marque comme lue ; un message reçu pendant qu'elle est ouverte aussi.
+  useEffect(() => {
+    if (current && current.unreadAdmin > 0) { op('PATCH', `/api/chats/${current.id}`, { read: true }).then(refresh).catch(() => { /* réessayé au prochain relevé */ }); }
+  }, [current?.id, current?.unreadAdmin, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const el = logRef.current; if (el) el.scrollTop = el.scrollHeight; }, [current?.id, current?.total]);
+  const reply = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!current || !text.trim()) return;
+    const t = text;
+    await run(`chat-${current.id}`, async () => { await op('POST', `/api/chats/${current.id}/reply`, { text: t }); setText(''); await refresh(); }, 'Réponse envoyée.');
+  };
+  const unread = chats.filter(c => c.unreadAdmin > 0).length;
+  return (
+    <div className="grid gap-3 lg:grid-cols-[18rem_1fr]">
+      <div className="space-y-2">
+        <p className="text-xs text-slate-600">{unread ? `${unread} conversation(s) avec un message non lu.` : 'Aucun message non lu.'} Mise à jour automatique toutes les 4 secondes.</p>
+        {error && <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-800">{error}</p>}
+        {loaded && !chats.length && <p className="text-sm text-slate-500">Aucune conversation pour le moment. Elles arrivent depuis la page « Nous contacter » du site.</p>}
+        <ul className="max-h-[28rem] space-y-1.5 overflow-y-auto">
+          {chats.map(c => (
+            <li key={c.id}>
+              <button type="button" onClick={() => setOpenId(c.id)} aria-current={openId === c.id ? 'true' : undefined}
+                className={`w-full rounded-xl border-2 p-2.5 text-left text-xs ${openId === c.id ? 'border-slate-900 bg-slate-50' : c.unreadAdmin ? 'border-amber-300 bg-amber-50/60' : 'border-slate-200 bg-white'}`}>
+                <span className="flex items-center justify-between gap-2">
+                  <strong className="truncate text-sm text-slate-950">{c.name}</strong>
+                  {c.unreadAdmin > 0 && <span className="rounded-full bg-amber-400 px-1.5 text-[10px] font-black text-slate-950">{c.unreadAdmin}</span>}
+                </span>
+                <span className="block truncate text-slate-600">{c.messages[c.messages.length - 1]?.text}</span>
+                <span className="block text-[10px] text-slate-500">{fmt(c.lastAt)}{c.status === 'closed' ? ' · close' : ''}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="min-w-0 rounded-2xl border-2 border-slate-200 p-3">
+        {!current ? <p className="py-10 text-center text-sm text-slate-500">Choisissez une conversation.</p> : (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="text-xs">
+                <p className="text-sm font-black text-slate-950">{current.name} <span className="font-normal text-slate-500">· commencée {fmt(current.at)}</span></p>
+                <div className="flex flex-wrap gap-3 font-bold">
+                  {current.email && <a href={`mailto:${current.email}`} className="flex items-center gap-1 underline"><Mail className="h-3.5 w-3.5" /> {current.email}</a>}
+                  {current.phone && <a href={`tel:${current.phone.replace(/\s/g, '')}`} className="flex items-center gap-1 underline"><Phone className="h-3.5 w-3.5" /> {current.phone}</a>}
+                  {current.phone && <a href={`https://wa.me/${waNumber(current.phone)}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-emerald-800 underline"><MessageCircle className="h-3.5 w-3.5" /> WhatsApp</a>}
+                </div>
+              </div>
+              <button type="button" disabled={!!busy} onClick={() => run(`chat-${current.id}`, async () => { await op('PATCH', `/api/chats/${current.id}`, { closed: current.status !== 'closed' }); await refresh(); }, current.status === 'closed' ? 'Conversation rouverte.' : 'Conversation close.')}
+                className={`${btn} ${current.status === 'closed' ? 'border-slate-300 text-slate-700' : 'border-emerald-600 bg-emerald-600 text-white'}`}>{current.status === 'closed' ? 'Rouvrir' : 'Clore la conversation'}</button>
+            </div>
+            <div ref={logRef} role="log" aria-live="polite" className="h-72 space-y-2 overflow-y-auto rounded-xl bg-slate-50 p-3">
+              {current.total > current.messages.length && <p className="text-center text-[11px] text-slate-500">… {current.total - current.messages.length} message(s) plus anciens non affichés</p>}
+              {current.messages.map(m => (
+                <div key={m.n} className={`flex ${m.from === 'admin' ? 'justify-end' : 'justify-start'}`}>
+                  <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${m.from === 'admin' ? 'bg-emerald-700 text-white' : 'border-2 border-slate-200 bg-white text-slate-900'}`}>
+                    <p className={`text-[11px] font-black ${m.from === 'admin' ? 'text-emerald-100' : 'text-slate-500'}`}>{m.from === 'admin' ? (m.by || 'Support') : current.name} · {new Date(m.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</p>
+                    <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <form onSubmit={reply} className="flex items-end gap-2">
+              <label className="sr-only" htmlFor="admin-chat-input">Votre réponse</label>
+              <textarea id="admin-chat-input" rows={2} maxLength={1000} value={text} onChange={e => setText(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void reply(); } }}
+                className={`${input} resize-none`} placeholder="Votre réponse (Entrée pour envoyer). Le visiteur la voit signée « Support TNB »." />
+              <button disabled={!!busy || !text.trim()} aria-label="Envoyer la réponse" className="inline-flex h-10 shrink-0 items-center gap-1 rounded-lg border-2 border-emerald-700 bg-emerald-700 px-3 text-xs font-bold text-white disabled:opacity-50"><Send className="h-4 w-4" /></button>
+            </form>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

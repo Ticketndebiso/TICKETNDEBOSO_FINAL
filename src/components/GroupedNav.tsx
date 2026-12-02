@@ -2,7 +2,7 @@
 // 1) les groupes (Pilotage, Événements & ventes, Accès & billets, Invitations, Argent, …) ;
 // 2) sous le groupe actif, ses onglets. Une pastille orange indique ce qui attend une action.
 // Un seul groupe → seule la rangée des onglets s'affiche. Un groupe à un seul onglet l'ouvre directement.
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { groupOfTab, groupTabs, type NavTab } from '../utils/navGroups';
 
 interface Props {
@@ -17,11 +17,16 @@ const Pill: React.FC<{ n?: number }> = ({ n }) => (n && n > 0
 
 export const GroupedNav: React.FC<Props> = ({ tabs, active, onSelect }) => {
   const groups = useMemo(() => groupTabs(tabs), [tabs]);
+  const navRef = useRef<HTMLElement>(null);
   const current = groupOfTab(groups, active);
   const showGroups = groups.length > 1;
   const showTabs = !!current && (current.tabs.length > 1 || !showGroups);
+  // Téléphone : la rubrique et la section actives sont ramenées au centre de la barre défilante.
+  useEffect(() => {
+    navRef.current?.querySelectorAll<HTMLElement>('[aria-current]').forEach(el => el.scrollIntoView?.({ inline: 'center', block: 'nearest', behavior: 'smooth' }));
+  }, [active, current?.id]);
   return (
-    <nav aria-label="Navigation principale" className="border-b-2 border-slate-300 bg-slate-100" data-testid="grouped-nav">
+    <nav ref={navRef} aria-label="Navigation principale" className="border-b-2 border-slate-300 bg-slate-100" data-testid="grouped-nav">
       {showGroups && (
         <div role="group" aria-label="Rubriques" className="flex items-center gap-1 overflow-x-auto px-3 pt-2">
           {groups.map(g => {

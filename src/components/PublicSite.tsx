@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError, waNumber, type Brand, type PartnerLevel, type Plan, type PublicCatalog, type PublicEvent } from '../lib/api';
 import { cdf, usd } from './CheckoutModal';
+import { SupportChat } from './SupportChat';
 
 export type PublicView = 'home' | 'events' | 'tarifs' | 'contact';
 
@@ -405,6 +406,7 @@ export const ContactSection: React.FC<{ brand: Brand; organizerIntro?: boolean }
   const [form, setForm] = useState({ name: '', email: '', phone: '', topic: organizerIntro ? TOPICS[1] : TOPICS[0], message: '', website: '' });
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [mode, setMode] = useState<'chat' | 'form'>('chat');
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setForm(f => ({ ...f, [k]: e.target.value }));
   const input = 'w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-slate-800 focus:outline-none';
@@ -448,7 +450,11 @@ export const ContactSection: React.FC<{ brand: Brand; organizerIntro?: boolean }
         <p className="flex items-start gap-2 text-xs text-slate-500"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" /> Vos coordonnées servent uniquement à vous répondre ; elles sont supprimées après la durée de conservation prévue par notre <a href="/confidentialite" className="underline">politique de confidentialité</a>.</p>
       </div>
       <div className={`${card} p-5`}>
-        {sent ? (
+        <div className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm font-bold" role="tablist" aria-label="Moyen de nous écrire">
+          <button type="button" role="tab" aria-selected={mode === 'chat'} onClick={() => setMode('chat')} className={`rounded-lg py-1.5 ${mode === 'chat' ? 'bg-white text-emerald-800 shadow-xs' : 'text-slate-600'}`}>Chat en direct</button>
+          <button type="button" role="tab" aria-selected={mode === 'form'} onClick={() => setMode('form')} className={`rounded-lg py-1.5 ${mode === 'form' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600'}`}>Écrire un message</button>
+        </div>
+        {mode === 'chat' ? <SupportChat hours={brand.contactHours} /> : sent ? (
           <div className="space-y-3 py-8 text-center">
             <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" />
             <p className="text-lg font-black text-slate-950">Message envoyé</p>

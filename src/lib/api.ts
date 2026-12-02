@@ -288,6 +288,8 @@ export interface ServerState {
   audit: AuditEntry[];
   /** Administrateur : messages du formulaire « Nous contacter ». */
   messages?: ContactMessage[];
+  /** Administrateur : conversations du chat en direct dont le dernier message du visiteur n'est pas lu. */
+  chatUnread?: number;
   /** Administrateur : version en vigueur du contrat et de l'accord de partenariat. */
   documents?: { version: string; contract: string | null; partnership: string | null; updatedAt: string | null };
   /** Administrateur et équipe : trésorerie, virements des commissions, équipe de validation. */

@@ -27,6 +27,7 @@ import { InvitationsView } from './components/InvitationsView';
 import { DuesSection } from './components/DuesSection';
 import { formatMoney } from './utils/format';
 import { GroupedNav } from './components/GroupedNav';
+import { BackToTop } from './components/BackToTop';
 import { CeoDashboard } from './components/CeoDashboard';
 import { AtRiskPanel, ObjectivesPanel, TreasuryPanel } from './components/DirectionPanels';
 import { tabBadges } from './utils/todo';
@@ -218,7 +219,12 @@ export const KolaPassApp: React.FC = () => {
   if (!user || user.role === 'client') {
     return <ClientPortal user={user} notice={notice} onAuthenticated={u => { setNotice(null); setUser(u); }} onLogout={logout} />;
   }
-  if (!state || !storeSettings || !session) return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Chargement des données…</div>;
+  if (!state || !storeSettings || !session) return (
+    <div className="min-h-screen flex flex-col items-center justify-center gap-3 text-sm text-slate-500" role="status" aria-live="polite">
+      <span className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-rose-700" aria-hidden="true" />
+      Chargement des données…
+    </div>
+  );
 
   const pending = user.role === 'admin' ? pendingCounts(state) : null;
   // 3.10.93 : onglets regroupés par thème ; une pastille indique ce qui attend une action.
@@ -235,7 +241,7 @@ export const KolaPassApp: React.FC = () => {
       <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b-2 border-sky-300 bg-white/95 backdrop-blur-xs px-4 sm:px-6 py-3 shadow-2xs">
         <div className="flex items-center gap-2.5">
           <BrandMark logoUrl={state.settings.logoUrl} logoText={state.settings.logoText} brandName={state.settings.brandName} size={32} />
-          <span className="text-lg font-black text-slate-950">{state.settings.brandName || 'Ticket Nde Biso'}</span>
+          <span className="max-w-[9.5rem] truncate text-base font-black text-slate-950 sm:max-w-none sm:text-lg">{state.settings.brandName || 'Ticket Nde Biso'}</span>
           {state.settings.organizationName && <span className="hidden md:inline text-xs font-semibold text-slate-500">· {state.settings.organizationName}</span>}
           <span className={`hidden sm:inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold ${online ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-amber-400 bg-amber-50 text-amber-900'}`}>
             <span className={`h-2 w-2 rounded-full ${online ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`} />
@@ -247,7 +253,7 @@ export const KolaPassApp: React.FC = () => {
             <option value="USD">USD ($)</option><option value="CDF">CDF (FC)</option>
           </select>
           <div className="relative">
-            <button type="button" onClick={() => setAccountOpen(o => !o)} className="rounded-lg border-2 border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:border-slate-800">
+            <button type="button" onClick={() => setAccountOpen(o => !o)} className="max-w-[11rem] truncate rounded-lg border-2 border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:border-slate-800 sm:max-w-none">
               {user.name} · <span className="text-rose-800">{ROLE_LABEL[user.role]}</span>
             </button>
             {accountOpen && <AccountMenu user={user} onUserChange={setUser} onLogout={logout} onClose={() => setAccountOpen(false)} notify={notify} />}
@@ -255,9 +261,10 @@ export const KolaPassApp: React.FC = () => {
         </div>
       </header>
 
+      {!online && <div role="alert" className="sm:hidden border-b border-amber-400 bg-amber-50 px-4 py-1.5 text-center text-[11px] font-bold text-amber-900">Serveur injoignable — vos données seront rafraîchies dès le retour du réseau.</div>}
       <GroupedNav tabs={tabs} active={tab} onSelect={id => setTab(id as Tab)} />
 
-      <main className="flex-1 mx-auto w-full max-w-[1400px] px-3 sm:px-6 py-6">
+      <main className="flex-1 mx-auto w-full max-w-[1400px] px-3 sm:px-6 py-4 sm:py-6">
         {tab === 'dashboard' && user.role === 'organizer' && <div className="mb-5"><OrganizerAccountPanel user={user} onUserChange={setUser} plans={state.settings.plans || []} /></div>}
         {tab === 'dashboard' && user.role === 'organizer' && state.dues && (
           <div className="mb-5">
@@ -377,7 +384,8 @@ export const KolaPassApp: React.FC = () => {
         )}
       </main>
 
-      <div aria-live="polite" className="fixed bottom-4 right-4 z-50 space-y-2 max-w-sm">
+      <BackToTop />
+      <div aria-live="polite" className="fixed bottom-4 left-4 right-4 z-50 space-y-2 sm:left-auto sm:max-w-sm">
         {toasts.map(t => (
           <div key={t.id} className={`rounded-xl border-2 px-4 py-2.5 text-sm font-semibold shadow-lg ${t.type === 'success' ? 'border-emerald-400 bg-emerald-50 text-emerald-900' : 'border-rose-400 bg-rose-50 text-rose-900'}`}>
             {t.message}

@@ -30,6 +30,7 @@ export const COLLECTIONS = {
   audit: { key: 'id', dir: 'front', cols: { at: ['VARCHAR(40)', '$.at'], action: ['VARCHAR(120)', '$.action'] } },
   media: { key: 'id', dir: 'front', cols: { event_id: ['VARCHAR(80)', '$.eventId'] } },
   messages: { key: 'id', dir: 'front', cols: { at: ['VARCHAR(40)', '$.at'] } },
+  chats: { key: 'id', dir: 'front', cols: { at: ['VARCHAR(40)', '$.at'] } }, // 3.10.93 : chat en direct avec le support
   // Virements des commissions et dépôts des espèces (2.6.0) : absents des tables MySQL avant la 2.9.0.
   transfers: { key: 'id', dir: 'front', cols: { kind: ['VARCHAR(20)', '$.kind'], event_id: ['VARCHAR(80)', '$.eventId'], at: ['VARCHAR(40)', '$.at'] } },
 };

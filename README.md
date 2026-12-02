@@ -749,3 +749,13 @@ Mesures prises en 3.10.93 :
 - Test : `npm run test:etat-gros-volume`.
 
 Au-delà de 50 000 billets sur un même serveur, prévoir la **pagination de la liste des billets** (non faite : elle change l'interface et ne peut être validée sans compilation).
+
+## Chat en direct avec le support (3.10.93)
+
+La page publique **« Nous contacter »** propose deux onglets : **Chat en direct** (par défaut) et **Écrire un message** (le formulaire habituel).
+
+- **Visiteur** : il donne son nom (téléphone ou e-mail facultatifs) et sa question ; le serveur lui remet un **jeton secret** gardé dans son navigateur (la base ne conserve que son empreinte SHA-256). Il retrouve sa conversation à son retour ; les réponses sont relevées toutes les 4 s tant que l'onglet est visible. Les réponses sont signées « Support TNB » (le nom de l'administrateur n'est pas montré).
+- **Administrateur** : Administration → **Contrôle** → **Chat en direct** (liste des conversations, non lus, réponse, clôture/réouverture, liens e-mail / téléphone / WhatsApp). Un e-mail part aux administrateurs à l'ouverture d'une conversation. Le compteur de non lus s'ajoute aux éléments « à traiter » du tableau de bord.
+- **Limites** : 5 conversations par heure et par adresse ; 30 messages par 10 minutes et par conversation ; 1 000 caractères par message ; 300 messages par conversation ; 1 000 conversations conservées ; champ piège anti-robot. Aucun autre rôle (CEO, finance, commercial, organisateur) ne voit le chat.
+- **Vie privée** : les conversations sont supprimées avec les messages de contact après la durée de conservation (24 mois par défaut, Administration → Confidentialité).
+- Test : `npm run test:chat-support`.
