@@ -10,6 +10,7 @@ import {
 import { api, ApiError, waNumber, type Brand, type PartnerLevel, type Plan, type PublicCatalog, type PublicEvent } from '../lib/api';
 import { cdf, usd } from './CheckoutModal';
 import { SupportChat } from './SupportChat';
+import { getCaptchaProof } from '../lib/captcha';
 
 export type PublicView = 'home' | 'events' | 'tarifs' | 'contact';
 
@@ -421,7 +422,7 @@ export const ContactSection: React.FC<{ brand: Brand; organizerIntro?: boolean }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setError(null);
-    try { await api('POST', '/api/public/contact', form); setSent(true); }
+    try { await api('POST', '/api/public/contact', { ...form, captcha: await getCaptchaProof() }); setSent(true); }
     catch (err) { setError(err instanceof ApiError ? err.message : 'Serveur injoignable.'); }
     finally { setBusy(false); }
   };

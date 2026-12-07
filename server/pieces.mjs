@@ -13,6 +13,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { HttpError, audit, isTeam, internals, piecesSummary, assertPiecesForApproval, ESTABLISHMENT_KINDS, IDENTITY_KINDS } from './kolapass.mjs';
 
 export { piecesSummary, assertPiecesForApproval, ESTABLISHMENT_KINDS, IDENTITY_KINDS };
@@ -34,25 +35,103 @@ export const MAX_PIECES_PER_ACCOUNT = 12;
 export const PIECE_REVIEW = ['pending', 'ok', 'refused'];
 const MAGIC = Buffer.from('TNBP1');
 
-/** Type réel d'un fichier d'après sa signature ; null si le format n'est pas accepté. */
+// ---------------------------------------------------------------------------
+// Contrôle du contenu (3.10.93) : un justificatif est un DOCUMENT, jamais un programme.
+// ---------------------------------------------------------------------------
+// Noms PDF qui lancent une action ou emportent un programme : scripts, lancement, fichiers incorporés, formulaires qui
+// envoient des données, ouverture d'un autre fichier, actions déclenchées à l'ouverture, médias actifs.
+// « /JS » et « /AA » ne comptent que suivis de leur valeur (texte, chaîne hexadécimale ou renvoi « 12 0 R ») : dans les données d'une
+// image de 5 Mo, ces 3 octets apparaissent par hasard. Les autres noms sont assez longs pour ne jamais apparaître par hasard.
+const PDF_ACTIVE = /\/(?:JavaScript|Launch|EmbeddedFiles?|RichMedia|XFA|SubmitForm|ImportData|GoToR|GoToE|Movie|Sound|Rendition)(?![\w#])|\/(?:JS|AA)(?=\s*(?:\(|<|\d+\s+\d+\s+R))/;
+const MAX_INFLATED = 60 * 1024 * 1024;
+/** Les noms PDF peuvent s'écrire avec des codes « #4A » (/Java#53cript) : on les remet en clair avant de chercher. */
+const unhashName = t => t.replace(/#([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+
+/** Analyse d'un PDF : texte brut ET flux d'objets compressés (où les PDF modernes cachent leurs dictionnaires). Renvoie un message ou null. */
+export function pdfProblem(buf) {
+  const refuse = 'PDF contenant des scripts, des actions ou des fichiers incorporés : non accepté. Enregistrez-le de nouveau en PDF simple (Imprimer → « Enregistrer au format PDF »).';
+  const text = buf.toString('latin1');
+  const bad = t => PDF_ACTIVE.test(unhashName(t));
+  if (/\/Encrypt(?![\w#])/.test(unhashName(text))) return 'PDF protégé par un mot de passe ou chiffré : il ne peut pas être contrôlé. Enregistrez-le sans protection.';
+  if (bad(text)) return refuse;
+  let i = 0, streams = 0, inflated = 0;
+  while (streams < 4000) {
+    const s = text.indexOf('stream', i);
+    if (s < 0) break;
+    i = s + 6;
+    if (s >= 3 && text.startsWith('end', s - 3)) continue; // « endstream »
+    let b = s + 6;
+    if (text[b] === '\r') b++;
+    if (text[b] !== '\n') continue;
+    b++;
+    const e = text.indexOf('endstream', b);
+    if (e < 0) break;
+    i = e + 9;
+    streams++;
+    const o = text.lastIndexOf('obj', s);
+    const dict = unhashName(text.slice(Math.max(o, s - 3000), s));
+    if (!/\/Type\s*\/ObjStm(?![\w#])/.test(dict)) continue; // images, polices, pages : sans dictionnaires à contrôler
+    if (!/\/FlateDecode|\/Fl(?![\w#])/.test(dict) || /\/Predictor/.test(dict)) return 'PDF dont les objets sont compressés d\'une façon non contrôlable : enregistrez-le de nouveau en PDF simple.';
+    let raw;
+    try { raw = zlib.inflateSync(buf.subarray(b, e), { maxOutputLength: MAX_INFLATED }); } catch { return 'PDF illisible ou piégé (flux d\'objets invalide).'; }
+    inflated += raw.length;
+    if (inflated > MAX_INFLATED * 2) return 'PDF trop volumineux une fois décompressé.';
+    if (bad(raw.toString('latin1'))) return refuse;
+  }
+  return null;
+}
+
+/** Lecture de l'index (répertoire central) d'une archive Office : noms et tailles, sans rien décompresser. */
+function zipEntries(buf) {
+  const from = Math.max(0, buf.length - 66_000);
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= from; i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) return null;
+  const count = buf.readUInt16LE(eocd + 10);
+  let pos = buf.readUInt32LE(eocd + 16);
+  const out = [];
+  for (let n = 0; n < count && out.length <= 6000; n++) {
+    if (pos + 46 > buf.length || buf.readUInt32LE(pos) !== 0x02014b50) return null;
+    const nameLen = buf.readUInt16LE(pos + 28), extra = buf.readUInt16LE(pos + 30), comment = buf.readUInt16LE(pos + 32);
+    out.push({ name: buf.toString('utf8', pos + 46, pos + 46 + nameLen), size: buf.readUInt32LE(pos + 24), packed: buf.readUInt32LE(pos + 20) });
+    pos += 46 + nameLen + extra + comment;
+  }
+  return out;
+}
+
+/** Word (.docx) et Excel (.xlsx) : ni macros, ni objets ou composants incorporés, ni archive piégée. Renvoie { ext, mime } ou { error }. */
+export function officeZipType(buf) {
+  const entries = zipEntries(buf);
+  if (!entries || entries.length > 5000) return { error: 'Document Office illisible ou piégé.' };
+  const names = entries.map(e => e.name.toLowerCase());
+  if (names.some(n => n.includes('..') || n.startsWith('/') || n.includes('\\'))) return { error: 'Document Office piégé (chemins interdits dans l\'archive).' };
+  if (names.some(n => /(^|\/)vbaproject\.bin$|\/embeddings\/|\/activex\/|\.(exe|dll|bat|cmd|ps1|js|vbs|jar|scr|msi)$/.test(n))) return { error: 'Document contenant des macros, des objets incorporés ou des programmes : non accepté. Enregistrez-le sans macros (.docx, .xlsx).' };
+  const total = entries.reduce((sum, e) => sum + e.size, 0), packed = entries.reduce((sum, e) => sum + e.packed, 0);
+  if (total > 300 * 1024 * 1024 || (total > 20 * 1024 * 1024 && total > packed * 200)) return { error: 'Document Office piégé (taille décompressée excessive).' };
+  if (!names.includes('[content_types].xml')) return null;
+  if (names.some(n => n.startsWith('word/'))) return { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx', inline: false };
+  if (names.some(n => n.startsWith('xl/'))) return { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx', inline: false };
+  return null;
+}
+
+/** Type réel d'un fichier d'après sa signature ; null si le format n'est pas accepté ; { error } s'il est refusé pour son contenu. */
 export function detectPieceType(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
   if (buf.subarray(0, 5).toString('latin1') === '%PDF-') {
     // Un PDF qui lance des actions (scripts, programmes) n'est pas un document justificatif.
-    const head = buf.toString('latin1');
-    if (/\/(JavaScript|JS|Launch)\b/.test(head)) return { error: 'PDF contenant des scripts ou des actions : non accepté. Enregistrez-le de nouveau en PDF simple.' };
+    const problem = pdfProblem(buf);
+    if (problem) return { error: problem };
     return { mime: 'application/pdf', ext: 'pdf', inline: false };
   }
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg', inline: true };
   if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { mime: 'image/png', ext: 'png', inline: true };
   if (buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP') return { mime: 'image/webp', ext: 'webp', inline: true };
-  if (buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04) {
-    const s = buf.toString('latin1');
-    if (s.includes('word/')) return { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx', inline: false };
-    if (s.includes('xl/')) return { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx', inline: false };
-    return null;
+  if (buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04) return officeZipType(buf);
+  if (buf.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]))) {
+    // Ancien format Word : les macros y sont stockées dans « Macros » / « _VBA_PROJECT » (noms en UTF-16).
+    if (['_VBA_PROJECT', 'Macros', 'VBA'].some(n => buf.includes(Buffer.from(n, 'utf16le')))) return { error: 'Document Word contenant des macros : non accepté. Enregistrez-le en .docx sans macros, ou en PDF.' };
+    return { mime: 'application/msword', ext: 'doc', inline: false };
   }
-  if (buf.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]))) return { mime: 'application/msword', ext: 'doc', inline: false };
   return null;
 }
 

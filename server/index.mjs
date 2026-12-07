@@ -37,7 +37,9 @@ import { createPaymentProvider } from './payments.mjs';
 import { createNotifier } from './notify.mjs';
 import { createFileStore, loadFileDb, DataFileError } from './store.mjs';
 import { createBackupManager } from './backups.mjs';
-import { hasDataKey, hashPassword, openSecret, sealDatabaseSecrets, temporaryPassword } from './auth.mjs';
+import { hasDataKey, hashPassword, openSecret, previousKeyCount, sealDatabaseSecrets, temporaryPassword } from './auth.mjs';
+import { runRotation } from './rotation.mjs';
+import { captchaFromEnv } from './captcha.mjs';
 import { sealMissing } from './fieldcrypto.mjs';
 import { fixCancelledSold, migrateMobileMoney, stampSoldByAdmin } from './kolapass.mjs';
 import { TEAM_LABEL, TEAM_ROLES, isTeamMemberActive, teamComplete } from './kolapass.mjs';
@@ -53,6 +55,22 @@ const PORT = Number(env.PORT) || 3000;
 const HOST = /^[0-9a-fA-F.:]+$/.test(env.HOST || '') ? env.HOST : '0.0.0.0';
 const DATA_DIR = path.resolve(env.DATA_DIR || './data');
 
+// ----- Réglages de sécurité : SÛRS PAR DÉFAUT (3.10.93) -----
+// Avant : COOKIE_SECURE, TRUST_PROXY et REQUIRE_2FA devaient être posés à la main, sinon le site restait protégé a minima.
+// Maintenant, en exploitation (NODE_ENV=production, comme dans l'image Docker et sur Railway) :
+//   - la double authentification est obligatoire pour l'administration, l'équipe de validation et les organisateurs (REQUIRE_2FA=false pour l'éviter) ;
+//   - le cookie de session est « Secure » dès que la requête arrive en HTTPS (toujours, si PUBLIC_URL est en https) ;
+//   - le proxy est reconnu automatiquement sur Railway ou dès que PUBLIC_URL est en https (TRUST_PROXY=false pour l'éviter).
+// Une valeur « true » ou « false » écrite explicitement l'emporte toujours.
+const flag = (name, dflt) => (env[name] === 'true' ? true : env[name] === 'false' ? false : dflt);
+const onRailway = !!(env.RAILWAY_ENVIRONMENT || env.RAILWAY_PROJECT_ID || env.RAILWAY_PUBLIC_DOMAIN || env.RAILWAY_SERVICE_ID);
+const httpsSite = /^https:\/\//.test(env.PUBLIC_URL || '');
+const REQUIRE_2FA = flag('REQUIRE_2FA', PROD);
+const COOKIE_SECURE = flag('COOKIE_SECURE', PROD && httpsSite);
+const TRUST_PROXY = flag('TRUST_PROXY', onRailway || (PROD && httpsSite));
+// Nombre de proxys de confiance devant le serveur (Railway seul : 1 ; Cloudflare devant Railway : 2).
+const TRUST_PROXY_HOPS = Math.min(5, Math.max(1, Number.parseInt(env.TRUST_PROXY_HOPS, 10) || 1));
+
 // MySQL décrit en plusieurs variables (Synology Container Manager : un seul fichier de configuration partagé
 // avec le conteneur MySQL) : MYSQL_HOST, MYSQL_PORT, MYSQL_DATABASE, MYSQL_USER, MYSQL_PASSWORD.
 if (!env.MYSQL_URL && env.MYSQL_HOST) {
@@ -64,16 +82,16 @@ if (!env.MYSQL_URL && env.MYSQL_HOST) {
 if (STRICT) {
   const problems = [];
   if (!env.SETUP_CODE || env.SETUP_CODE.length < 12 || /^CHANGEZ|remplacez/i.test(env.SETUP_CODE)) problems.push('SETUP_CODE : choisissez un code secret d\'au moins 12 caractères.');
-  if (env.COOKIE_SECURE !== 'true') problems.push('COOKIE_SECURE=true est obligatoire (site en HTTPS).');
+  if (!COOKIE_SECURE) problems.push('Le cookie de session doit être « Secure » : PUBLIC_URL en https (ou COOKIE_SECURE=true), et jamais COOKIE_SECURE=false.');
   if (!/^https:\/\//.test(env.PUBLIC_URL || '')) problems.push('PUBLIC_URL doit être l\'adresse https du site (ex. https://billets.mondomaine.cd).');
   if (!['flexpay', 'off'].includes(env.PAYMENT_PROVIDER)) problems.push('PAYMENT_PROVIDER doit valoir « flexpay » (paiement réel) ou « off » : la simulation est interdite en exploitation.');
   if (env.PAYMENT_PROVIDER === 'flexpay' && env.FLEXPAY_ENV !== 'live') problems.push('FLEXPAY_ENV=live est obligatoire en exploitation (sandbox = argent fictif).');
   if (!env.MYSQL_URL) problems.push('MYSQL_URL est obligatoire en exploitation (base MySQL).');
   // Les comptes qui voient l'argent et les données personnelles doivent avoir la double authentification.
-  if (env.REQUIRE_2FA !== 'true') problems.push('REQUIRE_2FA=true est obligatoire (double authentification des administrateurs et organisateurs).');
+  if (!REQUIRE_2FA) problems.push('REQUIRE_2FA=true est obligatoire (double authentification des administrateurs et organisateurs) : retirez REQUIRE_2FA=false.');
   // En HTTPS, un proxy (Caddy, Synology, Nginx) est forcément devant le serveur : sans TRUST_PROXY, toutes les
   // requêtes semblent venir du proxy et les limites par adresse IP (anti-force brute) ne servent plus à rien.
-  if (env.TRUST_PROXY !== 'true') problems.push('TRUST_PROXY=true est obligatoire (le site est servi en HTTPS derrière un proxy : Caddy, Synology, Nginx).');
+  if (!TRUST_PROXY) problems.push('TRUST_PROXY=true est obligatoire (le site est servi en HTTPS derrière un proxy : Caddy, Synology, Nginx) ; une PUBLIC_URL en https l\'active d\'elle-même : retirez TRUST_PROXY=false.');
   if (!env.TNB_DATA_KEY || env.TNB_DATA_KEY.trim().length < 32 || /CHANGEZ|REMPLAC/i.test(env.TNB_DATA_KEY)) problems.push('TNB_DATA_KEY : clé de chiffrement d\'au moins 32 caractères obligatoire (générez-la avec : openssl rand -hex 32, et gardez-en une copie à part).');
   // Vérification des comptes inscrits en ligne : SMS et e-mail configurés (ou VERIFICATION=off, explicitement).
   problems.push(...createNotifier(env, { strict: true }).problems);
@@ -195,6 +213,14 @@ try {
   const momo = await store.write(d => migrateMobileMoney(d));
   if (momo) console.log(`2.11.0 : ${momo} réglage(s) mis à jour (taux de commission, comptes bancaires retirés).`);
 }
+// ----- Rotation de TNB_DATA_KEY : tout est ré-écrit avec la nouvelle clé (docs/ROTATION-CLE.md) -----
+if (hasDataKey() && previousKeyCount() > 0) {
+  await runRotation(store, [
+    path.resolve(env.BACKUP_DIR || path.join(DATA_DIR, 'sauvegardes')),
+    env.BACKUP_MIRROR_DIR ? path.resolve(env.BACKUP_MIRROR_DIR) : null,
+    path.join(DATA_DIR, 'sauvegardes'),
+  ]);
+}
 if (hasDataKey()) {
   const sealed = await store.write(d => sealDatabaseSecrets(d));
   if (sealed) { await store.flush?.(); console.log(`Chiffrement : ${sealed} secret(s) protégé(s) par TNB_DATA_KEY.`); }
@@ -220,6 +246,7 @@ try {
     store,
     dir: path.resolve(env.BACKUP_DIR || path.join(DATA_DIR, 'sauvegardes')),
     mirrorDir: env.BACKUP_MIRROR_DIR ? path.resolve(env.BACKUP_MIRROR_DIR) : undefined,
+    piecesDir: path.join(DATA_DIR, 'pieces'), // pièces justificatives chiffrées : copiées avec chaque sauvegarde
   });
   backups.start();
 } catch (e) {
@@ -257,12 +284,15 @@ const handler = createApp({
   partners,
   payment,
   backups,
-  require2fa: env.REQUIRE_2FA === 'true',
+  require2fa: REQUIRE_2FA,
   notifier,
   setupCode,
   distDir: PROD ? path.resolve(env.DIST_DIR || 'dist') : null,
-  secureCookies: env.COOKIE_SECURE === 'true',
-  trustProxy: env.TRUST_PROXY === 'true',
+  secureCookies: COOKIE_SECURE,
+  trustProxy: TRUST_PROXY,
+  trustProxyHops: TRUST_PROXY_HOPS,
+  captcha: captchaFromEnv(env, PROD),
+  limitsFile: path.join(DATA_DIR, 'limites.json'), // compteurs anti-abus conservés d'un redémarrage à l'autre
   devMiddleware,
   piecesDir: path.join(DATA_DIR, 'pieces'), // pièces justificatives chiffrées (volume de données)
 });
@@ -282,6 +312,10 @@ server.listen(PORT, HOST, 1024, () => { // 2.13.0 : file d’attente de 1 024 co
   if (payment.name === 'simulation') console.warn('⚠ Vente en ligne en MODE TEST (paiements simulés, aucun argent encaissé). En production : PAYMENT_PROVIDER=flexpay ou off.');
   else console.log(`Vente en ligne : ${payment.label}${payment.configProblem ? ` — À CORRIGER : ${payment.configProblem}` : ''}`);
   if (backups) console.log(`Sauvegardes : ${backups.dir}`);
+  console.log(`Sécurité : 2FA ${REQUIRE_2FA ? 'obligatoire' : 'facultative'} — cookie ${COOKIE_SECURE ? 'Secure' : 'Secure si HTTPS détecté'} — proxy ${TRUST_PROXY ? `reconnu (${TRUST_PROXY_HOPS} saut${TRUST_PROXY_HOPS > 1 ? 's' : ''}${onRailway ? ', Railway' : ''})` : 'NON reconnu'} — clé de données ${hasDataKey() ? 'présente' : 'ABSENTE'}${previousKeyCount() ? ` (+${previousKeyCount()} ancienne(s) : rotation)` : ''}`);
+  if (PROD && !REQUIRE_2FA) console.warn('⚠ Double authentification NON obligatoire (REQUIRE_2FA=false) : à réserver aux essais.');
+  if (PROD && !TRUST_PROXY) console.warn('⚠ Proxy non reconnu (TRUST_PROXY) : si le site est derrière un proxy HTTPS, les limites par adresse IP ne protègent plus.');
+  if (PROD && !COOKIE_SECURE) console.warn('⚠ PUBLIC_URL n\'est pas en https : le cookie ne sera « Secure » que si la requête arrive en HTTPS (en-tête du proxy).');
   console.log(`Vérification des comptes (téléphone, e-mail des organisateurs) : ${notifier.describe}`);
   if (notifier.mode === 'off') console.warn('⚠ Vérification des comptes DÉSACTIVÉE (VERIFICATION=off) : numéros et e-mails non vérifiés.');
   for (const pb of notifier.problems) console.warn(`⚠ Vérification des comptes : ${pb}`);
@@ -313,6 +347,7 @@ for (const sig of ['SIGTERM', 'SIGINT']) {
     stopping = true;
     setTimeout(() => process.exit(0), 8000).unref();
     try { handler.closeStreams?.(); } catch { /* sans effet */ }
+    try { handler.flushLimits?.(); } catch { /* sans effet */ }
     server.close();
     try { await handler.flushVisits?.(); } catch { /* stockage indisponible : quelques visites perdues */ }
     try { await store.flush(); } catch (e) { console.error('Enregistrement final impossible :', e.message); }

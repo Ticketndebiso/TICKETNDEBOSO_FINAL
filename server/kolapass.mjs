@@ -17,7 +17,7 @@ import { amountIn, normalizePhone } from './payments.mjs';
 import { filterOrder, filterPayoutDecision, filterPayoutInfo, filterPayoutRequest, filterSale } from './filters.mjs';
 import { checkSeal, sealRecord } from './fieldcrypto.mjs';
 import { parseStatement } from './releve-agregateur.mjs';
-import { integrityTag } from './auth.mjs';
+import { integrityTag, integrityTagsAll } from './auth.mjs';
 
 export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -1918,6 +1918,27 @@ export function signApproval(p, a) {
   const prev = (p.approvals || []).at(-1)?.sig;
   const sig = integrityTag(approvalPayload(p, prev, a));
   return sig ? { ...a, sig } : a;
+}
+/**
+ * Rotation de TNB_DATA_KEY : renouvelle la chaîne des validations avec la clé courante. Chaque sceau est d'abord
+ * vérifié (clé courante ou ancienne) ; à la première validation invalide la chaîne est laissée telle quelle.
+ * Renvoie le nombre de validations renouvelées.
+ */
+export function rekeyApprovals(db) {
+  let n = 0;
+  for (const p of db.payouts || []) {
+    const approvals = p.approvals || [];
+    if (!approvals.length) continue;
+    let prevOld, prevNew;
+    for (const a of approvals) {
+      if (!a.sig || !integrityTagsAll(approvalPayload(p, prevOld, a)).includes(a.sig)) break;
+      const sig = integrityTag(approvalPayload(p, prevNew, a));
+      prevOld = a.sig;
+      if (sig !== a.sig) { a.sig = sig; n++; }
+      prevNew = sig;
+    }
+  }
+  return n;
 }
 /** Vérifie que les validations déjà faites correspondent exactement à l'étape où se trouve la demande. */
 export function approvalChainProblem(db, p) {

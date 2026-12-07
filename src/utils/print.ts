@@ -1,6 +1,7 @@
 // src/utils/print.ts — fenêtre d'impression commune aux bons et rapports (2.9.3).
 // Mise en page A4, en-tête à la marque, pied de page (date d'édition, auteur). Tout texte venant des données est
 // échappé ; la fenêtre ne contient aucun script (politique de sécurité) : l'impression est lancée d'ici.
+import { addSheet } from './cssSheet';
 
 export const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 export const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Africa/Kinshasa' }) : '—');
@@ -82,13 +83,14 @@ export function openPrint(ctx: PrintCtx, opts: { title: string; subtitle?: strin
   const w = window.open('', '_blank', 'width=900,height=960');
   if (!w) { window.alert('Fenêtre d\'impression bloquée par le navigateur : autorisez les fenêtres pour ce site, puis recommencez.'); return; }
   const now = new Date().toISOString();
-  w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(opts.title)}${opts.reference ? ` ${esc(opts.reference)}` : ''} — ${esc(ctx.brand)}</title><style>${CSS}</style></head><body><div class="wrap">
+  w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(opts.title)}${opts.reference ? ` ${esc(opts.reference)}` : ''} — ${esc(ctx.brand)}</title></head><body><div class="wrap">
 <header class="doc"><div class="brand">${ctx.logoUrl ? `<img class="logoimg" alt="" src="${esc(new URL(ctx.logoUrl, window.location.origin).href)}">` : `<span class="logo">${esc(ctx.logoText || 'TNB')}</span>`}<div><b>${esc(ctx.brand)}</b><small>${esc(ctx.organizationName || 'Billetterie et contrôle d\'accès')}</small></div></div>
 <div class="meta"><strong style="font-size:13px;color:#0f172a">${esc(opts.title)}</strong>${opts.reference ? `<br>Réf. ${esc(opts.reference)}` : ''}${opts.subtitle ? `<br>${esc(opts.subtitle)}` : ''}</div></header>
 ${opts.body}
 <footer class="doc"><span>Édité le ${esc(when(now))} par ${esc(ctx.printedBy)} (${esc(ctx.printedRole)})</span><span>${esc(ctx.brand)} — document interne. Pour un PDF : Imprimer → « Enregistrer au format PDF ».</span></footer>
 </div></body></html>`);
   w.document.close();
+  addSheet(CSS, w.document); // feuille construite : la politique de sécurité (héritée par la fenêtre) refuse les balises <style>
   setTimeout(() => { try { w.focus(); w.print(); } catch { /* fenêtre fermée */ } }, 350);
 }
 

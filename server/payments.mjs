@@ -18,7 +18,7 @@
 //   PUBLIC_URL                   adresse publique du site (https://…), pour les retours FlexPay
 
 import crypto from 'node:crypto';
-import { integrityTag } from './auth.mjs';
+import { integrityTag, integrityTagsAll } from './auth.mjs';
 
 const FLEXPAY_DEFAULTS = {
   sandbox: { api: 'https://beta-backend.flexpay.cd/api/rest/v1' },
@@ -39,8 +39,12 @@ export function callbackTokenValid(reference, given) {
   // Sans clé de chiffrement : accepté seulement hors exploitation (essais, développement). En exploitation
   // (APP_ENV ou NODE_ENV = production), un rappel sans jeton valable est refusé même si la clé a disparu.
   if (!want) return process.env.APP_ENV !== 'production' && process.env.NODE_ENV !== 'production';
-  const a = Buffer.from(String(given || '')), b = Buffer.from(want);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  const b0 = Buffer.from(String(given || ''));
+  // Rotation de clé : un rappel attendu par FlexPay avec le jeton d'AVANT la rotation reste accepté tant que l'ancienne clé est déclarée.
+  return integrityTagsAll(`flexpay-callback|${reference}`).some(t => {
+    const b = Buffer.from(t.slice(0, 24));
+    return b0.length === b.length && crypto.timingSafeEqual(b0, b);
+  });
 }
 
 /** Téléphone RDC → 243XXXXXXXXX (accepte 08…, +243 8…, 243…). null si invalide. */

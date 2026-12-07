@@ -20,7 +20,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // ---------------------------------------------------------------------------
 let port = 3450;
 function start(dataDir, extra = {}) {
-  const p = spawn(process.execPath, ['server/index.mjs', '--production'], { env: { PATH: process.env.PATH, PORT: String(++port), DATA_DIR: dataDir, DIST_DIR: dataDir, SETUP_CODE: 'code-panne', PAYMENT_PROVIDER: 'simulation', TNB_VERIFY_TRACKING: '1', ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, ['server/index.mjs', '--production'], { env: { PATH: process.env.PATH, PORT: String(++port), DATA_DIR: dataDir, DIST_DIR: dataDir, SETUP_CODE: 'code-panne', PAYMENT_PROVIDER: 'simulation', TNB_VERIFY_TRACKING: '1', REQUIRE_2FA: 'false', ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
   p.log = () => out;

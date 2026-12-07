@@ -8,6 +8,8 @@ export interface BackupItem {
   name: string; size: number; createdAt: string; kind: 'auto' | 'manuel' | 'avant-restauration';
   by: string | null; note: string; storage: string | null; sha256: string | null;
   counts: { events: number; passes: number; logs: number; users: number; orders: number; payouts: number } | null;
+  /** Pièces justificatives (fichiers chiffrés) copiées avec la sauvegarde. */
+  pieces?: { count: number; missing: number; bytes: number } | null;
 }
 export interface BackupStatus {
   enabled: boolean; intervalHours: number; keep: number; dir: string; mirrorDir: string | null;
@@ -195,12 +197,14 @@ export const BackupPanel: React.FC<{ onNotify: (type: 'success' | 'error', messa
                 <td className="py-2 pr-2"><span className={`inline-block rounded-md border px-1.5 py-0.5 text-[11px] font-bold ${KIND[b.kind].cls}`}>{KIND[b.kind].label}</span></td>
                 <td className="py-2 pr-2 text-slate-700">
                   {b.counts ? `${b.counts.events} évén. · ${b.counts.passes.toLocaleString('fr-FR')} billets · ${b.counts.logs.toLocaleString('fr-FR')} scans · ${b.counts.users} comptes · ${b.counts.orders} cmd.` : '—'}
+                  {!!b.pieces?.count && <p className="text-[11px] text-slate-500">{b.pieces.count} pièce(s) justificative(s) · {size(b.pieces.bytes)}{b.pieces.missing ? ` · ${b.pieces.missing} fichier(s) introuvable(s)` : ''}</p>}
                   {b.sha256 && <p className="font-mono text-[10px] text-slate-400" title={`SHA-256 ${b.sha256}`}>empreinte {b.sha256.slice(0, 12)}…</p>}
                 </td>
                 <td className="py-2 pr-2 text-right tabular-nums text-slate-700">{size(b.size)}</td>
                 <td className="py-2">
                   <div className="flex justify-end gap-1.5">
                     <a href={`/api/backups/${encodeURIComponent(b.name)}`} onClick={download} className={`${btn} border-slate-300 text-slate-800 hover:border-slate-800`} title="Télécharger (.json.gz)"><Download className="h-3.5 w-3.5" /> Télécharger</a>
+                    {!!b.pieces?.count && <a href={`/api/backups/${encodeURIComponent(b.name)}/pieces`} onClick={download} className={`${btn} border-slate-300 text-slate-800 hover:border-slate-800`} title={`Copie hors du serveur des ${b.pieces.count} pièce(s) justificative(s) (fichiers déjà chiffrés)`}><Download className="h-3.5 w-3.5" /> Pièces ({b.pieces.count})</a>}
                     <button type="button" disabled={!!busy} onClick={() => { setTyped(''); setConfirm({ name: b.name, label: when(b.createdAt) }); }} className={`${btn} border-amber-400 text-amber-900 hover:bg-amber-50`}><RotateCcw className="h-3.5 w-3.5" /> Restaurer</button>
                     <button type="button" disabled={!!busy} onClick={() => remove(b)} aria-label={`Supprimer la sauvegarde du ${when(b.createdAt)}`} className={`${btn} border-slate-300 text-rose-800 hover:border-rose-600`}><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>

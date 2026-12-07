@@ -1,6 +1,7 @@
 // Faire-part détaillé (3.0.4) : calendrier, lieux, programme, thème et confirmation, dans l'ambiance choisie.
 import React, { useEffect, useRef, useState } from 'react';
 import { ambianceOf, imageFilter, mapsUrl, type Faire } from '../lib/faire';
+import { useSheet } from '../utils/cssSheet';
 
 export interface FaireEvent { title: string; category: string; eventDate: string; venue: string; city: string; honorees: string[]; imageId?: string | null; organizerName: string; faire?: Faire | null }
 
@@ -90,6 +91,7 @@ const PlaceBlock: React.FC<{ kicker: string; heading: string; place: NonNullable
 };
 
 export const FairePart: React.FC<{ event: FaireEvent; guestName?: string; imageSrc?: string; note?: string }> = ({ event, guestName, imageSrc, note }) => {
+  useSheet(CSS); // pas de balise <style> : voir src/utils/cssSheet.ts
   const f = event.faire || {};
   const col = ambianceOf(f.ambiance);
   const when = partsKin(event.eventDate);
@@ -110,7 +112,6 @@ export const FairePart: React.FC<{ event: FaireEvent; guestName?: string; imageS
   const time = f.ceremony?.time ? f.ceremony.time.replace(':', 'H') : when ? `${when.hh}H${when.mm}` : '';
   return (
     <div className="mx-auto w-full max-w-md overflow-hidden rounded-xl shadow-xl ring-1 ring-black/10" style={{ background: `radial-gradient(circle at 20% 0%, ${col.paper2}88, transparent 45%), radial-gradient(circle at 90% 100%, ${col.paper2}88, transparent 40%), ${col.paper}`, color: col.deep, fontFamily: SERIF }} aria-label={`Faire-part : ${event.title}`}>
-      <style>{CSS}</style>
       {/* En-tête : invité, noms, « Invitation » */}
       <header className="relative px-6 pb-4 pt-10 text-center">
         <Corner color={col.accent} flip="left-3 top-3" /><Corner color={col.accent} flip="right-3 top-3 scale-x-[-1]" />

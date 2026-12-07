@@ -771,3 +771,19 @@ La page publique **« Nous contacter »** propose deux onglets : **Chat en direc
 **Export des données.** Écran **Rapports et exports** : jeux de données par rôle (événements, billets et ventes, commandes, scans, reversements, soldes, trésorerie, organisateurs, messages et chats, comptes), en **CSV** (Excel français : `;`, virgule décimale, UTF-8) ou **Excel (.xlsx)**, avec la période et l'événement choisis. Un export ne donne jamais plus que l'écran du rôle ; les formules (`=`, `+`, `-`, `@`) sont neutralisées ; 100 000 lignes au plus ; 10 exports par minute ; chaque export est tracé dans le journal d'audit. Aucun export ne contient de pièce justificative ni de mot de passe.
 
 Test : `npm run test:pieces-export`.
+
+## Correctifs de l'analyse sécurité (3.10.93)
+
+Tous les risques relevés (haute, moyenne et faible priorité) sont corrigés ; test : `npm run test:risques-securite`.
+
+| Risque | Correction |
+|---|---|
+| 2FA non obligatoire par défaut | En exploitation (`NODE_ENV=production`), la double authentification est **obligatoire** (administration, équipe, organisateurs). `REQUIRE_2FA=false` pour l'éviter. |
+| Drapeau `Secure` du cookie dépendant de `COOKIE_SECURE` | Cookie « Secure » et HSTS **dès que la requête arrive en HTTPS** (en-tête du proxy de confiance), ou si `PUBLIC_URL` est en https. |
+| Une seule clé, pas de rotation | **Rotation** : `TNB_DATA_KEY_PREVIOUS`, ré-écriture automatique au démarrage — `docs/ROTATION-CLE.md`, `npm run cle:generer`. |
+| Pièces absentes des sauvegardes | Chaque sauvegarde copie les fichiers chiffrés des pièces (`BACKUP_DIR/pieces`), l'export « Pièces » les sort du serveur, la restauration les remet. `node server/outils/pieces-importer.mjs`. |
+| Contrôle des PDF limité | Scripts, actions, fichiers incorporés, noms codés (`#xx`), **flux d'objets compressés** inspectés ; PDF chiffrés refusés ; Word/Excel : macros, objets incorporés, archives piégées refusés. Antivirus ClamAV facultatif (`CLAMAV_HOST`, `CLAMAV_REQUIRED`). |
+| Limites de débit perdues au redémarrage | Compteurs anti-abus enregistrés (chiffrés) et repris : `DATA_DIR/limites.json`. Un seul serveur par base (verrou MySQL). |
+| Spam sur le chat et le contact | Preuve de travail sans service tiers (`CAPTCHA=off` pour couper, `CAPTCHA_BITS`), en plus du champ piège et des limites par adresse. |
+| CSP avec `style-src 'unsafe-inline'` | Plus de balise `<style>` : feuilles construites par le code (`src/utils/cssSheet.ts`) ; attributs `style` seuls permis. |
+| `X-Forwarded-For` dépendant de `TRUST_PROXY` | Proxy reconnu automatiquement (Railway, ou `PUBLIC_URL` en https) ; `TRUST_PROXY_HOPS` pour plusieurs proxys (Cloudflare + Railway = 2). Posture affichée au démarrage. |

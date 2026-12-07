@@ -9,9 +9,20 @@ PARTNERS_DIR=/data/partenaires
 MYSQL_URL=${{MySQL.MYSQL_URL}}
 SETUP_CODE=
 TNB_DATA_KEY=
+# Rotation de la clé (docs/ROTATION-CLE.md) : mettre l'ANCIENNE clé ici le temps d'un redémarrage, puis retirer cette ligne.
+# TNB_DATA_KEY_PREVIOUS=
+# 3.10.93 : sûrs par défaut en exploitation (valeurs écrites ici pour mémoire ; « false » les désactive, déconseillé).
 REQUIRE_2FA=true
 COOKIE_SECURE=true
 TRUST_PROXY=true
+# Nombre de proxys de confiance devant l'application : 1 sur Railway seul, 2 si Cloudflare est devant Railway.
+TRUST_PROXY_HOPS=1
+# Anti-robots (preuve de travail) sur « Nous contacter » et le chat : actif par défaut en exploitation (CAPTCHA=off pour couper, CAPTCHA_BITS=12..22).
+# CAPTCHA=on
+# Antivirus des pièces justificatives (facultatif) : service ClamAV (clamd) ; CLAMAV_REQUIRED=true refuse les dépôts si l'analyse est impossible.
+# CLAMAV_HOST=
+# CLAMAV_PORT=3310
+# CLAMAV_REQUIRED=false
 PUBLIC_URL=https://billets.exemple.cd
 PAYMENT_PROVIDER=off
 FLEXPAY_ENV=live

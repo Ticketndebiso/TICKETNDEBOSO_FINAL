@@ -89,7 +89,7 @@ let port = 3900 + Math.floor(Math.random() * 500);
 export function startServer(dataDir, extra = {}) {
   const p = spawn(process.execPath, ['server/index.mjs', '--production'], {
     cwd: new URL('../..', import.meta.url).pathname,
-    env: { PATH: process.env.PATH, PORT: String(++port), HOST: '127.0.0.1', DATA_DIR: dataDir, DIST_DIR: dataDir, SETUP_CODE: 'code-qa-crash', PAYMENT_PROVIDER: 'simulation', VERIFICATION: 'off', TNB_VERIFY_TRACKING: '1', TRUST_PROXY: 'true', ...extra },
+    env: { PATH: process.env.PATH, PORT: String(++port), HOST: '127.0.0.1', DATA_DIR: dataDir, DIST_DIR: dataDir, SETUP_CODE: 'code-qa-crash', PAYMENT_PROVIDER: 'simulation', VERIFICATION: 'off', TNB_VERIFY_TRACKING: '1', TRUST_PROXY: 'true', REQUIRE_2FA: 'false', ...extra },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let out = '';

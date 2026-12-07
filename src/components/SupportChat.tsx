@@ -4,6 +4,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Headphones, Loader2, RotateCcw, Send } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
+import { getCaptchaProof } from '../lib/captcha';
 
 interface ChatMsg { n: number; from: 'visitor' | 'admin'; at: string; text: string; by?: string }
 interface Saved { id: string; token: string; name: string }
@@ -72,7 +73,7 @@ export const SupportChat: React.FC<{ hours?: string }> = ({ hours }) => {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      const r = await api<{ id: string; token: string; chat: { messages: ChatMsg[] } }>('POST', '/api/public/chat', { name: form.name, phone: form.phone, email: form.email, website: form.website, text });
+      const r = await api<{ id: string; token: string; chat: { messages: ChatMsg[] } }>('POST', '/api/public/chat', { name: form.name, phone: form.phone, email: form.email, website: form.website, text, captcha: await getCaptchaProof() });
       if (!r.id) { setText(''); return; } // champ piège : rien n'a été ouvert
       const saved = { id: r.id, token: r.token, name: form.name };
       save(saved); sinceRef.current = 0; setMsgs([]); setChat(saved); merge(r.chat.messages); setText('');

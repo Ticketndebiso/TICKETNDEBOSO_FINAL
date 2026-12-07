@@ -219,7 +219,7 @@ check(/attachment/.test(csv.headers.get('content-disposition') || '') && /no-sto
 const h = (await call('GET', link(p0))).headers;
 check(h.get('x-content-type-options') === 'nosniff' && h.get('x-frame-options') === 'DENY' && h.get('referrer-policy') === 'no-referrer', '10.1 en-têtes de sécurité sur l\'API publique');
 import('node:fs').then(() => {});
-const csp = (await import('node:fs')).readFileSync(new URL('../app.mjs', import.meta.url), 'utf8').match(/const CSP = `([^`]*)`/)?.[1] || '';
+const csp = (await import('node:fs')).readFileSync(new URL('../app.mjs', import.meta.url), 'utf8').match(/return `(default-src[^`]*)`/)?.[1] || '';
 check(/default-src 'self'/.test(csp) && !/unsafe-eval/.test(csp) && /frame-ancestors 'none'/.test(csp) && /object-src 'none'/.test(csp) && !/script-src[^;]*unsafe-inline/.test(csp), '10.2 CSP stricte sur les pages (pas d\'eval, pas de script en ligne, pas d\'iframe)');
 check(!/Set-Cookie/i.test([...(await call('GET', '/api/public/invitations/config')).headers.keys()].join()), '10.3 la configuration publique ne pose aucun cookie');
 

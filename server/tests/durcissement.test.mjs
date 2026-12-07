@@ -148,7 +148,7 @@ const run = env => spawnSync(process.execPath, ['server/index.mjs', '--productio
 const base5 = { SETUP_CODE: 'un-code-tres-long-2026', COOKIE_SECURE: 'true', PUBLIC_URL: 'https://billets.exemple.cd', PAYMENT_PROVIDER: 'off', MYSQL_URL: 'mysql://x:y@127.0.0.1:1/z', TNB_DATA_KEY: '0123456789abcdef'.repeat(4) };
 let p = run({ ...base5, REQUIRE_2FA: 'false', TRUST_PROXY: 'true' });
 ok(p.status === 1 && /REQUIRE_2FA=true est obligatoire/.test(p.stderr), 'point 5 : démarrage refusé sans double authentification obligatoire', p.stderr);
-p = run({ ...base5, REQUIRE_2FA: 'true' });
+p = run({ ...base5, REQUIRE_2FA: 'true', TRUST_PROXY: 'false' });
 ok(p.status === 1 && /TRUST_PROXY=true est obligatoire/.test(p.stderr) && !/REQUIRE_2FA/.test(p.stderr), 'point 5 : démarrage refusé sans TRUST_PROXY', p.stderr);
 
 // =====================================================================

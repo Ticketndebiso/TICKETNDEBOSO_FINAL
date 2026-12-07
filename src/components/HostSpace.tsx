@@ -2,6 +2,7 @@
 // SANS compte obligatoire : coordonnées + événement → modèle (6 ou personnalisé) → invités → paiement (0,62 $ par QR code,
 // avant émission) → suivi des réponses et de la présence avec un lien personnel. Compte et KYC facultatifs.
 import React, { useCallback, useEffect, useState } from 'react';
+import { useSheet } from '../utils/cssSheet';
 import { createPortal } from 'react-dom';
 import { api, getHostToken, setGuestMode, setHostToken, type ServerUser } from '../lib/api';
 import { InvitationCard, fontOf, patternStyle, type CardTemplate } from './InvitationCard';
@@ -313,10 +314,14 @@ const EditEvent: React.FC<{ priceUSD: number; d: Dashboard; onDone: () => void; 
   );
 };
 
+// Mise en page de l'impression des cartes (feuille construite : pas de balise <style>, voir src/utils/cssSheet.ts).
+const PRINT_CSS = '@page { size: A4 landscape; margin: 10mm; } @media print { body > *:not(.print-root) { display: none !important; } .print-root { position: static !important; overflow: visible !important; } .print-card { break-inside: avoid; page-break-inside: avoid; } }';
+
 /** Impression de toutes les cartes (une par invité) : le navigateur propose l'impression ou « Enregistrer en PDF ». */
-const PrintCards: React.FC<{ d: Dashboard; me: Me; rows: Row[]; onClose: () => void }> = ({ d, me, rows, onClose }) => createPortal(
+const PrintCards: React.FC<{ d: Dashboard; me: Me; rows: Row[]; onClose: () => void }> = ({ d, me, rows, onClose }) => {
+  useSheet(PRINT_CSS);
+  return createPortal(
   <div className="print-root fixed inset-0 z-[60] overflow-auto bg-white p-4">
-    <style>{'@page { size: A4 landscape; margin: 10mm; } @media print { body > *:not(.print-root) { display: none !important; } .print-root { position: static !important; overflow: visible !important; } .print-card { break-inside: avoid; page-break-inside: avoid; } }'}</style>
     <div className="mb-4 flex gap-2 print:hidden"><button className={btn} onClick={() => window.print()}>Imprimer / PDF ({rows.length} cartes)</button><button className={btn2} onClick={onClose}>Fermer</button></div>
     <div className="grid gap-6 print:grid-cols-1 print:gap-4">
       {rows.map(r => {
@@ -326,6 +331,7 @@ const PrintCards: React.FC<{ d: Dashboard; me: Me; rows: Row[]; onClose: () => v
       })}
     </div>
   </div>, document.body);
+};
 
 const KycBox: React.FC<{ me: Me; reload: () => void }> = ({ me, reload }) => {
   const [f, setF] = useState({ fullName: '', birthDate: '', idType: me.idTypes[0], idNumber: '', idExpiry: '', address: '' });

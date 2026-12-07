@@ -66,22 +66,47 @@ export function needsRehash(stored) {
 // sauvegarde ne permet ni de fabriquer des billets, ni de générer les codes 2FA, ni de lire les données.
 // ---------------------------------------------------------------------------
 let DATA_KEY = null;
-export function setDataKey(raw) {
+let OLD_KEYS = [];
+const deriveKey = raw => {
   const k = String(raw ?? '').trim(); // espace ou retour chariot parasite d'un fichier .env ignoré
-  DATA_KEY = k ? crypto.createHash('sha256').update(k).digest() : null;
+  return k ? crypto.createHash('sha256').update(k).digest() : null;
+};
+/**
+ * Définit la clé courante et, pour une ROTATION, les anciennes clés (TNB_DATA_KEY_PREVIOUS, séparées par des virgules) :
+ * tout se déchiffre avec la clé courante puis les anciennes ; tout s'écrit avec la clé courante seule. Au démarrage, le
+ * serveur ré-écrit alors les données avec la clé courante (server/rotation.mjs) ; l'ancienne clé peut ensuite être retirée.
+ */
+export function setDataKey(raw, previous = []) {
+  DATA_KEY = deriveKey(raw);
+  const list = Array.isArray(previous) ? previous : String(previous ?? '').split(/[,;\s]+/);
+  OLD_KEYS = [];
+  for (const r of list) {
+    const k = deriveKey(r);
+    if (k && !(DATA_KEY && k.equals(DATA_KEY)) && !OLD_KEYS.some(o => o.equals(k))) OLD_KEYS.push(k);
+  }
   openCache.clear();
 }
+/** Nombre d'anciennes clés encore acceptées pour la lecture (rotation en cours). */
+export const previousKeyCount = () => OLD_KEYS.length;
+const keyring = () => (DATA_KEY ? [DATA_KEY, ...OLD_KEYS] : []);
 export const hasDataKey = () => DATA_KEY !== null;
 /**
  * Sceau d'intégrité (HMAC-SHA256, clé dérivée de TNB_DATA_KEY, distincte de la clé de chiffrement) : prouve
  * qu'un enregistrement d'argent n'a pas été modifié directement dans la base. Sans clé : null (pas de sceau).
  */
-let integrityKey = { base: null, key: null };
+const integrityKeys = new WeakMap();
+const integrityKeyOf = base => {
+  let k = integrityKeys.get(base);
+  if (!k) { k = Buffer.from(crypto.hkdfSync('sha256', base, Buffer.alloc(0), 'tnb-integrite-v1', 32)); integrityKeys.set(base, k); }
+  return k;
+};
+const macWith = (base, text) => crypto.createHmac('sha256', integrityKeyOf(base)).update(text).digest('base64url');
 export function integrityTag(text) {
   if (!DATA_KEY) return null;
-  if (integrityKey.base !== DATA_KEY) integrityKey = { base: DATA_KEY, key: Buffer.from(crypto.hkdfSync('sha256', DATA_KEY, Buffer.alloc(0), 'tnb-integrite-v1', 32)) };
-  return crypto.createHmac('sha256', integrityKey.key).update(text).digest('base64url');
+  return macWith(DATA_KEY, text);
 }
+/** Sceaux du même texte avec la clé courante PUIS les anciennes (rotation) : sert à reconnaître un sceau posé avant la rotation. */
+export const integrityTagsAll = text => keyring().map(k => macWith(k, text));
 const openCache = new Map();
 
 /** Chiffre une valeur courte (AES-256-GCM) : « enc1:… ». Sans clé, la valeur est laissée telle quelle. */
@@ -92,23 +117,32 @@ export function sealSecret(value) {
   const ct = Buffer.concat([c.update(String(value), 'utf8'), c.final()]);
   return `enc1:${Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64url')}`;
 }
-/** Déchiffre une valeur « enc1:… » (les valeurs en clair sont rendues telles quelles). */
+function openWith(key, value) {
+  const raw = Buffer.from(value.slice(5), 'base64url');
+  const d = crypto.createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12));
+  d.setAuthTag(raw.subarray(12, 28));
+  return Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString('utf8');
+}
+/** Déchiffre une valeur « enc1:… » (les valeurs en clair sont rendues telles quelles). Clé courante, puis anciennes (rotation). */
 export function openSecret(value) {
   if (typeof value !== 'string' || !value.startsWith('enc1:')) return value;
   const hit = openCache.get(value);
   if (hit !== undefined) return hit;
   if (!DATA_KEY) throw new Error('Donnée chiffrée : la variable TNB_DATA_KEY est absente.');
-  try {
-    const raw = Buffer.from(value.slice(5), 'base64url');
-    const d = crypto.createDecipheriv('aes-256-gcm', DATA_KEY, raw.subarray(0, 12));
-    d.setAuthTag(raw.subarray(12, 28));
-    const out = Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString('utf8');
-    if (openCache.size > 1000) openCache.clear();
-    openCache.set(value, out);
-    return out;
-  } catch {
-    throw new Error('Donnée chiffrée illisible : TNB_DATA_KEY ne correspond pas à la clé utilisée.');
+  for (const key of keyring()) {
+    try {
+      const out = openWith(key, value);
+      if (openCache.size > 1000) openCache.clear();
+      openCache.set(value, out);
+      return out;
+    } catch { /* essai suivant */ }
   }
+  throw new Error('Donnée chiffrée illisible : TNB_DATA_KEY ne correspond pas à la clé utilisée.');
+}
+/** true si la valeur « enc1:… » n'est lisible qu'avec une ANCIENNE clé (à ré-écrire avec la clé courante). */
+export function needsRekey(value) {
+  if (!DATA_KEY || typeof value !== 'string' || !value.startsWith('enc1:')) return false;
+  try { openWith(DATA_KEY, value); return false; } catch { return true; }
 }
 /**
  * Chiffre en place les secrets restés en clair (clé de signature des billets, secrets 2FA).
@@ -135,19 +169,26 @@ export function encryptBuffer(buf) {
   return Buffer.concat([FILE_MAGIC, iv, c.getAuthTag(), ct]);
 }
 export const isEncryptedBuffer = buf => Buffer.isBuffer(buf) && buf.subarray(0, FILE_MAGIC.length).equals(FILE_MAGIC);
+function decryptBufferWith(key, buf) {
+  const o = FILE_MAGIC.length;
+  const d = crypto.createDecipheriv('aes-256-gcm', key, buf.subarray(o, o + 12));
+  d.setAuthTag(buf.subarray(o + 12, o + 28));
+  return Buffer.concat([d.update(buf.subarray(o + 28)), d.final()]);
+}
 export function decryptBuffer(buf) {
   if (!isEncryptedBuffer(buf)) return buf;
   if (!DATA_KEY) throw new Error('Fichier chiffré : la variable TNB_DATA_KEY est absente sur ce serveur.');
-  try {
-    const o = FILE_MAGIC.length;
-    const d = crypto.createDecipheriv('aes-256-gcm', DATA_KEY, buf.subarray(o, o + 12));
-    d.setAuthTag(buf.subarray(o + 12, o + 28));
-    return Buffer.concat([d.update(buf.subarray(o + 28)), d.final()]);
-  } catch {
-    throw new Error('Fichier chiffré avec une autre clé (TNB_DATA_KEY différente) ou endommagé.');
+  for (const key of keyring()) {
+    try { return decryptBufferWith(key, buf); } catch { /* essai suivant */ }
   }
+  throw new Error('Fichier chiffré avec une autre clé (TNB_DATA_KEY différente) ou endommagé.');
 }
-setDataKey(process.env.TNB_DATA_KEY || '');
+/** true si le fichier chiffré n'est lisible qu'avec une ANCIENNE clé (à ré-écrire avec la clé courante). */
+export function bufferNeedsRekey(buf) {
+  if (!DATA_KEY || !isEncryptedBuffer(buf)) return false;
+  try { decryptBufferWith(DATA_KEY, buf); return false; } catch { return true; }
+}
+setDataKey(process.env.TNB_DATA_KEY || '', process.env.TNB_DATA_KEY_PREVIOUS || '');
 
 let dummy;
 /** Même durée de calcul quand l'identifiant n'existe pas (on ne révèle pas les comptes existants). */

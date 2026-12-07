@@ -22,6 +22,26 @@ export const BACKUP_KINDS = ['auto', 'manuel', 'avant-restauration'];
 export const BACKUP_DEFAULTS = { enabled: true, intervalHours: 24, keep: 30 };
 const NAME_RE = /^tnb-\d{8}-\d{6}-(auto|manuel|avant-restauration)(-\d+)?\.json\.gz(\.enc)?$/;
 const KEEP_PRE_RESTORE = 10;
+const BUNDLE_MAGIC = Buffer.from('TNBPB1\n');
+
+/** Lit un fichier d'export de pièces (voir piecesBundle) et remet chaque pièce dans le dossier du coffre. Renvoie le nombre de pièces écrites. */
+export function importPiecesBundle(buf, vaultDir) {
+  if (!Buffer.isBuffer(buf) || !buf.subarray(0, BUNDLE_MAGIC.length).equals(BUNDLE_MAGIC)) throw new BackupError(400, 'Ce fichier n\'est pas un export de pièces Ticket Nde Biso.');
+  let pos = BUNDLE_MAGIC.length, n = 0;
+  fs.mkdirSync(vaultDir, { recursive: true, mode: 0o700 });
+  while (pos < buf.length) {
+    if (pos + 2 > buf.length) throw new BackupError(422, 'Export de pièces tronqué.');
+    const idLen = buf.readUInt16BE(pos); pos += 2;
+    const id = buf.toString('utf8', pos, pos + idLen); pos += idLen;
+    if (!/^pce-[a-f0-9]{24}$/.test(id) || pos + 4 > buf.length) throw new BackupError(422, 'Export de pièces invalide.');
+    const len = buf.readUInt32BE(pos); pos += 4;
+    if (pos + len > buf.length) throw new BackupError(422, 'Export de pièces tronqué.');
+    const dst = path.join(vaultDir, `${id}.bin`);
+    if (!fs.existsSync(dst)) { fs.writeFileSync(dst, buf.subarray(pos, pos + len), { mode: 0o600 }); n++; }
+    pos += len;
+  }
+  return n;
+}
 const MAX_JSON = 1024 * 1024 * 1024; // 1 Go décompressé au plus (fichier piégé refusé)
 
 /**
@@ -118,9 +138,13 @@ const counts = db => ({
 /**
  * @param {{ store: any, dir: string, mirrorDir?: string, log?: (msg: string) => void, now?: () => number }} opts
  */
-export function createBackupManager({ store, dir, mirrorDir, log = m => console.log(m), now = Date.now }) {
+export function createBackupManager({ store, dir, mirrorDir, piecesDir, log = m => console.log(m), now = Date.now }) {
   fs.mkdirSync(dir, { recursive: true });
   if (mirrorDir) fs.mkdirSync(mirrorDir, { recursive: true });
+  // 3.10.93 : les pièces justificatives (fichiers chiffrés du volume, hors base) sont copiées avec les sauvegardes, dans
+  // BACKUP_DIR/pieces (et BACKUP_MIRROR_DIR/pieces). Un fichier de pièce ne change jamais après son dépôt : chaque pièce n'est copiée qu'une fois.
+  const piecesCopyDir = piecesDir ? path.join(dir, 'pieces') : null;
+  const pieceFile = id => `${String(id).replace(/[^\w-]/g, '')}.bin`;
   let running = null; // une sauvegarde à la fois
   let lastError = null;
   let timer = null;
@@ -143,7 +167,7 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
       return {
         name, size: st.size, createdAt: meta.createdAt || st.mtime.toISOString(),
         kind: meta.kind || NAME_RE.exec(name)[1], by: meta.by || null, note: meta.note || '',
-        counts: meta.counts || null, sha256: meta.sha256 || null, storage: meta.storage || null, dataVersion: meta.dataVersion ?? null,
+        counts: meta.counts || null, sha256: meta.sha256 || null, storage: meta.storage || null, dataVersion: meta.dataVersion ?? null, pieces: meta.pieces || null,
       };
     });
   }
@@ -158,7 +182,66 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
     for (const b of drop) {
       for (const f of [b.name, `${b.name}.meta`]) fs.rmSync(path.join(dir, f), { force: true });
     }
+    prunePieces();
     return drop.length;
+  }
+
+  /** Copies de pièces qu'aucune sauvegardes conservée ne référence plus : supprimées (une pièce effacée par l'administrateur ne reste pas indéfiniment). */
+  function prunePieces() {
+    if (!piecesCopyDir) return;
+    const wanted = new Set();
+    for (const b of fs.readdirSync(dir).filter(f => NAME_RE.test(f))) for (const id of readMeta(b)?.pieceIds || []) wanted.add(pieceFile(id));
+    for (const base of [piecesCopyDir, mirrorDir ? path.join(mirrorDir, 'pieces') : null]) {
+      if (!base || !fs.existsSync(base)) continue;
+      for (const f of fs.readdirSync(base)) if (/^pce-[a-f0-9]{24}\.bin$/.test(f) && !wanted.has(f)) fs.rmSync(path.join(base, f), { force: true });
+    }
+  }
+  /** Copie les fichiers de pièces manquants vers la sauvegarde ; renvoie { count, copied, missing, bytes }. */
+  function syncPieces(ids) {
+    const out = { count: ids.length, copied: 0, missing: 0, bytes: 0 };
+    if (!piecesCopyDir || !ids.length) return out;
+    const targets = [piecesCopyDir, mirrorDir ? path.join(mirrorDir, 'pieces') : null].filter(Boolean);
+    for (const t of targets) fs.mkdirSync(t, { recursive: true, mode: 0o700 });
+    for (const id of ids) {
+      const src = path.join(piecesDir, pieceFile(id));
+      if (!fs.existsSync(src)) { out.missing++; continue; }
+      out.bytes += fs.statSync(src).size;
+      for (const t of targets) {
+        const dst = path.join(t, pieceFile(id));
+        if (fs.existsSync(dst)) continue;
+        try { fs.copyFileSync(src, `${dst}.tmp`); fs.renameSync(`${dst}.tmp`, dst); fs.chmodSync(dst, 0o600); out.copied++; } catch (e) { log(`Sauvegarde : copie de la pièce ${id} impossible (${e.message})`); }
+      }
+    }
+    return out;
+  }
+  /** Après une restauration : remet dans le volume les fichiers de pièces qui y manquent et qui sont dans les copies. */
+  function restorePieces(data) {
+    const out = { restored: 0, missing: 0 };
+    if (!piecesCopyDir) return out;
+    for (const p of data.pieces || []) {
+      const dst = path.join(piecesDir, pieceFile(p.id));
+      if (fs.existsSync(dst)) continue;
+      const from = [piecesCopyDir, mirrorDir ? path.join(mirrorDir, 'pieces') : null].filter(Boolean).map(d => path.join(d, pieceFile(p.id))).find(f => fs.existsSync(f));
+      if (!from) { out.missing++; continue; }
+      fs.mkdirSync(piecesDir, { recursive: true, mode: 0o700 });
+      fs.copyFileSync(from, dst); fs.chmodSync(dst, 0o600); out.restored++;
+    }
+    return out;
+  }
+  /** Fichier d'export des pièces d'une sauvegarde (copie hors Railway) : flux de morceaux, une pièce à la fois en mémoire. */
+  async function* piecesBundle(name) {
+    fileOf(name);
+    const ids = readMeta(name)?.pieceIds || [];
+    yield BUNDLE_MAGIC;
+    for (const id of ids) {
+      const f = [piecesCopyDir, piecesDir].filter(Boolean).map(d => path.join(d, pieceFile(id))).find(x => fs.existsSync(x));
+      if (!f) continue;
+      const blob = fs.readFileSync(f);
+      const idBuf = Buffer.from(String(id), 'utf8');
+      const head = Buffer.alloc(2 + idBuf.length + 4);
+      head.writeUInt16BE(idBuf.length, 0); idBuf.copy(head, 2); head.writeUInt32BE(blob.length, 2 + idBuf.length);
+      yield head; yield blob;
+    }
   }
 
   /** Crée une sauvegarde de l'état actuel (cohérent : copie prise en une seule fois). */
@@ -173,6 +256,10 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
         counts: counts(data), dataVersion: data.version || 0, storage: store.file === 'MySQL' ? 'MySQL' : 'fichier',
         sha256: crypto.createHash('sha256').update(json).digest('hex'), bytes: Buffer.byteLength(json),
       };
+      // Pièces justificatives : fichiers (déjà chiffrés un par un) copiés à côté de la sauvegarde.
+      const pieceIds = (data.pieces || []).map(x => x.id);
+      const ps = syncPieces(pieceIds);
+      if (piecesCopyDir) { meta.pieces = { count: ps.count, missing: ps.missing, bytes: ps.bytes }; meta.pieceIds = pieceIds; }
       // Avec TNB_DATA_KEY : fichier chiffré (AES-256-GCM), illisible sans la clé.
       const encrypted = hasDataKey();
       const ext = encrypted ? '.json.gz.enc' : '.json.gz';
@@ -249,8 +336,10 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
         `${note} — reversements payés : ${carried.payouts} ; virements et dépôts : ${carried.transfers} ; commandes payées ou à rembourser : ${carried.orders} ; billets ajoutés : ${carried.passesAdded} ; entrées au portique : ${carried.passesUsed} ; plages : ${carried.batches} ; comptes Mobile Money : ${momoKept ? 'conservés (état actuel)' : 'ceux de la sauvegarde'} ; journal d\'audit : conservé`);
     });
     await store.flush?.();
+    const piecesBack = restorePieces(data);
+    if (piecesBack.restored || piecesBack.missing) log(`Pièces justificatives : ${piecesBack.restored} fichier(s) remis, ${piecesBack.missing} introuvable(s) dans les copies.`);
     log(`Sauvegarde restaurée (${note}) — état précédent conservé dans ${safety.name} ; repris : ${JSON.stringify(carried)}`);
-    return { safety: safety.name, carried };
+    return { safety: safety.name, carried, pieces: piecesBack };
   }
   async function restore(name, by) {
     const data = await load(name);
@@ -312,5 +401,5 @@ export function createBackupManager({ store, dir, mirrorDir, log = m => console.
     try { return JSON.parse(buf.toString('utf8'), safeKeys); } catch { throw new BackupError(400, 'Fichier de sauvegarde illisible.'); }
   }
 
-  return { dir, mirrorDir: mirrorDir || null, decodeUpload, list, create, load, restore, restoreData, remove, status, tick, start, stop, fileOf, prune };
+  return { dir, mirrorDir: mirrorDir || null, piecesBundle, restorePieces, decodeUpload, list, create, load, restore, restoreData, remove, status, tick, start, stop, fileOf, prune };
 }

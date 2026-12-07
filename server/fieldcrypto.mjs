@@ -13,7 +13,7 @@
 // sceau HMAC sur ses champs d'argent. Une modification faite directement dans la base (montant, compte de
 // destination, quantité…) casse le sceau : le serveur refuse alors d'émettre les billets ou de marquer le
 // reversement comme payé, et le signale.
-import { hasDataKey, integrityTag, openSecret, sealSecret } from './auth.mjs';
+import { hasDataKey, integrityTag, integrityTagsAll, openSecret, sealSecret } from './auth.mjs';
 
 /** Champs chiffrés au repos, par collection (chemins simples « a.b »). */
 export const SENSITIVE = {
@@ -149,4 +149,24 @@ export function sealMissing(db) {
   let n = 0;
   for (const name of Object.keys(SEALED_FIELDS)) for (const r of db[name] || []) if (!r.seal && !open[name]?.(r)) { sealRecord(name, r); n++; }
   return n;
+}
+
+/**
+ * Rotation de TNB_DATA_KEY : les sceaux posés avec une ANCIENNE clé sont renouvelés avec la clé courante. Un sceau qui ne
+ * correspond à aucune clé connue (enregistrement modifié dans la base) n'est jamais renouvelé : il reste invalide.
+ * Renvoie { resealed, invalid }.
+ */
+export function rekeySeals(db) {
+  let resealed = 0, invalid = 0;
+  if (!hasDataKey()) return { resealed, invalid };
+  for (const name of Object.keys(SEALED_FIELDS)) {
+    for (const r of db[name] || []) {
+      if (!r.seal) continue;
+      const text = canonical(name, r);
+      const now = integrityTag(text);
+      if (r.seal === now) continue;
+      if (integrityTagsAll(text).includes(r.seal)) { r.seal = now; resealed++; } else invalid++;
+    }
+  }
+  return { resealed, invalid };
 }

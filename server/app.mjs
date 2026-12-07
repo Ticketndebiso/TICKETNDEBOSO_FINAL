@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { buildExport, exportsFor, toCsv, toXlsx, DATASETS } from './exports.mjs';
+import { antivirusFromEnv } from './antivirus.mjs';
+import { createLimitStore } from './limits.mjs';
 import { createPiecesVault, addPieceRecord, listPieces, pieceForReading, reviewPiece, removePieceRecord, purgePieces, detectPieceType, safePieceName, sealBuffer, openBuffer, PIECE_KINDS, MAX_PIECE_BYTES, MAX_PIECES_PER_ACCOUNT } from './pieces.mjs';
 import zlib from 'node:zlib';
 import {
@@ -61,7 +63,13 @@ const SECURITY_HEADERS = {
 };
 const GOOGLE_ON = !!process.env.GOOGLE_CLIENT_ID;
 // Connexion Google (facultative) : n'ouvre la CSP qu'aux adresses de Google Identity Services, et seulement si GOOGLE_CLIENT_ID est défini.
-const CSP = `default-src 'self'; object-src 'none'; script-src 'self'${GOOGLE_ON ? ' https://accounts.google.com/gsi/client' : ''}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com${GOOGLE_ON ? ' https://accounts.google.com/gsi/style' : ''}; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'${GOOGLE_ON ? ' https://accounts.google.com/gsi/' : ''}; ${GOOGLE_ON ? "frame-src https://accounts.google.com/gsi/; " : ''}frame-ancestors 'none'; base-uri 'self'; form-action 'self'`;
+// 3.10.93 : plus de « style-src \'unsafe-inline\' » en exploitation. Les balises <style> écrites dans la page sont refusées
+// (style-src-elem) ; les styles posés par le code de l'application (CSSOM, adoptedStyleSheets) et les attributs style="…" de React
+// restent permis (style-src-attr). Seul le mode développement (Vite, qui injecte des balises <style>) garde l'ancienne règle.
+const cspFor = dev => {
+  const sheets = `'self'${dev ? " 'unsafe-inline'" : ''} https://fonts.googleapis.com${GOOGLE_ON ? ' https://accounts.google.com/gsi/style' : ''}`;
+  return `default-src 'self'; object-src 'none'; script-src 'self'${GOOGLE_ON ? ' https://accounts.google.com/gsi/client' : ''}; style-src ${sheets}; style-src-elem ${sheets}; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'${GOOGLE_ON ? ' https://accounts.google.com/gsi/' : ''}; ${GOOGLE_ON ? "frame-src https://accounts.google.com/gsi/; " : ''}frame-ancestors 'none'; base-uri 'self'; form-action 'self'`;
+};
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -69,7 +77,7 @@ const MIME = {
   '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
 
-export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider(), backups = null, require2fa = false, notifier = null, partners = null, googleVerify = null, baseUrl = process.env.PUBLIC_URL || '', stateThrottle = {}, piecesDir = null }) {
+export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, trustProxyHops = 1, devMiddleware = null, payment = createPaymentProvider(), backups = null, require2fa = false, notifier = null, partners = null, googleVerify = null, baseUrl = process.env.PUBLIC_URL || '', stateThrottle = {}, piecesDir = null, antivirus = antivirusFromEnv(), captcha = null, limitsFile = null }) {
   // Pièces justificatives chiffrées (3.10.93) : dossier du volume de données ; en essai (tests), dossier temporaire.
   const vault = createPiecesVault(piecesDir || path.join(os.tmpdir(), `tnb-pieces-${process.pid}`));
   // Vérification des comptes inscrits en ligne (téléphone des clients ; téléphone et e-mail des organisateurs).
@@ -329,13 +337,18 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     const m = /(?:^|;\s*)kp_session=([^;]+)/.exec(req.headers.cookie || '');
     return m ? decodeURIComponent(m[1]) : null;
   };
-  const setCookie = token => `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MAX_MS / 1000}${secureCookies ? '; Secure' : ''}`;
-  const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secureCookies ? '; Secure' : ''}`;
-  // Derrière un reverse proxy (TRUST_PROXY=true), l'adresse réelle est la dernière ajoutée à
-  // X-Forwarded-For par le proxy ; sinon l'en-tête est ignoré (falsifiable par le client).
+  // 3.10.93 : « Secure » dès que la requête arrive en HTTPS, même si COOKIE_SECURE n'a pas été posé (connexion TLS directe,
+  // ou en-tête X-Forwarded-Proto d'un proxy de confiance : dernier saut, comme pour l'adresse).
+  const isHttps = req => !!req?.socket?.encrypted || (trustProxy && String(req?.headers?.['x-forwarded-proto'] || '').split(',').map(x => x.trim()).filter(Boolean).at(-1) === 'https');
+  const secureFor = req => secureCookies || isHttps(req);
+  const setCookie = (token, req) => `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MAX_MS / 1000}${secureFor(req) ? '; Secure' : ''}`;
+  const clearCookie = req => `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secureFor(req) ? '; Secure' : ''}`;
+  // Derrière un reverse proxy (TRUST_PROXY=true), l'adresse réelle est celle que le DERNIER proxy de confiance a ajoutée à
+  // X-Forwarded-For (le Nème avant la fin avec TRUST_PROXY_HOPS=N : Cloudflare devant Railway = 2) ; sinon l'en-tête est
+  // ignoré (falsifiable par le client). Les entrées plus à gauche viennent du client : jamais crues.
   const clientIp = req => {
     const xff = trustProxy ? String(req.headers['x-forwarded-for'] || '').split(',').map(x => x.trim()).filter(Boolean) : [];
-    if (xff.length) return xff[xff.length - 1];
+    if (xff.length) return xff[Math.max(0, xff.length - Math.max(1, trustProxyHops))];
     // Certains proxys (dont celui de DSM selon la configuration) n'envoient que X-Real-IP.
     const real = trustProxy ? String(req.headers['x-real-ip'] || '').trim() : '';
     return real || String(req.socket.remoteAddress || '');
@@ -506,6 +519,9 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     }
   }
   const confirmFails = new Map();
+  // 3.10.93 : les compteurs anti-abus survivent à un redémarrage (voir server/limits.mjs).
+  const limits = limitsFile ? createLimitStore(limitsFile, { ipAttempts, loginFails, accountFails, ipSignups, chatRate, exportRate, confirmFails }) : null;
+  if (limits) { limits.load(); limits.start(); }
 
   const VERIFY_PATHS = new Set(['/api/auth/me', '/api/auth/logout', '/api/auth/password', '/api/verify/send', '/api/verify/confirm', '/api/verify/email', '/api/verify/google', '/api/me/donnees', '/api/me/supprimer']);
   const TWO_FA_SETUP_PATHS = new Set(['/api/auth/me', '/api/auth/logout', '/api/auth/password', '/api/auth/confirm', '/api/auth/2fa/setup', '/api/auth/2fa/enable']);
@@ -591,7 +607,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     try { await sendCode(userId, channel, req); } catch { /* déjà journalisé ; l'utilisateur peut redemander */ }
   }
 
-  async function createSession(res, userId) {
+  async function createSession(res, userId, req) {
     const token = newToken();
     const now = Date.now();
     await store.write(d => {
@@ -600,7 +616,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       // Connexion = identité confirmée à l'instant (mot de passe + code 2FA).
       d.sessions.push({ tokenHash: hashToken(token), userId, createdAt: now, lastSeen: now, confirmedAt: now });
     });
-    return setCookie(token);
+    return setCookie(token, req);
   }
 
   // -------------------------------------------------------------------------
@@ -692,7 +708,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         d.users.push(u);
         return u;
       });
-      const cookie = await createSession(res, created.id);
+      const cookie = await createSession(res, created.id, req);
       if (verificationOn) await sendAllQuietly(created.id, req);
       return send(res, 201, { user: selfView(store.read().users.find(x => x.id === created.id)) }, { 'Set-Cookie': cookie });
     }
@@ -840,7 +856,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         });
       }
       if (user.role !== CLIENT || user.active === false) throw new HttpError(403, 'Ce compte ne peut pas se connecter avec Google.');
-      const cookie = await createSession(res, user.id);
+      const cookie = await createSession(res, user.id, req);
       return send(res, existing ? 200 : 201, { user: selfView(store.read().users.find(x => x.id === user.id)) }, { 'Set-Cookie': cookie });
     }
 
@@ -1064,6 +1080,18 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const type = detectPieceType(buf);
       if (!type) throw new HttpError(400, 'Format non accepté : envoyez un PDF, une image (JPG, PNG, WebP), un document Word ou un classeur Excel.');
       if (type.error) throw new HttpError(400, type.error);
+      // 3.10.93 : analyse antivirus (ClamAV) si elle est configurée : un fichier infecté n'est jamais conservé.
+      if (antivirus) {
+        const av = await antivirus.scan(buf);
+        if (av.status === 'infected') {
+          await store.write(d => { audit(d, user, 'Pièce justificative refusée (antivirus)', `compte ${pieceFor[1]} — ${String(av.signature).slice(0, 80)}`); });
+          throw new HttpError(422, 'Fichier refusé : l\'analyse antivirus y a trouvé un programme malveillant.');
+        }
+        if (av.status === 'error') {
+          console.warn(`Antivirus : analyse impossible (${av.error}).`);
+          if (antivirus.required) throw new HttpError(503, 'Analyse antivirus momentanément indisponible : réessayez dans quelques minutes.');
+        }
+      }
       const kind = String(body.kind ?? 'autre');
       const sealed = sealBuffer(buf);
       const id = `pce-${crypto.randomBytes(12).toString('hex')}`;
@@ -1110,7 +1138,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const body = await readBody(req);
       if (!(await verifyPassword(body.password, user.passwordHash))) throw new HttpError(401, 'Mot de passe incorrect.');
       await store.write(d => { anonymizeClient(d, d.users.find(x => x.id === user.id)); });
-      return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
+      return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie(req) });
     }
 
     // Photo d'un événement (billetterie publique). Identifiant aléatoire : mise en cache illimitée.
@@ -1122,6 +1150,16 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       res.writeHead(200, { 'Content-Type': media.mime, 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=31536000, immutable', ...SECURITY_HEADERS, 'Content-Security-Policy': "default-src 'none'" });
       return res.end(buf);
     }
+    // Anti-robots des formulaires publics : défi de « preuve de travail » (server/captcha.mjs). Désactivé : { required: false }.
+    if (p === '/api/public/captcha' && m === 'GET') {
+      if (!captcha) return send(res, 200, { required: false });
+      const k = `captcha|${clientIp(req)}`;
+      const c = chatRate.get(k) || { n: 0, t: Date.now() };
+      if (Date.now() - c.t > 60_000) { c.n = 0; c.t = Date.now(); }
+      if (++c.n > 30) throw new HttpError(429, 'Trop de demandes : patientez une minute.');
+      chatRate.set(k, c);
+      return send(res, 200, captcha.issue());
+    }
     // Formulaire « Nous contacter » : 5 messages par heure et par adresse.
     if (p === '/api/public/contact' && m === 'POST') {
       const ip = clientIp(req);
@@ -1131,6 +1169,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (c.n >= 5) throw new HttpError(429, 'Trop de messages envoyés depuis cette connexion : réessayez dans une heure, ou appelez-nous.');
       const body = await readBody(req, 16 * 1024);
       if (body.website) return send(res, 201, { ok: true }); // champ piège invisible : robot
+      if (captcha) { const bad = captcha.check(body.captcha); if (bad) throw new HttpError(400, bad); }
       const r = await store.write(d => createContactMessage(d, body));
       c.n++; ipSignups.set(k, c);
       return send(res, 201, { ok: true, id: r.id, topics: CONTACT_TOPICS });
@@ -1147,6 +1186,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (c.n >= 5) throw new HttpError(429, 'Trop de conversations ouvertes depuis cette connexion : réessayez dans une heure, ou appelez-nous.');
       const body = await readBody(req, 8 * 1024);
       if (body.website) return send(res, 201, { ok: true });
+      if (captcha) { const bad = captcha.check(body.captcha); if (bad) throw new HttpError(400, bad); }
       const r = await store.write(d => chatStart(d, body));
       c.n++; ipSignups.set(k, c);
       for (const a of store.read().users.filter(u => u.role === 'admin' && u.active !== false && u.email)) {
@@ -1274,7 +1314,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         audit(d, u, 'Installation', `Compte administrateur créé : ${login} ; équipe de validation : ${team.map(t => `${TEAM_LABEL[t.role]} ${t.login}`).join(', ')}`);
         return u;
       });
-      const cookie = await createSession(res, admin.id);
+      const cookie = await createSession(res, admin.id, req);
       return send(res, 201, { user: selfView(admin), team: team.map((t, i) => ({ role: t.role, label: TEAM_LABEL[t.role], name: t.name, login: t.login, temporaryPassword: temps[i].t })) }, { 'Set-Cookie': cookie });
     }
 
@@ -1350,7 +1390,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         if (rehash) x.passwordHash = rehash;
         if (x.role !== CLIENT) audit(d, x, 'Connexion', `${x.login}${x.totpEnabled ? ' (double authentification)' : ''}`);
       });
-      const cookie = await createSession(res, u.id);
+      const cookie = await createSession(res, u.id, req);
       return send(res, 200, { user: selfView(store.read().users.find(x => x.id === u.id)) }, { 'Set-Cookie': cookie });
     }
 
@@ -1365,7 +1405,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
           d.sessions = d.sessions.filter(x => x.tokenHash !== h);
         });
       }
-      return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
+      return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie(req) });
     }
 
     // ----- Vérification du compte (3.0.0) : lien reçu par e-mail, ou Google ; plus de SMS -----
@@ -2001,7 +2041,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const data = await backups.decodeUpload(buf);
         await backups.restoreData(data, user.login, 'import d\'un fichier');
       } catch (e) { throw asHttp(e); }
-      return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
+      return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie(req) });
     }
     if (p === '/api/restore' && m === 'POST') {
       const user = await requireAdmin({ confirmed: true });
@@ -2012,7 +2052,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       } else {
         await store.replace({ ...body, version: Math.max(store.read().version || 0, body.version || 0) + 1, sessions: [] });
       }
-      return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
+      return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie(req) });
     }
     // Compteur de visiteurs (administrateur) : périodes en cours et 30 derniers jours.
     if (p === '/api/visits' && m === 'GET') {
@@ -2067,13 +2107,23 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
           await store.write(d => { audit(d, user, 'Sauvegarde créée', b.name); });
           return send(res, 201, { backup: b, status: backups.status() });
         }
+        const piecesOf = /^\/api\/backups\/([^/]+)\/pieces$/.exec(p);
+        if (piecesOf && m === 'GET') {
+          // Copie hors du serveur des pièces justificatives (fichiers déjà chiffrés ; leurs clés sont dans la sauvegarde chiffrée de la base).
+          const name = decodeURIComponent(piecesOf[1]);
+          backups.fileOf(name);
+          await store.write(d => { audit(d, user, 'Export des pièces d\'une sauvegarde', name); });
+          res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${name.replace(/\.json\.gz(\.enc)?$/, '')}.pieces.tnbp"`, 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+          for await (const part of backups.piecesBundle(name)) { if (!res.write(part)) await new Promise(r => res.once('drain', r)); }
+          return res.end();
+        }
         const match = /^\/api\/backups\/([^/]+)(\/restore)?$/.exec(p);
         if (match) {
           const name = decodeURIComponent(match[1]);
           if (match[2] && m === 'POST') {
             const r = await backups.restore(name, user.login);
             await store.write(d => { audit(d, user, 'Sauvegarde restaurée', `${name} (état précédent : ${r.safety})`); });
-            return send(res, 200, { ok: true, ...r }, { 'Set-Cookie': clearCookie() });
+            return send(res, 200, { ok: true, ...r }, { 'Set-Cookie': clearCookie(req) });
           }
           if (!match[2] && m === 'GET') {
             const f = backups.fileOf(name);
@@ -2108,7 +2158,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(distDir, 'index.html');
     if (!fs.existsSync(file)) { res.writeHead(404); return res.end('Application non compilée : lancez « npm run build ».'); }
     const ext = path.extname(file);
-    const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', ...SECURITY_HEADERS, 'Content-Security-Policy': CSP };
+    const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', ...SECURITY_HEADERS, 'Content-Security-Policy': cspFor(!!devMiddleware) };
     headers['Cache-Control'] = ext === '.html' ? 'no-cache' : (url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=3600');
     res.writeHead(200, headers);
     fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
@@ -2120,7 +2170,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     // Aucune requête, même malformée, ne doit pouvoir arrêter le serveur.
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400); return res.end(); }
-    if (secureCookies) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    if (secureFor(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     res.setHeader('X-Robots-Tag', robotsHeader(url.pathname));
     // 3.10.92 : robots d'IA, aspirateurs, intégration par un site tiers : refusés avant tout traitement.
     const blocked = blockReason(req.headers, url.pathname, req.method);
@@ -2169,6 +2219,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   }
   /** Enregistre les comptes en attente (arrêt du serveur). */
   handler.flushVisits = () => visits.flush();
+  handler.flushLimits = () => { limits?.save(); limits?.stop(); };
   handler.closeStreams = () => scanHub.closeAll();
   return handler;
 }

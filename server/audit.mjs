@@ -16,7 +16,7 @@
 import { randomHex } from './random.mjs';
 import crypto from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { hasDataKey, integrityTag } from './auth.mjs';
+import { hasDataKey, integrityTag, integrityTagsAll } from './auth.mjs';
 
 export const GENESIS = 'GENESIS';
 /** Plafond en mémoire. Au-delà, les plus anciennes lignes sont retirées ET leur empreinte conservée (auditBase). */
@@ -108,6 +108,34 @@ export function verifyAudit(db) {
     else if (head.hash !== prevHash || head.seq !== prevSeq) add(list[list.length - 1], 'les lignes les plus récentes ont été supprimées ou remplacées (le point de tête ne correspond pas)');
   } else if (chained) add(null, 'point de tête du journal absent');
   return { ok: issues.length === 0, total: list.length, chained, legacy, masked, firstSeq, lastSeq, sealed: hasDataKey(), base: db.auditBase || null, issues };
+}
+
+/**
+ * Rotation de TNB_DATA_KEY : ré-écrit les empreintes de la chaîne avec la clé courante. La chaîne est d'abord vérifiée
+ * en entier (clé courante ou anciennes) ; si elle est déjà rompue, RIEN n'est modifié (on ne « répare » jamais un
+ * journal falsifié) et le résultat le dit. Renvoie { done, lines, reason }.
+ */
+export function rekeyAudit(db) {
+  if (!hasDataKey()) return { done: false, lines: 0, reason: 'TNB_DATA_KEY absente' };
+  const list = [...(db.audit || [])].reverse(); // du plus ancien au plus récent
+  const chain = list.filter(e => e.hash);
+  if (!chain.length) return { done: true, lines: 0 };
+  const okWith = e => (e.m ? integrityTagsAll(canonical(e)).includes(e.hash) : seal(canonical(e), false) === e.hash);
+  let prev = db.auditBase?.hash ?? GENESIS, prevSeq = db.auditBase?.seq ?? null;
+  for (const e of chain) {
+    if (e.prev !== prev || (prevSeq !== null && e.seq !== prevSeq + 1) || !okWith(e)) return { done: false, lines: 0, reason: `journal d'audit déjà rompu à la ligne ${e.seq} : rotation du journal non faite` };
+    prev = e.hash; prevSeq = e.seq;
+  }
+  if (db.auditHead && (db.auditHead.hash !== prev || db.auditHead.seq !== prevSeq)) return { done: false, lines: 0, reason: 'point de tête du journal d\'audit incohérent : rotation du journal non faite' };
+  let n = 0, last = chain[0].prev;
+  for (const e of chain) {
+    e.prev = last;
+    const h = seal(canonical(e), !!e.m);
+    if (h !== e.hash) { e.hash = h; n++; }
+    last = e.hash;
+  }
+  if (n && db.auditHead) db.auditHead = { seq: chain[chain.length - 1].seq, hash: last };
+  return { done: true, lines: n };
 }
 
 /** Recherche filtrée (du plus récent au plus ancien). Filtres : q, user, role, action, from, to (YYYY-MM-DD), ip. */
