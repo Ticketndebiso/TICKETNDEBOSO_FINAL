@@ -109,7 +109,7 @@ jobs:
         working-directory: .
       - name: "Numéro de version Android (toujours croissant, en minutes depuis 1970)"
         run: echo "VERSION_CODE=$(( $(date +%s) / 60 ))" >> "$GITHUB_ENV"
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
