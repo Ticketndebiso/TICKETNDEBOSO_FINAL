@@ -1054,6 +1054,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     }
     if (pieceFor && m === 'POST') {
       const { user } = await requireUser(req);
+      // Droits contrôlés AVANT de lire le fichier : un compte sans droit ne fait pas lire 7 Mo au serveur.
+      listPieces(store.read(), user, pieceFor[1]);
       const body = await readBody(req, Math.ceil(MAX_PIECE_BYTES * 1.4) + 4096);
       const raw = String(body.data ?? '').replace(/^data:[^,]*,/, '').replace(/\s/g, '');
       if (!raw || raw.length > Math.ceil(MAX_PIECE_BYTES * 1.4) || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) throw new HttpError(400, 'Fichier absent ou illisible.');
@@ -1063,8 +1065,6 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (!type) throw new HttpError(400, 'Format non accepté : envoyez un PDF, une image (JPG, PNG, WebP), un document Word ou un classeur Excel.');
       if (type.error) throw new HttpError(400, type.error);
       const kind = String(body.kind ?? 'autre');
-      // Contrôle des droits AVANT d'écrire quoi que ce soit sur le disque.
-      listPieces(store.read(), user, pieceFor[1]);
       const sealed = sealBuffer(buf);
       const id = `pce-${crypto.randomBytes(12).toString('hex')}`;
       vault.put(id, sealed.blob);
