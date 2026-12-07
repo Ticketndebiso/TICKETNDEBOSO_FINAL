@@ -34,6 +34,7 @@
     "test:journal": "node server/tests/journal-audit.test.mjs",
     "test:invitations": "node server/tests/invitations.test.mjs",
     "test:invitations-interrupteur": "node server/tests/invitations-interrupteur.test.mjs",
+    "test:pieces-export": "node server/tests/pieces-export.test.mjs",
     "test:chat-support": "node server/tests/chat-support.test.mjs",
     "test:navigation-groupee": "node server/tests/navigation-groupee.test.mjs",
     "test:evenements-phases": "TNB_VERIFY_TRACKING=1 node server/tests/evenements-phases.test.mjs",

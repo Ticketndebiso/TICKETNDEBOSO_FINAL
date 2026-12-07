@@ -3,6 +3,9 @@ import { randomHex } from './random.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { buildExport, exportsFor, toCsv, toXlsx, DATASETS } from './exports.mjs';
+import { createPiecesVault, addPieceRecord, listPieces, pieceForReading, reviewPiece, removePieceRecord, purgePieces, detectPieceType, safePieceName, sealBuffer, openBuffer, PIECE_KINDS, MAX_PIECE_BYTES, MAX_PIECES_PER_ACCOUNT } from './pieces.mjs';
 import zlib from 'node:zlib';
 import {
   verifyPassSignature, newTotpSecret, otpauthUri, verifyTotp,
@@ -66,7 +69,9 @@ const MIME = {
   '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
 
-export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider(), backups = null, require2fa = false, notifier = null, partners = null, googleVerify = null, baseUrl = process.env.PUBLIC_URL || '', stateThrottle = {} }) {
+export function createApp({ store, setupCode, distDir, secureCookies = false, trustProxy = false, devMiddleware = null, payment = createPaymentProvider(), backups = null, require2fa = false, notifier = null, partners = null, googleVerify = null, baseUrl = process.env.PUBLIC_URL || '', stateThrottle = {}, piecesDir = null }) {
+  // Pièces justificatives chiffrées (3.10.93) : dossier du volume de données ; en essai (tests), dossier temporaire.
+  const vault = createPiecesVault(piecesDir || path.join(os.tmpdir(), `tnb-pieces-${process.pid}`));
   // Vérification des comptes inscrits en ligne (téléphone des clients ; téléphone et e-mail des organisateurs).
   const verificationOn = !!notifier && notifier.mode !== 'off';
   const mustVerify = u => (verificationOn ? pendingChannels(u) : []);
@@ -91,6 +96,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   // Inscriptions de clients par adresse IP (anti-création de comptes en masse).
   const ipSignups = new Map();
   const chatRate = new Map();
+  const exportRate = new Map(); // exports par utilisateur (10 par minute au plus)
   // Limitation de débit par adresse IP (anti-saturation) : fenêtres d'une minute.
   const ipRate = new Map();
   const RATE = { api: 1200, sensitive: 40, callback: 6000 }; // 2.12.0 : les retours de l'agrégateur ont leur propre plafond (un pic de ventes ne les bloque plus, ni ne bloque les autres requêtes) // un portique entier derrière une même box reste sous 1 200/min
@@ -239,7 +245,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const db = store.read();
       const now = Date.now();
       if (visits.hasPending()) await visits.flush().catch(() => {});
-      for (const m of [lastCheck, ipSignups, ipAttempts, ipRate, chatRate]) for (const [k, v] of m) if (now - (typeof v === 'number' ? v : v.t) > 3600_000) m.delete(k);
+      for (const m of [lastCheck, ipSignups, ipAttempts, ipRate, chatRate, exportRate]) for (const [k, v] of m) if (now - (typeof v === 'number' ? v : v.t) > 3600_000) m.delete(k);
       // Toutes les 5 min environ : l'activité des sessions est recopiée dans la base (survit à un redémarrage).
       if (seen.size && Math.floor(now / 30_000) % 10 === 0) {
         await store.quiet(d => { for (const s of d.sessions) { const t = seen.get(s.tokenHash); if (t && t > (s.lastSeen || 0)) s.lastSeen = t; } });
@@ -1010,6 +1016,83 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         const buf = Buffer.from(media.data, 'base64');
         res.writeHead(200, { 'Content-Type': media.mime, 'Content-Length': buf.length, 'Cache-Control': 'no-store', ...SECURITY_HEADERS, 'Content-Security-Policy': "default-src 'none'" });
         return res.end(buf);
+      }
+    }
+
+    // ----- Export des données (3.10.93) : CSV ou Excel, mêmes droits que l'écran, tracé dans le journal d'audit -----
+    if (p === '/api/export' && m === 'GET') {
+      const { user } = await requireUser(req);
+      return send(res, 200, { datasets: exportsFor(user) });
+    }
+    const exportMatch = /^\/api\/export\/([a-z-]{3,30})$/.exec(p);
+    if (exportMatch && m === 'GET') {
+      const { user } = await requireUser(req);
+      const c = exportRate.get(user.id) || { n: 0, t: Date.now() };
+      if (Date.now() - c.t > 60_000) { c.n = 0; c.t = Date.now(); }
+      if (++c.n > 10) throw new HttpError(429, 'Trop d\'exports en une minute : patientez un instant.');
+      exportRate.set(user.id, c);
+      const format = url.searchParams.get('format') === 'xlsx' ? 'xlsx' : 'csv';
+      let out;
+      try { out = buildExport(store.read(), user, exportMatch[1], Object.fromEntries(url.searchParams)); }
+      catch (e) { if (e.status && !(e instanceof HttpError)) throw new HttpError(e.status, e.message); throw e; }
+      await store.write(d => { audit(d, user, 'Export de données', `${out.label} — ${out.rows.length} ligne(s) — ${format.toUpperCase()}${out.filters.from || out.filters.to ? ` — ${out.filters.from || '…'} → ${out.filters.to || '…'}` : ''}${out.filters.eventId ? ' — un événement' : ''}${out.truncated ? ' — tronqué' : ''}`); });
+      const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Kinshasa' });
+      const body = format === 'xlsx' ? toXlsx(out.label, out.headers, out.rows) : toCsv(out.headers, out.rows);
+      res.writeHead(200, { 'Content-Type': format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv; charset=utf-8', 'Content-Length': body.length, 'Content-Disposition': `attachment; filename="tnb-${exportMatch[1]}-${day}.${format}"`, 'Cache-Control': 'no-store', 'X-Export-Rows': String(out.rows.length), 'X-Export-Truncated': out.truncated ? '1' : '0', ...SECURITY_HEADERS });
+      return res.end(body);
+    }
+
+    // ----- Pièces justificatives des établissements (3.10.93) : chiffrées ; contenu lisible par l'équipe de validation seule -----
+    if (p === '/api/pieces/kinds' && m === 'GET') {
+      await requireUser(req);
+      return send(res, 200, { kinds: PIECE_KINDS, maxBytes: MAX_PIECE_BYTES, maxPerAccount: MAX_PIECES_PER_ACCOUNT, formats: ['PDF', 'JPG', 'PNG', 'WebP', 'Word (docx, doc)', 'Excel (xlsx)'], encrypted: hasDataKey(), required: store.read().settings.orgDocsRequired === true });
+    }
+    const pieceFor = /^\/api\/pieces\/for\/([\w-]+)$/.exec(p);
+    if (pieceFor && m === 'GET') {
+      const { user } = await requireUser(req);
+      return send(res, 200, { pieces: listPieces(store.read(), user, pieceFor[1]) });
+    }
+    if (pieceFor && m === 'POST') {
+      const { user } = await requireUser(req);
+      const body = await readBody(req, Math.ceil(MAX_PIECE_BYTES * 1.4) + 4096);
+      const raw = String(body.data ?? '').replace(/^data:[^,]*,/, '').replace(/\s/g, '');
+      if (!raw || raw.length > Math.ceil(MAX_PIECE_BYTES * 1.4) || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) throw new HttpError(400, 'Fichier absent ou illisible.');
+      const buf = Buffer.from(raw, 'base64');
+      if (buf.length > MAX_PIECE_BYTES) throw new HttpError(413, `Fichier trop lourd (${Math.round(MAX_PIECE_BYTES / 1048576)} Mo au plus).`);
+      const type = detectPieceType(buf);
+      if (!type) throw new HttpError(400, 'Format non accepté : envoyez un PDF, une image (JPG, PNG, WebP), un document Word ou un classeur Excel.');
+      if (type.error) throw new HttpError(400, type.error);
+      const kind = String(body.kind ?? 'autre');
+      // Contrôle des droits AVANT d'écrire quoi que ce soit sur le disque.
+      listPieces(store.read(), user, pieceFor[1]);
+      const sealed = sealBuffer(buf);
+      const id = `pce-${crypto.randomBytes(12).toString('hex')}`;
+      vault.put(id, sealed.blob);
+      try {
+        const piece = await store.write(d => addPieceRecord(d, user, pieceFor[1], { id, kind, name: safePieceName(body.name, type.ext), mime: type.mime, size: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex'), key: sealed.key }));
+        return send(res, 201, { piece });
+      } catch (e) { vault.remove(id); throw e; }
+    }
+    const pieceOne = /^\/api\/pieces\/(pce-[a-f0-9]{24})(?:\/(file|review))?$/.exec(p);
+    if (pieceOne) {
+      const { user } = await requireUser(req);
+      const [, pid, sub] = pieceOne;
+      if (sub === 'file' && m === 'GET') {
+        const rec = await store.write(d => pieceForReading(d, user, pid));
+        const buf = openBuffer(vault.get(pid), rec.key);
+        if (crypto.createHash('sha256').update(buf).digest('hex') !== rec.sha256) throw new HttpError(500, 'Pièce altérée : l\'empreinte ne correspond plus. Ne l\'utilisez pas.');
+        const inline = rec.mime.startsWith('image/');
+        res.writeHead(200, { 'Content-Type': rec.mime, 'Content-Length': buf.length, 'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${rec.name.replace(/[^\w. -]/g, '_')}"`, 'Cache-Control': 'no-store', ...SECURITY_HEADERS, 'Content-Security-Policy': "default-src 'none'; sandbox" });
+        return res.end(buf);
+      }
+      if (sub === 'review' && m === 'POST') {
+        const body = await readBody(req);
+        return send(res, 200, { piece: await store.write(d => reviewPiece(d, user, pid, body)) });
+      }
+      if (!sub && m === 'DELETE') {
+        const id = await store.write(d => removePieceRecord(d, user, pid));
+        vault.remove(id);
+        return send(res, 200, { ok: true });
       }
     }
 

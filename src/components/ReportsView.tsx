@@ -2,6 +2,7 @@
 // imprimables ou enregistrables en PDF, en dollars, en francs congolais ou les deux. Chacun ne voit que ses
 // données (mêmes droits qu'à l'écran) : l'organisateur ses événements, l'équipe sans billets ni acheteurs.
 import React, { useMemo, useState } from 'react';
+import { ExportCenter } from './ExportCenter';
 import { BarChart3, DoorOpen, FileText, Landmark, Printer, Receipt, ScrollText, Ticket, Wallet } from 'lucide-react';
 import { PAYOUT_STATUS_LABEL, type ServerState, type ServerUser } from '../lib/api';
 import type { AccessLogEntry, OrganizerPayout } from '../types';
@@ -55,7 +56,7 @@ export const ReportsView: React.FC<Props> = ({ state, user, roleLabel, currency 
   return (
     <div className="space-y-5">
       <section className={card}>
-        <h1 className="flex items-center gap-2 text-lg font-black text-slate-950"><Printer className="h-5 w-5 text-rose-700" /> Rapports et impressions</h1>
+        <h1 className="flex items-center gap-2 text-lg font-black text-slate-950"><Printer className="h-5 w-5 text-rose-700" /> Rapports et exports</h1>
         <p className="text-xs text-slate-600">Chaque document s'ouvre dans une nouvelle fenêtre prête à imprimer. Pour un PDF : Imprimer → « Enregistrer au format PDF ». Seules les données que vous voyez à l'écran y figurent.</p>
         <div className="flex flex-wrap items-end gap-3 text-xs">
           <label className="grid gap-1 font-bold text-slate-700">Du<input type="date" value={from} max={to} onChange={e => setFrom(e.target.value)} className={field} /></label>
@@ -76,6 +77,8 @@ export const ReportsView: React.FC<Props> = ({ state, user, roleLabel, currency 
           {!ctx.cdfRate && <p className="text-[11px] text-amber-800">Taux du franc congolais non renseigné (Administration → Paramètres).</p>}
         </div>
       </section>
+
+      <ExportCenter from={from} to={to} eventId={eventId} periodLabel={period} eventLabel={ev ? `${ev.code} — ${ev.title}` : undefined} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className={card}>

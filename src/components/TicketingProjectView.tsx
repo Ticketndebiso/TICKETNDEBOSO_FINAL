@@ -2545,7 +2545,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
               <ul className="list-disc space-y-1 pl-5 text-[11px] text-slate-600">
                 <li>Les noms doivent être ceux que les agents choisiront sur leur téléphone.</li>
                 <li><strong>Un seul téléphone par portique</strong> : deux téléphones hors ligne au même portique ne se voient pas non plus.</li>
-                <li>L'acheteur voit son portique sur son billet (« Entrée par : … ») ; imprimez la répartition (Rapports et impressions) pour les revendeurs et les agents.</li>
+                <li>L'acheteur voit son portique sur son billet (« Entrée par : … ») ; imprimez la répartition (Rapports et exports) pour les revendeurs et les agents.</li>
                 <li>Pour changer de portiques plus tard : retirez l'autorisation puis autorisez de nouveau (les lots sont alors répartis à nouveau).</li>
               </ul>
               <label className="flex items-start gap-2 text-xs font-semibold text-slate-800">

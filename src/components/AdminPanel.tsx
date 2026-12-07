@@ -5,6 +5,7 @@ import type { UserRole } from '../types';
 import { BackupPanel } from './BackupPanel';
 import { BrandMark } from './BrandMark';
 import { fitLogo } from '../utils/image';
+import { PiecePicker, uploadDrafts, type PieceDraft } from './Pieces';
 
 interface Props {
   state: ServerState;
@@ -34,6 +35,7 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
   // ----- Nouveau compte -----
   const emptyNu = { name: '', login: '', phone: '', role: 'agent' as UserRole, email: '', region: '', organizationName: '', accountKind: 'organizer' as 'organizer' | 'partner', plan: '', onboarding: true, documents: [] as string[], documentsNote: '' };
   const [nu, setNu] = useState(emptyNu);
+  const [drafts, setDrafts] = useState<PieceDraft[]>([]);
   const createUser = (e: React.FormEvent) => {
     e.preventDefault();
     if (nu.role === 'organizer' && !nu.documents.length) { onNotify('error', 'Cochez les documents vérifiés avant d\'ouvrir le compte.'); return; }
@@ -41,6 +43,13 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
       const body = { ...nu, email: nu.email || undefined, region: nu.role === 'commercial' ? nu.region : undefined, plan: nu.role === 'organizer' && nu.plan ? nu.plan : undefined };
       const r = await api<{ user: ServerUser; temporaryPassword: string }>('POST', '/api/users', body);
       setCredential({ name: r.user.name, login: r.user.login, password: r.temporaryPassword });
+      // Pièces jointes : envoyées (et chiffrées) une fois le compte créé ; un échec n'annule pas le compte.
+      if (nu.role === 'organizer' && drafts.length) {
+        const failures = await uploadDrafts(r.user.id, drafts);
+        if (failures.length) onNotify('error', `Compte créé, mais ${failures.length} pièce(s) non envoyée(s) — ajoutez-les dans « Dossiers établissements » : ${failures.join(' ; ')}`);
+        else onNotify('success', `${drafts.length} pièce(s) jointe(s) et chiffrée(s).`);
+        setDrafts([]);
+      }
       setNu({ ...emptyNu, role: nu.role });
     }, 'Compte créé.');
   };
@@ -201,6 +210,7 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
                   <label key={d} className="flex items-center gap-2"><input type="checkbox" checked={nu.documents.includes(d)} onChange={e => setNu({ ...nu, documents: e.target.checked ? [...nu.documents, d] : nu.documents.filter(x => x !== d) })} /> {d}</label>
                 ))}
               </div>
+              <PiecePicker value={drafts} onChange={setDrafts} onProblem={m => onNotify('error', m)} />
               <input aria-label="Note sur les documents" placeholder="Note (ex. RCCM CD/KNG/RCCM/26-B-00123)" value={nu.documentsNote} onChange={e => setNu({ ...nu, documentsNote: e.target.value })} className={`${input} w-full`} />
               <label className="flex items-center gap-2"><input type="checkbox" checked={nu.onboarding} onChange={e => setNu({ ...nu, onboarding: e.target.checked })} /> À la 1re connexion : accepter le contrat et l'accord de partenariat, puis saisir ses coordonnées de transfert (recommandé)</label>
               <p className="text-slate-600">Les organisateurs et partenaires ne peuvent plus s'inscrire seuls sur le site : seul l'administrateur ouvre leur compte.</p>

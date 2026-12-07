@@ -3,11 +3,12 @@
 //    puis renseigner ses coordonnées de transfert (reversements) ;
 // 2. sur son tableau de bord : statut du compte (validé par l'administrateur), coordonnées, documents.
 import React, { useEffect, useRef, useState } from 'react';
-import { BadgeCheck, Clock, FileText, Handshake, Loader2, LogOut, Pin, ShieldAlert, Wallet, X } from 'lucide-react';
+import { BadgeCheck, Clock, FileText, Handshake, Loader2, LogOut, Lock, Pin, ShieldAlert, Wallet, X } from 'lucide-react';
 import { api, ApiError, payoutLabel, type PayoutInfo, type Plan, type ServerUser } from '../lib/api';
 import { DEFAULT_PLANS } from './PublicSite';
 import { loadDocuments, type OrganizerDocuments } from '../content/documents';
 import { MarkdownView } from './MarkdownView';
+import { OrgPieces } from './Pieces';
 
 const OPERATORS = ['M-Pesa', 'Orange Money', 'Airtel Money', 'Afrimoney'];
 const input = 'w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-800 focus:outline-none';
@@ -197,6 +198,7 @@ export const OrganizerAccountPanel: React.FC<{ user: ServerUser; onUserChange: (
   const requested = list.find(p => p.id === user.requestedPlan);
   const assigned = list.find(p => p.id === user.plan);
   const [editing, setEditing] = useState(false);
+  const [piecesMsg, setPiecesMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const status = user.organizerStatus || 'approved';
   const banner = status === 'pending'
     ? { cls: 'border-amber-300 bg-amber-50 text-amber-950', icon: <Clock className="h-5 w-5" />, title: 'Compte en attente de validation', text: 'Notre équipe vérifie votre inscription. Vous pouvez déjà préparer vos événements : ils seront publiés automatiquement dès la validation de votre compte, avec la formule (commission) que l\'administrateur vous attribuera selon votre type d\'événements.' }
@@ -233,6 +235,12 @@ export const OrganizerAccountPanel: React.FC<{ user: ServerUser; onUserChange: (
             <button type="button" onClick={() => setEditing(true)} className="rounded-xl border-2 border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-800 hover:border-slate-800">{user.payoutInfo ? 'Modifier' : 'Renseigner'}</button>
           </>
         )}
+      </section>
+      <section className="space-y-2 rounded-2xl border-2 border-sky-200 bg-white p-4" aria-labelledby="mes-pieces">
+        <h2 id="mes-pieces" className="flex items-center gap-2 text-sm font-black text-slate-950"><Lock className="h-4 w-4 text-emerald-700" /> Documents de votre établissement</h2>
+        <p className="text-xs text-slate-600">Joignez le registre de commerce (RCCM), l'identification nationale, le NIF, les statuts et la pièce d'identité du représentant. Notre équipe de validation les examine pour valider votre compte.</p>
+        {piecesMsg && <p role="status" className={`rounded-lg border px-2 py-1 text-xs font-semibold ${piecesMsg.type === 'error' ? 'border-rose-300 bg-rose-50 text-rose-800' : 'border-emerald-300 bg-emerald-50 text-emerald-800'}`}>{piecesMsg.text}</p>}
+        <OrgPieces userId={user.id} viewer={user} onNotify={(type, text) => setPiecesMsg({ type, text })} />
       </section>
     </div>
   );

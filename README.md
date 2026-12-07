@@ -759,3 +759,15 @@ La page publique **« Nous contacter »** propose deux onglets : **Chat en direc
 - **Limites** : 5 conversations par heure et par adresse ; 30 messages par 10 minutes et par conversation ; 1 000 caractères par message ; 300 messages par conversation ; 1 000 conversations conservées ; champ piège anti-robot. Aucun autre rôle (CEO, finance, commercial, organisateur) ne voit le chat.
 - **Vie privée** : les conversations sont supprimées avec les messages de contact après la durée de conservation (24 mois par défaut, Administration → Confidentialité).
 - Test : `npm run test:chat-support`.
+
+## Pièces justificatives chiffrées et export des données (3.10.93)
+
+**Pièces justificatives des établissements.** À l'ouverture d'un compte organisateur ou partenaire (Administration → Comptes), l'administrateur joint les documents de l'établissement : RCCM, Id. Nat., NIF, statuts, agrément, pièce d'identité du représentant. Formats : PDF, JPG, PNG, WebP, Word, Excel (5 Mo, 12 documents par compte). Le type est reconnu par la **signature** du fichier (pas par l'extension) ; exécutables, HTML déguisé et PDF contenant des scripts sont refusés.
+- **Chiffrement** : AES-256-GCM avec une clé propre à chaque fichier, elle-même chiffrée par `TNB_DATA_KEY`. Sans cette variable, le dépôt est refusé (jamais de document en clair). Les fichiers sont dans le dossier `pieces` du volume de données (`DATA_DIR/pieces`, Railway : `/data/pieces`), pas dans MySQL ; les fiches (nom, type, état) sont dans la collection `pieces`. **Pensez à inclure ce dossier dans les sauvegardes du volume** (les sauvegardes JSON de l'application ne contiennent pas les fichiers).
+- **Qui voit quoi** : l'administrateur, le Chef d'entreprise, le Responsable commercial et l'Admin financier ouvrent les pièces (onglet **Dossiers établissements**, groupe « Contrôle & sécurité », pastille des pièces à examiner). Le titulaire voit la liste (nom, type, état) mais jamais le contenu ; tout autre rôle n'a aucun accès. Chaque consultation, décision et suppression est tracée dans le journal d'audit.
+- **Examen** : chaque pièce est jugée « conforme » ou « refusée » (motif obligatoire). Réglage **« Pièces obligatoires pour valider un compte »** (Dossiers établissements, administrateur) : sans une pièce d'établissement et la pièce d'identité du représentant jugées conformes, la validation du compte est refusée.
+- Un fichier modifié sur le disque est détecté (chiffrement authentifié + empreinte SHA-256) et refusé à la lecture.
+
+**Export des données.** Écran **Rapports et exports** : jeux de données par rôle (événements, billets et ventes, commandes, scans, reversements, soldes, trésorerie, organisateurs, messages et chats, comptes), en **CSV** (Excel français : `;`, virgule décimale, UTF-8) ou **Excel (.xlsx)**, avec la période et l'événement choisis. Un export ne donne jamais plus que l'écran du rôle ; les formules (`=`, `+`, `-`, `@`) sont neutralisées ; 100 000 lignes au plus ; 10 exports par minute ; chaque export est tracé dans le journal d'audit. Aucun export ne contient de pièce justificative ni de mot de passe.
+
+Test : `npm run test:pieces-export`.

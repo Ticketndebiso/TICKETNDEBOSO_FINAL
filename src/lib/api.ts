@@ -199,6 +199,8 @@ export interface ServerSettings extends Partial<Brand> {
   backup?: { enabled?: boolean; intervalHours?: number; keep?: number };
   /** Double authentification obligatoire (administrateurs et organisateurs). */
   require2fa?: boolean;
+  /** 3.10.93 : un compte organisateur/partenaire ne peut être validé que si ses pièces justificatives sont jugées conformes. */
+  orgDocsRequired?: boolean;
   /** Durée de conservation des données personnelles après l'événement, en mois (0 = sans limite). */
   retentionMonths?: number;
   contactEmail?: string; contactAddress?: string; whatsapp?: string; contactHours?: string;
@@ -290,6 +292,8 @@ export interface ServerState {
   messages?: ContactMessage[];
   /** Administrateur : conversations du chat en direct dont le dernier message du visiteur n'est pas lu. */
   chatUnread?: number;
+  /** Administrateur et équipe de validation : état des pièces justificatives par compte (jamais leur contenu). */
+  piecesSummary?: Record<string, { n: number; ok: number; refused: number; pending: number; establishment: boolean; identity: boolean }>;
   /** Administrateur : version en vigueur du contrat et de l'accord de partenariat. */
   documents?: { version: string; contract: string | null; partnership: string | null; updatedAt: string | null };
   /** Administrateur et équipe : trésorerie, virements des commissions, équipe de validation. */

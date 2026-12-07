@@ -57,6 +57,7 @@ export const EMPTY_DB = () => ({
   auditBase: null, // empreinte de la dernière ligne retirée du journal (plafond de mémoire)
   media: [],    // photos des événements (servies par /api/public/media/:id)
   messages: [], // messages du formulaire « Nous contacter »
+  pieces: [],   // 3.10.93 : fiches des pièces justificatives des établissements
   chats: [],    // 3.10.93 : conversations du chat en direct avec le support
   transfers: [], // virements des commissions (compte d'encaissement → compte des commissions)
 });

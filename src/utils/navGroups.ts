@@ -19,7 +19,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
   { id: 'access', label: 'Accès & billets', hint: 'Contrôle au portique, billets émis, journal des scans', ids: ['scanner', 'passes', 'logs'] },
   { id: 'invitations', label: 'Invitations', hint: 'Invitations offertes et revenus des invitations', ids: ['invitations', 'inv-revenue'] },
   { id: 'money', label: 'Argent', hint: 'Reversements, trésorerie, rentabilité', ids: ['finance', 'organizers', 'monetization'] },
-  { id: 'security', label: 'Contrôle & sécurité', hint: 'Vérification des hôtes (KYC) et journal d\'audit', ids: ['kyc', 'audit'] },
+  { id: 'security', label: 'Contrôle & sécurité', hint: 'Dossiers des établissements, vérification des hôtes (KYC) et journal d\'audit', ids: ['dossiers', 'kyc', 'audit'] },
   { id: 'admin', label: 'Administration', hint: 'Comptes, messages, tarifs, contrat, archives', ids: ['admin'] },
 ];
 

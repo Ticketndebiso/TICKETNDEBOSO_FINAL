@@ -26,6 +26,7 @@ export const SENSITIVE = {
   logs: ['holderName'],
   audit: ['userName', 'details', 'ip'],
   messages: ['name', 'email', 'phone', 'message'],
+  pieces: ['name'],
 };
 const PATHS = Object.fromEntries(Object.entries(SENSITIVE).map(([k, v]) => [k, v.map(p => p.split('.'))]));
 const JSON_TAG = 'encj:'; // valeur non textuelle (liste de noms) : JSON chiffré

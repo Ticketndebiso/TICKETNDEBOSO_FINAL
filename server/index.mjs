@@ -264,6 +264,7 @@ const handler = createApp({
   secureCookies: env.COOKIE_SECURE === 'true',
   trustProxy: env.TRUST_PROXY === 'true',
   devMiddleware,
+  piecesDir: path.join(DATA_DIR, 'pieces'), // pièces justificatives chiffrées (volume de données)
 });
 
 const server = http.createServer(handler);

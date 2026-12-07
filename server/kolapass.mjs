@@ -234,7 +234,7 @@ export function stateFor(db, u, opts = {}) {
     };
   };
   if (isAdmin(u)) {
-    return { ...staffView(null), refunds: refundsView(db, u), users: db.users.map(publicUser), audit: db.audit.slice(0, 500), messages: (db.messages || []).slice(0, 500), chatUnread: chatUnreadCount(db), documents: documentsOf(db), treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db), analytics: analyticsOf(db) };
+    return { ...staffView(null), refunds: refundsView(db, u), users: db.users.map(publicUser), audit: db.audit.slice(0, 500), messages: (db.messages || []).slice(0, 500), chatUnread: chatUnreadCount(db), piecesSummary: piecesSummary(db), documents: documentsOf(db), treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db), analytics: analyticsOf(db) };
   }
   if (u.role === 'organizer') {
     const mine = new Set(db.events.filter(e => e.ownerId === u.id).map(e => e.id));
@@ -252,7 +252,7 @@ export function stateFor(db, u, opts = {}) {
     return {
       version: db.version, settings, events, batches: [], passes: [], logs: [], orders: [], audit: [],
       payouts: db.payouts.map(p => (u.role === 'finance' ? p : { ...p, destinationAccount: maskAccount(p.destinationAccount) })),
-      users: organizers, balances: payoutBalances(db, db.events.map(e => e.id)),
+      users: organizers, piecesSummary: piecesSummary(db), balances: payoutBalances(db, db.events.map(e => e.id)),
       treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db),
       refunds: refundsView(db, u),
       ...(u.role === 'ceo' ? { analytics: analyticsOf(db) } : {}),
@@ -2730,6 +2730,7 @@ export function updateSettings(db, u, body) {
     s.invitationPriceUSD = c.invitationPriceUSD; s.invitationTiers = c.invitationTiers; s.eventPublishFeeUSD = c.eventPublishFeeUSD;
   }
   if (body.require2fa !== undefined) s.require2fa = body.require2fa === true;
+  if (body.orgDocsRequired !== undefined) s.orgDocsRequired = body.orgDocsRequired === true; // 3.10.93 : pièces justificatives obligatoires avant validation d'un compte organisateur
   if (body.payoutBeforeEventPercent !== undefined) {
     const v = num(body.payoutBeforeEventPercent);
     if (!(v >= 0 && v <= 100)) throw new HttpError(400, 'Part reversable avant l\'événement : entre 0 et 100 %.');
@@ -2967,6 +2968,30 @@ export function setPayoutInfo(db, u, input) {
   return u;
 }
 
+// ---------------------------------------------------------------------------
+// Pièces justificatives des établissements (3.10.93) : le coffre chiffré est dans pieces.mjs ; ces deux fonctions
+// vivent ici parce que l'état des écrans de validation et la validation d'un compte en dépendent.
+// ---------------------------------------------------------------------------
+/** Pièces qui prouvent l'existence de l'établissement / l'identité de son représentant (réglage « pièces obligatoires »). */
+export const ESTABLISHMENT_KINDS = ['registre', 'idnat', 'nif', 'statuts', 'attestation'];
+export const IDENTITY_KINDS = ['identite'];
+/** Résumé par compte pour les écrans de validation : nombre de pièces et état (jamais le contenu). */
+export function piecesSummary(db) {
+  const out = {};
+  for (const p of db.pieces || []) {
+    const s = (out[p.userId] ||= { n: 0, ok: 0, refused: 0, pending: 0, establishment: false, identity: false });
+    s.n++; s[p.review?.status || 'pending']++;
+    if (p.review?.status === 'ok') { if (ESTABLISHMENT_KINDS.includes(p.kind)) s.establishment = true; if (IDENTITY_KINDS.includes(p.kind)) s.identity = true; }
+  }
+  return out;
+}
+/** Réglage « pièces obligatoires » : sans une pièce d'établissement ET une pièce d'identité jugées conformes, le compte ne peut pas être validé. */
+export function assertPiecesForApproval(db, x) {
+  if (db.settings?.orgDocsRequired !== true) return;
+  const s = piecesSummary(db)[x.id] || {};
+  if (!s.establishment || !s.identity) throw new HttpError(409, 'Validation impossible : joignez, et faites juger « conformes » par l\'équipe de validation, au moins une pièce de l\'établissement (RCCM, Id. Nat., NIF, statuts ou agrément) et la pièce d\'identité du représentant (réglage « pièces obligatoires »).');
+}
+
 /** Administrateur : valide, suspend ou remet en attente un compte organisateur. */
 export function decideOrganizer(db, admin, id, body) {
   requireRole(admin, 'admin');
@@ -2985,6 +3010,7 @@ export function decideOrganizer(db, admin, id, body) {
   const reason = str(body.reason, 200);
   if (body.status === 'suspended' && !reason) throw new HttpError(400, 'Motif de la suspension obligatoire.');
   if (status === 'approved' && !plan && !plans.some(p => p.id === x.plan)) throw new HttpError(400, 'Choisissez la formule (commission) de cet organisateur pour valider son compte.');
+  if (body.status === 'approved') assertPiecesForApproval(db, x);
   const changes = [];
   if (plan && plan.id !== x.plan) { x.plan = plan.id; changes.push(`formule ${plan.name} (${plan.percent} %)`); }
   if (body.status !== undefined) {

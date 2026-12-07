@@ -15,6 +15,7 @@ import { SvgQrCode } from './components/SvgQrCode';
 import { OnlineOrdersView } from './components/OnlineOrdersView';
 import { DashboardView } from './components/DashboardView';
 import { ReportsView } from './components/ReportsView';
+import { DossiersView } from './components/Pieces';
 import { TeamEventsView } from './components/TeamEventsView';
 import { EventDossierModal } from './components/EventDossierModal';
 import { CeoAnalyticsView } from './components/CeoAnalyticsView';
@@ -32,7 +33,7 @@ import { CeoDashboard } from './components/CeoDashboard';
 import { AtRiskPanel, ObjectivesPanel, TreasuryPanel } from './components/DirectionPanels';
 import { tabBadges } from './utils/todo';
 
-type Tab = SubTab | 'admin' | 'audit' | 'kyc' | 'invitations' | 'inv-revenue' | 'orders' | 'dashboard' | 'finance' | 'team-events' | 'analytics' | 'reports' | 'ceo-home';
+type Tab = SubTab | 'admin' | 'audit' | 'kyc' | 'invitations' | 'inv-revenue' | 'orders' | 'dashboard' | 'finance' | 'team-events' | 'analytics' | 'reports' | 'ceo-home' | 'dossiers';
 type StaffRole = Exclude<ServerUser['role'], 'client'>;
 
 const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de contrôle', ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', finance: 'Admin financier' } as const;
@@ -53,9 +54,10 @@ function tabsFor(role: StaffRole, counts: { batches: number; passes: number; log
     { id: 'finance', label: role === 'admin' ? 'Finance (reversements)' : 'Tableau de bord financier', roles: ['ceo', 'commercial', 'finance', 'admin'] },
     { id: 'team-events', label: role === 'admin' || role === 'organizer' ? 'Dossiers des événements' : 'Événements : en cours, à venir, passés', roles: ['ceo', 'commercial', 'finance', 'admin', 'organizer'] },
     { id: 'analytics', label: 'Analyse et objectifs', roles: ['ceo', 'admin'] },
-    { id: 'reports', label: 'Rapports et impressions', roles: ['admin', 'organizer', 'ceo', 'commercial', 'finance'] },
+    { id: 'reports', label: 'Rapports et exports', roles: ['admin', 'organizer', 'ceo', 'commercial', 'finance'] },
     { id: 'monetization', label: 'Rentabilité', roles: ['admin'] },
     { id: 'inv-revenue', label: 'Revenus invitations', roles: ['admin', 'ceo'] },
+    { id: 'dossiers', label: 'Dossiers établissements', roles: ['admin', 'ceo', 'commercial', 'finance'] },
     { id: 'kyc', label: 'KYC des hôtes', roles: ['admin'] },
     { id: 'audit', label: 'Journal d\'audit', roles: ['admin', 'ceo'] },
     { id: 'admin', label: 'Administration', roles: ['admin'] },
@@ -318,6 +320,8 @@ export const KolaPassApp: React.FC = () => {
           <InvitationsView state={state} onChanged={() => refresh(true)} onNotify={notify} />
         ) : tab === 'inv-revenue' ? (
           <InvitationRevenueView onNotify={notify} publishFee={state.settings.publishFee} invitationsTab={state.settings.invitationsTab} role={user.role === 'ceo' ? 'ceo' : 'admin'} onChanged={() => refresh(true)} />
+        ) : tab === 'dossiers' ? (
+          <DossiersView state={state} user={user} onChanged={() => refresh(true)} onNotify={notify} />
         ) : tab === 'kyc' ? (
           <KycReviewView onNotify={notify} />
         ) : tab === 'audit' ? (

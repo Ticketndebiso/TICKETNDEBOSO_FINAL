@@ -96,7 +96,7 @@ export const CeoDashboard: React.FC<Props> = ({ state, user, money, onOpen }) =>
           <h2 className="mb-3 text-sm font-black text-slate-950">Raccourcis</h2>
           <div className="grid gap-2 sm:grid-cols-2">
             {([
-              ['finance', 'Valider les reversements'], ['analytics', 'Fixer les objectifs'], ['team-events', 'Événements en cours et passés'], ['inv-revenue', 'Onglet Invitations du site'], ['reports', 'Rapports et impressions'],
+              ['finance', 'Valider les reversements'], ['analytics', 'Fixer les objectifs'], ['team-events', 'Événements en cours et passés'], ['inv-revenue', 'Onglet Invitations du site'], ['reports', 'Rapports et exports'],
             ] as const).map(([id, label]) => (
               <button key={id} type="button" onClick={() => onOpen(id)} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-left text-xs font-bold text-slate-800 hover:border-slate-400 hover:bg-slate-50">
                 {label}<ArrowRight className="h-3.5 w-3.5 text-slate-400" />
