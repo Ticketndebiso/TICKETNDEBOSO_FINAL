@@ -90,7 +90,7 @@ jobs:
           cp release/demarrer-windows.bat release/demarrer-xampp.bat release/demarrer.sh release/LISEZMOI.txt "pkg/$NAME/"
           (cd pkg && zip -qr "$NAME.zip" "$NAME")
           ls -la pkg
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: serveur
           path: pkg/*.zip
@@ -139,7 +139,7 @@ jobs:
             exit 1
           fi
           cp app/build/outputs/apk/release/app-release.apk "TicketNdeBiso-Scan-${TAG}.apk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: apk
           path: android/TicketNdeBiso-Scan-*.apk
