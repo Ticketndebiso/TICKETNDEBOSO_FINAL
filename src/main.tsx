@@ -6,8 +6,10 @@ import { RsvpPage } from './components/RsvpPage.tsx';
 import { VerifyLink } from './components/VerifyLink.tsx';
 import { PrivacyPolicy } from './components/PrivacyPolicy.tsx';
 import { initWatermark } from './lib/watermark.ts';
+import { initDisplay } from './lib/display.ts';
 import './index.css';
 
+initDisplay();
 initWatermark();
 
 // Application Ticket Nde Biso (billetterie & contrôle d'accès) reliée au serveur.

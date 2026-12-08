@@ -29,6 +29,7 @@ import { DuesSection } from './components/DuesSection';
 import { formatMoney } from './utils/format';
 import { GroupedNav } from './components/GroupedNav';
 import { BackToTop } from './components/BackToTop';
+import { DisplayBox } from './components/DisplayBox';
 import { CeoDashboard } from './components/CeoDashboard';
 import { AtRiskPanel, ObjectivesPanel, TreasuryPanel } from './components/DirectionPanels';
 import { tabBadges } from './utils/todo';
@@ -222,9 +223,16 @@ export const KolaPassApp: React.FC = () => {
     return <ClientPortal user={user} notice={notice} onAuthenticated={u => { setNotice(null); setUser(u); }} onLogout={logout} />;
   }
   if (!state || !storeSettings || !session) return (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-3 text-sm text-slate-500" role="status" aria-live="polite">
-      <span className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-rose-700" aria-hidden="true" />
-      Chargement des données…
+    <div className="min-h-screen" role="status" aria-live="polite">
+      <div className="flex items-center gap-3 border-b-2 border-sky-300 bg-white px-4 py-3 sm:px-6" aria-hidden="true">
+        <span className="tnb-skel h-8 w-8" /><span className="tnb-skel h-5 w-40" />
+      </div>
+      <div className="mx-auto w-full max-w-[1400px] space-y-3 px-3 py-6 sm:px-6" aria-hidden="true">
+        <div className="tnb-skel h-28 w-full" />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map(i => <div key={i} className="tnb-skel h-24" />)}</div>
+        <div className="tnb-skel h-48 w-full" />
+      </div>
+      <p className="py-2 text-center text-sm text-slate-500">Chargement des données…</p>
     </div>
   );
 
@@ -266,7 +274,7 @@ export const KolaPassApp: React.FC = () => {
       {!online && <div role="alert" className="sm:hidden border-b border-amber-400 bg-amber-50 px-4 py-1.5 text-center text-[11px] font-bold text-amber-900">Serveur injoignable — vos données seront rafraîchies dès le retour du réseau.</div>}
       <GroupedNav tabs={tabs} active={tab} onSelect={id => setTab(id as Tab)} />
 
-      <main className="flex-1 mx-auto w-full max-w-[1400px] px-3 sm:px-6 py-4 sm:py-6">
+      <main className="tnb-main flex-1 mx-auto w-full max-w-[1400px] px-3 sm:px-6 py-4 sm:py-6">
         {tab === 'dashboard' && user.role === 'organizer' && <div className="mb-5"><OrganizerAccountPanel user={user} onUserChange={setUser} plans={state.settings.plans || []} /></div>}
         {tab === 'dashboard' && user.role === 'organizer' && state.dues && (
           <div className="mb-5">
@@ -421,6 +429,7 @@ const AccountMenu: React.FC<{ user: ServerUser; onUserChange: (u: ServerUser) =>
         <input type="password" aria-label="Nouveau mot de passe" placeholder="Nouveau (10 caractères min.)" required value={next} onChange={e => setNext(e.target.value)} className="w-full rounded-lg border-2 border-slate-300 px-2 py-1.5" />
         <button disabled={busy} className="w-full rounded-lg border-2 border-slate-800 bg-slate-800 py-1.5 font-bold text-white disabled:opacity-50">Enregistrer</button>
       </form>
+      <DisplayBox className="border-t border-slate-200 pt-3" />
       {['admin', 'organizer', 'ceo', 'commercial', 'finance'].includes(user.role) && <TwoFactorBox user={user} onUserChange={onUserChange} notify={notify} />}
       <a href="/api/me/donnees" download className="block w-full rounded-lg border-2 border-slate-300 py-1.5 text-center font-bold text-slate-700 hover:border-slate-800">Télécharger mes données</a>
       <button type="button" onClick={onLogout} className="w-full rounded-lg border-2 border-rose-400 py-1.5 font-bold text-rose-800 hover:bg-rose-50">Se déconnecter</button>

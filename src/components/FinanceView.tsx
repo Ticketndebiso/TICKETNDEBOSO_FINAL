@@ -460,7 +460,7 @@ export const FinanceView: React.FC<Props> = ({ state, user, onChanged, onNotify,
       <section className={box}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Banknote className="h-4 w-4 text-slate-700" /> Demandes de reversement</h2>
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             {([['open', 'En validation'], ['completed', 'Payées'], ['rejected', 'Refusées'], ['all', 'Toutes']] as const).map(([k, l]) => (
               <button key={k} type="button" onClick={() => setFilter(k)} className={`${btn} ${filter === k ? 'border-slate-800 bg-slate-800 text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{l}</button>
             ))}

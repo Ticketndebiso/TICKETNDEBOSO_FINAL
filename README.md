@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Design commun et réglages d'affichage (3.10.93)
+
+Cartes plus fines, chiffres en deux colonnes sur téléphone, ombres de défilement sur les tableaux, squelette de chargement, très grands écrans mieux exploités. Chaque utilisateur peut régler la **taille du texte** et la **densité** (menu du compte, ou pied du site public) ; le choix reste dans son navigateur. Détails : [docs/DESIGN-ET-AFFICHAGE-3.10.93.md](docs/DESIGN-ET-AFFICHAGE-3.10.93.md). Test : `npm run test:affichage`.
+
 ## Nouveautés 3.10.92
 
 Business plan, présentation du projet global et présentation aux investisseurs et partenaires mis à jour en 3.10.92 (Word et PowerPoint, avec captures) : voir [docs/entreprise/README.md](docs/entreprise/README.md).

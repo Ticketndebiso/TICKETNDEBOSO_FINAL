@@ -151,3 +151,88 @@ body::before {
   }
 }
 
+
+/* ============================================================================================================
+   3.10.93 — Couche de design commune à tout le projet.
+   Elle est hors des couches Tailwind : elle passe donc devant les classes d'un écran. Elle ne change ni la structure
+   ni les couleurs de la marque ; elle affine les surfaces, adapte les écrans étroits et offre deux réglages
+   personnels (taille du texte, densité) posés sur <html> par src/lib/display.ts.
+   ============================================================================================================ */
+:root {
+  color-scheme: light;
+  --tnb-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 6px 18px -10px rgba(15, 23, 42, 0.16);
+  --tnb-card-shadow-hover: 0 2px 4px rgba(15, 23, 42, 0.06), 0 14px 28px -14px rgba(15, 23, 42, 0.26);
+  --tnb-scroll-cover: #fff;
+}
+
+/* Taille du texte : tout est en rem, donc tout suit. Grands écrans : un cran de plus par défaut. */
+@media (min-width: 1536px) { html:not([data-size]), html[data-size="md"] { font-size: 17px; } }
+html[data-size="sm"] { font-size: 14px; }
+html[data-size="md"] { font-size: 16px; }
+html[data-size="lg"] { font-size: 18px; }
+@media (min-width: 1536px) { html[data-size="md"] { font-size: 17px; } html[data-size="lg"] { font-size: 19px; } }
+
+/* Typographie : titres équilibrés, paragraphes sans ligne orpheline, graisse 900 (non fournie par la police) ramenée à 800. */
+h1, h2, h3 { text-wrap: balance; }
+main p, main li { text-wrap: pretty; }
+.font-black { font-weight: 800; }
+
+/* Cartes : filet fin + ombre douce au lieu d'un cadre épais ; boutons et champs gardent un cadre net (1,5 px). */
+.border-2 { border-width: 1.5px; }
+main :is(.rounded-xl, .rounded-2xl).border-2.bg-white,
+main :is(.rounded-xl, .rounded-2xl).border-2.bg-white\/95 { border-width: 1px; box-shadow: var(--tnb-card-shadow); }
+main a:is(.rounded-xl, .rounded-2xl).bg-white, main button:is(.rounded-xl, .rounded-2xl).bg-white { transition: box-shadow .2s ease, transform .2s ease, border-color .15s ease; }
+@media (hover: hover) {
+  main a:is(.rounded-xl, .rounded-2xl).bg-white:hover, main button:is(.rounded-xl, .rounded-2xl).bg-white:hover { box-shadow: var(--tnb-card-shadow-hover); transform: translateY(-1px); }
+}
+@media (prefers-contrast: more) { .border-2 { border-width: 2px; } main :is(.rounded-xl, .rounded-2xl).border-2.bg-white { border-width: 1.5px; } }
+
+/* Grilles et lignes de formulaire : un champ ne force jamais la largeur de la page (texte grand, écran étroit). */
+main :is(.grid, .flex) > :is(input, select, textarea) { min-width: 0; }
+main .grid > * { min-width: 0; }
+
+/* Tableaux et listes défilantes : une ombre sur le bord indique qu'il reste du contenu à faire défiler. */
+.scroll-x, [role="tablist"].overflow-x-auto {
+  background-image:
+    linear-gradient(to right, var(--tnb-scroll-cover) 30%, rgba(255, 255, 255, 0)),
+    linear-gradient(to left, var(--tnb-scroll-cover) 30%, rgba(255, 255, 255, 0)),
+    radial-gradient(farthest-side at 0 50%, rgba(15, 23, 42, 0.2), rgba(15, 23, 42, 0)),
+    radial-gradient(farthest-side at 100% 50%, rgba(15, 23, 42, 0.2), rgba(15, 23, 42, 0));
+  background-position: left center, right center, left center, right center;
+  background-repeat: no-repeat;
+  background-size: 2rem 100%, 2rem 100%, 0.7rem 100%, 0.7rem 100%;
+  background-attachment: local, local, scroll, scroll;
+}
+
+/* Téléphones : cartes plus compactes, blocs de chiffres côte à côte, boutons d'action qui ne dépassent jamais. */
+@media (max-width: 639px) {
+  main :is(.rounded-xl, .rounded-2xl):is(.p-5, .p-6) { padding: 0.875rem; }
+  main .gap-5, main .gap-6 { gap: 0.875rem; }
+  main .mb-6, main .mt-6 { margin-block: 1rem; }
+  main button, main label.inline-flex, main a.inline-flex { max-width: 100%; }
+  .tnb-tiles > * { min-width: 0; overflow-wrap: anywhere; }
+  .tnb-tiles :is(.text-2xl, .text-3xl) { font-size: clamp(1.1rem, 6vw, 1.5rem); line-height: 1.2; }
+}
+
+/* Écrans très larges : le contenu occupe l'espace sans s'étirer sans fin. */
+@media (min-width: 1800px) { main.tnb-main { max-width: 1640px; } }
+
+/* Densité « compacte » : plus d'informations par écran (réglage personnel). */
+html[data-density="compact"] main :is(.p-6) { padding: 1rem; }
+html[data-density="compact"] main :is(.p-5) { padding: 0.875rem; }
+html[data-density="compact"] main :is(.p-4) { padding: 0.75rem; }
+html[data-density="compact"] main :is(.p-3) { padding: 0.5rem; }
+html[data-density="compact"] main :is(.gap-6, .gap-5) { gap: 0.875rem; }
+html[data-density="compact"] main :is(.gap-4) { gap: 0.625rem; }
+html[data-density="compact"] main :is(.py-4, .py-3) { padding-block: 0.5rem; }
+html[data-density="compact"] main :is(.mb-6, .mb-5, .mt-6, .mt-5) { margin-block: 0.75rem; }
+html[data-density="compact"] main td, html[data-density="compact"] main th { padding-block: 0.25rem; }
+@media (pointer: coarse) { html[data-density="compact"] button, html[data-density="compact"] select, html[data-density="compact"] input:not([type="checkbox"]):not([type="radio"]) { min-height: 2.25rem; } }
+
+/* Chargement : squelette de page (au lieu d'un écran vide) ; fixe si l'utilisateur préfère moins d'animation. */
+.tnb-skel { background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%); background-size: 200% 100%; animation: tnb-skel 1.4s ease-in-out infinite; border-radius: 0.75rem; }
+@keyframes tnb-skel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .tnb-skel { animation: none; } }
+
+/* Impression : aucun effet décoratif. */
+@media print { .border-2, main :is(.rounded-xl, .rounded-2xl).border-2.bg-white { box-shadow: none !important; } }

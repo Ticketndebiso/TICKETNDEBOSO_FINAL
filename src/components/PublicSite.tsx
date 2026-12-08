@@ -1,5 +1,6 @@
 // src/components/PublicSite.tsx — pages du site public : Accueil, carte d'événement (avec photo), Tarifs,
 // Nous contacter, pied de page, lecture du contrat et de l'accord de partenariat.
+import { DisplayBox } from './DisplayBox';
 import { unitPriceFor, type PriceTier } from '../lib/invitationPrice';
 import React, { useEffect, useState } from 'react';
 import { BrandMark } from './BrandMark';
@@ -535,6 +536,7 @@ export const SiteFooter: React.FC<{
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-slate-400">
           <p>© {new Date().getFullYear()} {brand.brandName}{brand.organizationName ? ` · ${brand.organizationName}` : ''}</p>
           <p>Paiement sécurisé{catalog?.payment.provider === 'flexpay' ? ' par FlexPay' : ''} · Billets à QR code signé · <a href="/confidentialite" className="underline hover:text-white">Confidentialité</a></p>
+          <div className="w-full rounded-lg bg-white p-2.5 text-slate-800 sm:w-48"><DisplayBox /></div>
         </div>
       </div>
     </footer>

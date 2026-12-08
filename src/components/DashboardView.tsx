@@ -257,7 +257,7 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
       )}
 
       {/* Chiffres clés */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="tnb-tiles grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
         <KpiCard icon={<TrendingUp className="h-5 w-5" />} tone="sky" label={`Recettes · ${periodLabel}`} value={money(d.revenue)} testId="kpi-revenue" delta={revDelta}
           foot={<Sparkline values={d.days.map(x => x.usd)} />} />
         {isAdmin
@@ -268,7 +268,7 @@ export const DashboardView: React.FC<Props> = ({ events, passes, logs, orders, o
         <KpiCard icon={<Percent className="h-5 w-5" />} tone="emerald" label="Remplissage" value={`${pct(d.soldAll, d.capacity)} %`} sub={`${compact(d.soldAll)} / ${compact(d.capacity)} places`}
           aside={<Ring value={d.capacity ? d.soldAll / d.capacity : 0} />} />
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="tnb-tiles grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
         <KpiCard small icon={<ScanLine className="h-4 w-4" />} tone="slate" label="Entrées au portique" value={`${pct(d.used, d.soldCount)} %`} sub={`${compact(d.used)} entrée(s) · ${d.denied} refus sur la période`} aside={<Ring small value={d.soldCount ? d.used / d.soldCount : 0} />} />
         <KpiCard small icon={<Globe className="h-4 w-4" />} tone="slate" label="Ventes en ligne" value={money(d.onlineRevenue)} sub={`${d.onlineCount} payée(s) · ${d.pendingOrders} en attente · ${orderStats?.failed ?? 0} échouée(s)`} onClick={() => onOpen('orders')} />
         <KpiCard small icon={<Wallet className="h-4 w-4" />} tone="slate" label="Reversable aux organisateurs" value={money(reversable)} sub={`${pendingPayouts.length} demande(s) en attente`} onClick={() => onOpen(isAdmin ? 'finance' : 'organizers')} />
@@ -431,13 +431,13 @@ const KpiCard: React.FC<{ icon: React.ReactNode; tone: keyof typeof TONES; label
     <Tag type={onClick ? 'button' : undefined} onClick={onClick} className={`flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white text-left shadow-[0_1px_2px_rgba(11,11,11,0.04)] ${small ? 'p-4' : 'p-5'} ${onClick ? 'transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md' : ''}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-2">
             <span className={`flex shrink-0 items-center justify-center rounded-xl ${small ? 'h-8 w-8' : 'h-10 w-10'} ${TONES[tone]}`}>{icon}</span>
             <p className="text-xs font-semibold text-slate-500">{label}</p>
           </div>
           <p className={`mt-2 font-black tracking-tight tabular-nums text-slate-950 ${small ? 'text-xl' : 'text-3xl'}`} data-testid={testId}>{value}</p>
         </div>
-        {aside}
+        {aside && <div className="hidden shrink-0 sm:block">{aside}</div>}
       </div>
       {delta && <p className="mt-1 text-xs"><Delta {...delta} /> <span className="text-slate-500">vs période précédente</span></p>}
       {sub && <p className="mt-1 text-[11px] text-slate-500">{sub}</p>}

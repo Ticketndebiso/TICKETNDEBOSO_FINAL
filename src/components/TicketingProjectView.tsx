@@ -1128,7 +1128,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
 
       {canManage && (<>
 {/* 4 Crisp Metric Cards with Sky-Blue, Purple & Crimson Highlights */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="tnb-tiles grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
         <div className="rounded-2xl border-2 border-sky-300 bg-white p-5 shadow-xs">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
             Recettes Brutes Billetterie
@@ -1180,7 +1180,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
         </div>
 
         <div className="rounded-2xl border-2 border-rose-300 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-1">
             <span className="text-xs font-bold uppercase tracking-wider text-rose-800">
               Tentatives Fraude / Doublons
             </span>
@@ -1189,7 +1189,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
             </span>
           </div>
           <div className="mt-1 text-2xl font-black text-rose-800 font-mono tabular-nums">
-            {metrics.blacklistedPassesCount} Billet(s) Blacklisté(s)
+            {metrics.blacklistedPassesCount} <span className="text-sm sm:text-base">Billet(s) Blacklisté(s)</span>
           </div>
           <p className="mt-1 text-xs text-rose-700 font-medium">
             Doublons et billets bloqués refusés au portique
@@ -1528,7 +1528,7 @@ export const TicketingProjectView: React.FC<TicketingProjectViewProps> = ({
           </div>
 
           {/* 4 Summary Stats Cards for Batches */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="tnb-tiles grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
             <div className="rounded-2xl border-2 border-purple-300 bg-white p-4 shadow-2xs">
               <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-purple-800">
                 Plages Émises & Actives
