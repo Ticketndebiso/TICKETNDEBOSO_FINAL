@@ -1,16 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { BrandMark } from './BrandMark';
-import { KeyRound, Lock, ShieldCheck, User, Users } from 'lucide-react';
-import { api, ApiError, TEAM_LABEL, type ServerUser } from '../lib/api';
-
-type TeamKey = 'ceo' | 'commercial' | 'finance';
-type TeamForm = Record<TeamKey, { name: string; login: string; email: string; phone: string; region: string }>;
-const emptyMember = { name: '', login: '', email: '', phone: '', region: '' };
-const TEAM_HINT: Record<TeamKey, string> = {
-  ceo: '1re validation de chaque reversement.',
-  commercial: '2e validation ; indiquez sa région.',
-  finance: '3e validation et transfert ; reçoit les demandes par e-mail.',
-};
+import { KeyRound, Lock, ShieldCheck, User } from 'lucide-react';
+import { api, ApiError, type ServerUser } from '../lib/api';
+import { SetupWizard, type TeamKey } from './SetupWizard';
 
 interface Props {
   /** Utilisateur connecté qui doit changer son mot de passe provisoire. */
@@ -32,16 +24,9 @@ export const LoginScreen: React.FC<Props> = ({ pendingUser, notice, onAuthentica
   const [password, setPassword] = useState('');
   const [otp, setOtp] = useState('');
   const [needOtp, setNeedOtp] = useState(false);
-  // Installation
-  const [setupCode, setSetupCode] = useState('');
-  const [orgName, setOrgName] = useState('');
-  const [adminName, setAdminName] = useState('');
-  const [phone, setPhone] = useState('');
+  // Installation : l'assistant (SetupWizard) garde ses propres champs ; seul le résultat est conservé ici.
   const [confirm, setConfirm] = useState('');
-  // Équipe de validation des reversements (créée en même temps que l'administrateur)
-  const [team, setTeam] = useState<TeamForm>({ ceo: { ...emptyMember }, commercial: { ...emptyMember, region: 'Kinshasa' }, finance: { ...emptyMember } });
   const [created, setCreated] = useState<{ user: ServerUser; team: Array<{ role: TeamKey; label: string; name: string; login: string; temporaryPassword: string }> } | null>(null);
-  const setMember = (k: TeamKey, f: keyof TeamForm[TeamKey], v: string) => setTeam(t => ({ ...t, [k]: { ...t[k], [f]: v } }));
   // Changement de mot de passe
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -139,68 +124,15 @@ export const LoginScreen: React.FC<Props> = ({ pendingUser, notice, onAuthentica
   }
 
   if (!status.initialized) {
-    const memberFields = (k: TeamKey) => (
-      <fieldset key={k} className="space-y-2 rounded-xl border-2 border-slate-200 p-3">
-        <legend className="px-1 text-xs font-black text-slate-900">{TEAM_LABEL[k]}</legend>
-        <p className="text-[11px] text-slate-500">{TEAM_HINT[k]}</p>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <input aria-label={`${TEAM_LABEL[k]} : nom complet`} required placeholder="Nom complet" value={team[k].name} onChange={e => setMember(k, 'name', e.target.value)} className={inputClass} />
-          <input aria-label={`${TEAM_LABEL[k]} : identifiant`} required placeholder="Identifiant (ex. dg.kabila)" autoComplete="off" value={team[k].login} onChange={e => setMember(k, 'login', e.target.value)} className={inputClass} />
-          <input aria-label={`${TEAM_LABEL[k]} : e-mail`} type="email" required={k === 'finance'} placeholder={k === 'finance' ? 'E-mail du service financier' : 'E-mail (facultatif)'} value={team[k].email} onChange={e => setMember(k, 'email', e.target.value)} className={inputClass} />
-          {k === 'commercial'
-            ? <input aria-label="Région du Responsable commercial" required placeholder="Région (ex. Kinshasa)" value={team[k].region} onChange={e => setMember(k, 'region', e.target.value)} className={inputClass} />
-            : <input aria-label={`${TEAM_LABEL[k]} : téléphone`} placeholder="Téléphone (facultatif)" value={team[k].phone} onChange={e => setMember(k, 'phone', e.target.value)} className={inputClass} />}
-        </div>
-      </fieldset>
-    );
-    return card(`Installation de ${title}`, 'Premier démarrage : l\'administrateur et l\'équipe de validation des reversements.', (
-      <form
-        className="space-y-4"
-        onSubmit={e => {
-          e.preventDefault();
-          if (password !== confirm) return setError('Les deux mots de passe ne correspondent pas.');
-          run(async () => {
-            const body = Object.fromEntries((Object.keys(team) as TeamKey[]).map(k => [k, { ...team[k], email: team[k].email || undefined, phone: team[k].phone || undefined, region: k === 'commercial' ? team[k].region : undefined }]));
-            const r = await api<{ user: ServerUser; team: Array<{ role: TeamKey; label: string; name: string; login: string; temporaryPassword: string }> }>('POST', '/api/setup', { setupCode, organizationName: orgName, name: adminName, login, phone, password, team: body });
-            setCreated(r);
-          });
-        }}
-      >
-        <section className="space-y-3">
-          <h2 className="text-sm font-black text-slate-900">1. Administrateur de la plateforme</h2>
-          <label className="block text-xs font-bold text-slate-700">Code d'installation (SETUP_CODE du serveur)
-            <input id="setup-code" required value={setupCode} onChange={e => setSetupCode(e.target.value)} className={inputClass} />
-          </label>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <label className="block text-xs font-bold text-slate-700">Nom de l'organisation
-              <input id="setup-org" required value={orgName} onChange={e => setOrgName(e.target.value)} className={inputClass} placeholder="Ex. Ticket Nde Biso SARL" />
-            </label>
-            <label className="block text-xs font-bold text-slate-700">Nom de l'administrateur
-              <input id="setup-name" required value={adminName} onChange={e => setAdminName(e.target.value)} className={inputClass} />
-            </label>
-            <label className="block text-xs font-bold text-slate-700">Identifiant
-              <input id="setup-login" required autoComplete="username" value={login} onChange={e => setLogin(e.target.value)} className={inputClass} placeholder="ex. admin" />
-            </label>
-            <label className="block text-xs font-bold text-slate-700">Téléphone
-              <input id="setup-phone" value={phone} onChange={e => setPhone(e.target.value)} className={inputClass} placeholder="+243 …" />
-            </label>
-            <label className="block text-xs font-bold text-slate-700">Mot de passe
-              <input id="setup-password" type="password" required autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} className={inputClass} />
-            </label>
-            <label className="block text-xs font-bold text-slate-700">Confirmer le mot de passe
-              <input id="setup-confirm" type="password" required autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} className={inputClass} />
-            </label>
-          </div>
-        </section>
-        <section className="space-y-3">
-          <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><Users className="h-4 w-4 text-sky-700" /> 2. Équipe de validation des reversements (obligatoire)</h2>
-          <p className="text-xs text-slate-600">Chaque reversement à un organisateur ou partenaire est confirmé par le Chef d'entreprise puis le Responsable commercial, validé en dernier par l'administrateur, puis payé par l'Admin financier : quatre personnes distinctes.</p>
-          {(['ceo', 'commercial', 'finance'] as TeamKey[]).map(memberFields)}
-        </section>
-        <button disabled={busy} className="w-full rounded-xl border-2 border-rose-700 bg-rose-700 py-2.5 text-sm font-bold text-white hover:bg-rose-800 disabled:opacity-60 flex items-center justify-center gap-2">
-          <ShieldCheck className="h-4 w-4" /> {busy ? 'Création…' : 'Créer l\'administrateur et l\'équipe'}
-        </button>
-      </form>
+    return card(`Installation de ${title}`, 'Premier démarrage : l\'administrateur et l\'équipe de validation des reversements, étape par étape.', (
+      <SetupWizard
+        serverError={error}
+        busy={busy}
+        onSubmit={payload => run(async () => {
+          const r = await api<{ user: ServerUser; team: Array<{ role: TeamKey; label: string; name: string; login: string; temporaryPassword: string }> }>('POST', '/api/setup', payload);
+          setCreated(r);
+        })}
+      />
     ), true);
   }
 
