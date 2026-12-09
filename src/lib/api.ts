@@ -292,6 +292,8 @@ export interface ServerState {
   messages?: ContactMessage[];
   /** Administrateur : conversations du chat en direct dont le dernier message du visiteur n'est pas lu. */
   chatUnread?: number;
+  /** Administrateur et Support Client TNB : discussions du chat en attente d'un conseiller (file). */
+  chatQueue?: number;
   /** Administrateur et équipe de validation : état des pièces justificatives par compte (jamais leur contenu). */
   piecesSummary?: Record<string, { n: number; ok: number; refused: number; pending: number; establishment: boolean; identity: boolean }>;
   /** Administrateur : version en vigueur du contrat et de l'accord de partenariat. */

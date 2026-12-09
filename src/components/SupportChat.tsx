@@ -6,7 +6,9 @@ import { Headphones, Loader2, RotateCcw, Send } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { getCaptchaProof } from '../lib/captcha';
 
-interface ChatMsg { n: number; from: 'visitor' | 'admin'; at: string; text: string; by?: string }
+interface ChatMsg { n: number; from: 'visitor' | 'admin' | 'system'; at: string; text: string; by?: string }
+/** État de la conversation vu du client : en attente d'un conseiller, ou prénom de son conseiller. */
+interface Presence { waiting: boolean; handler?: string; online: number }
 interface Saved { id: string; token: string; name: string }
 const KEY = 'tnb-support-chat';
 const POLL_MS = 4000;
@@ -26,6 +28,7 @@ export const SupportChat: React.FC<{ hours?: string }> = ({ hours }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
+  const [presence, setPresence] = useState<Presence | null>(null);
   const sinceRef = useRef(0);
   const logRef = useRef<HTMLDivElement>(null);
   const input = 'w-full rounded-xl border-2 border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-slate-800 focus:outline-none';
@@ -49,9 +52,9 @@ export const SupportChat: React.FC<{ hours?: string }> = ({ hours }) => {
     const tick = async () => {
       if (document.hidden) return;
       try {
-        const r = await api<{ messages: ChatMsg[] }>('POST', `/api/public/chat/${chat.id}/poll`, { token: chat.token, since: sinceRef.current });
+        const r = await api<{ messages: ChatMsg[] } & Presence>('POST', `/api/public/chat/${chat.id}/poll`, { token: chat.token, since: sinceRef.current });
         if (stop) return;
-        setOffline(false); merge(r.messages);
+        setOffline(false); merge(r.messages); setPresence({ waiting: r.waiting, handler: r.handler, online: r.online });
       } catch (e) {
         if (stop) return;
         if (e instanceof ApiError && e.status === 404) { reset(); setError('Cette conversation a expiré : démarrez-en une nouvelle.'); }
@@ -73,10 +76,10 @@ export const SupportChat: React.FC<{ hours?: string }> = ({ hours }) => {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      const r = await api<{ id: string; token: string; chat: { messages: ChatMsg[] } }>('POST', '/api/public/chat', { name: form.name, phone: form.phone, email: form.email, website: form.website, text, captcha: await getCaptchaProof() });
+      const r = await api<{ id: string; token: string; chat: { messages: ChatMsg[] } & Presence }>('POST', '/api/public/chat', { name: form.name, phone: form.phone, email: form.email, website: form.website, text, captcha: await getCaptchaProof() });
       if (!r.id) { setText(''); return; } // champ piège : rien n'a été ouvert
       const saved = { id: r.id, token: r.token, name: form.name };
-      save(saved); sinceRef.current = 0; setMsgs([]); setChat(saved); merge(r.chat.messages); setText('');
+      save(saved); sinceRef.current = 0; setMsgs([]); setChat(saved); merge(r.chat.messages); setPresence({ waiting: r.chat.waiting, handler: r.chat.handler, online: r.chat.online }); setText('');
     } catch (err) { setError(err instanceof ApiError ? err.message : 'Serveur injoignable.'); }
     finally { setBusy(false); }
   };
@@ -96,7 +99,8 @@ export const SupportChat: React.FC<{ hours?: string }> = ({ hours }) => {
     } finally { setBusy(false); }
   };
 
-  const lastFromSupport = msgs.length > 0 && msgs[msgs.length - 1].from === 'admin';
+  const lastReal = [...msgs].reverse().find(m => m.from !== 'system');
+  const lastFromSupport = !!lastReal && lastReal.from === 'admin';
 
   return (
     <div className="space-y-3">
@@ -129,18 +133,27 @@ export const SupportChat: React.FC<{ hours?: string }> = ({ hours }) => {
       ) : (
         <div className="space-y-3">
           <div ref={logRef} role="log" aria-live="polite" aria-label="Conversation avec le support" className="h-72 space-y-2 overflow-y-auto rounded-2xl border-2 border-slate-200 bg-slate-50 p-3 sm:h-80">
-            {msgs.map(m => (
+            {msgs.map(m => m.from === 'system' ? (
+              <p key={m.n} className="text-center text-[11px] italic text-slate-500">{m.text}</p>
+            ) : (
               <div key={m.n} className={`flex ${m.from === 'visitor' ? 'justify-end' : 'justify-start'}`}>
                 <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${m.from === 'visitor' ? 'rounded-br-sm bg-slate-900 text-white' : 'rounded-bl-sm border-2 border-emerald-200 bg-white text-slate-900'}`}>
-                  {m.from === 'admin' && <p className="text-[11px] font-black text-emerald-700">Support TNB</p>}
+                  {m.from === 'admin' && <p className="text-[11px] font-black text-emerald-700">{m.by && m.by !== 'Support' ? `${m.by} · Support Client TNB` : 'Support Client TNB'}</p>}
                   <p className="whitespace-pre-wrap break-words">{m.text}</p>
                   <p className={`mt-0.5 text-right text-[10px] ${m.from === 'visitor' ? 'text-slate-300' : 'text-slate-500'}`}>{hour(m.at)}</p>
                 </div>
               </div>
             ))}
             {!msgs.length && <p className="py-6 text-center text-xs text-slate-500"><Loader2 className="mr-1 inline h-3.5 w-3.5 animate-spin" /> Chargement de la conversation…</p>}
-            {msgs.length > 0 && !lastFromSupport && <p className="text-center text-[11px] text-slate-500">Le support a bien reçu votre message ; la réponse s'affichera ici.</p>}
+            {msgs.length > 0 && !lastFromSupport && <p className="text-center text-[11px] text-slate-500">{presence?.waiting ? 'Votre message est dans la file : un conseiller va le prendre en charge.' : 'Le support a bien reçu votre message ; la réponse s\'affichera ici.'}</p>}
           </div>
+          {presence && (
+            <p role="status" className={`rounded-xl border px-3 py-1.5 text-center text-[11px] font-semibold ${presence.waiting ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-emerald-300 bg-emerald-50 text-emerald-900'}`}>
+              {presence.waiting
+                ? (presence.online > 0 ? `${presence.online} conseiller(s) en ligne : l'un d'eux va prendre votre discussion.` : 'Aucun conseiller en ligne pour le moment : laissez votre message, nous vous répondons dès que possible.')
+                : `Vous discutez avec ${presence.handler || 'un conseiller'} (Support Client TNB). Seul ce conseiller voit votre discussion.`}
+            </p>
+          )}
           {offline && <p role="status" className="text-center text-[11px] font-semibold text-amber-800">Connexion perdue : nouvel essai automatique…</p>}
           <form onSubmit={send} className="flex items-end gap-2">
             <label className="sr-only" htmlFor="chat-input">Votre message</label>

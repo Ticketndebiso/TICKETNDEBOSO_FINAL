@@ -24,7 +24,7 @@ export class HttpError extends Error {
 }
 
 /** Rôles du personnel (créés par l'administrateur). Le rôle « client » s'inscrit lui-même en ligne. */
-export const ROLES = ['admin', 'organizer', 'agent', 'ceo', 'commercial', 'finance'];
+export const ROLES = ['admin', 'organizer', 'agent', 'ceo', 'commercial', 'finance', 'support'];
 export const CLIENT = 'client';
 /** Durée de réservation des places pendant le paiement en ligne. */
 export const ORDER_TTL_MS = { mobile: 15 * 60_000, card: 20 * 60_000 };
@@ -234,7 +234,7 @@ export function stateFor(db, u, opts = {}) {
     };
   };
   if (isAdmin(u)) {
-    return { ...staffView(null), refunds: refundsView(db, u), users: db.users.map(publicUser), audit: db.audit.slice(0, 500), messages: (db.messages || []).slice(0, 500), chatUnread: chatUnreadCount(db), piecesSummary: piecesSummary(db), documents: documentsOf(db), treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db), analytics: analyticsOf(db) };
+    return { ...staffView(null), refunds: refundsView(db, u), users: db.users.map(publicUser), audit: db.audit.slice(0, 500), messages: (db.messages || []).slice(0, 500), chatUnread: chatUnreadCount(db, u), chatQueue: chatQueueCount(db), piecesSummary: piecesSummary(db), documents: documentsOf(db), treasury: treasuryOf(db), transfers: (db.transfers || []).slice(0, 500), team: teamStatus(db), dues: duesOf(db), analytics: analyticsOf(db) };
   }
   if (u.role === 'organizer') {
     const mine = new Set(db.events.filter(e => e.ownerId === u.id).map(e => e.id));
@@ -266,6 +266,14 @@ export function stateFor(db, u, opts = {}) {
       events: [], batches: [], logs: [], payouts: [], users: [], audit: [],
       passes: db.passes.filter(p => p.buyerUserId === u.id).map(({ platformFeeUSD, netOrganizerUSD, soldById, qrPayload, ...p }) => ({ ...p, offlineGate: entryGateOf(db, p) || undefined })),
       orders: orders.filter(o => o.userId === u.id).slice(0, 200),
+    };
+  }
+  if (u.role === SUPPORT_ROLE) {
+    // Support Client TNB : aucune donnée d'argent, de billet ou d'organisateur. Les discussions arrivent par /api/chats.
+    return {
+      version: db.version, settings: { ...brandOf(settings), rates: settings.rates },
+      events: [], batches: [], logs: [], payouts: [], users: [], audit: [], passes: [], orders: [],
+      chatUnread: chatUnreadCount(db, u), chatQueue: chatQueueCount(db),
     };
   }
   // Agent de contrôle : événements à venir et billets correspondants, réduits au strict nécessaire
@@ -3192,40 +3200,72 @@ export function setMessageHandled(db, admin, id, handled) {
 }
 
 // ---------------------------------------------------------------------------
-// Chat en direct avec le support (3.10.93) : le visiteur écrit depuis « Nous contacter », l'administrateur répond.
+// Chat en direct avec le support (3.10.93) : le visiteur écrit depuis « Nous contacter ».
 // Le visiteur n'a pas de compte : il reçoit un jeton secret (gardé dans son navigateur) ; la base ne garde que son
 // empreinte. Les conversations sont supprimées avec les messages de contact (durée de conservation).
+//
+// Rôle « Support Client TNB » (3.10.93) : autant de comptes que nécessaire.
+//  - Un nouveau message arrive dans la FILE, visible de tout le Support (et de l'administrateur).
+//  - Le premier qui clique « Je prends la main » devient le conseiller de la discussion (prise atomique : le second reçoit
+//    une erreur 409). Dès lors la discussion n'est lisible QUE par ce conseiller et par le visiteur : elle disparaît de la
+//    file et de l'écran des autres, administrateur compris (il n'en voit que l'existence : nom du visiteur, date, conseiller,
+//    nombre de messages, jamais le contenu ni les coordonnées).
+//  - Le conseiller peut remettre la discussion dans la file (« Libérer ») ; l'administrateur aussi, sans la lire, si le
+//    conseiller est absent. Désactiver un compte Support libère ses discussions ouvertes.
+//  - L'historique reste dans la base (donc dans les sauvegardes) ; chaque conseiller exporte et importe SES discussions.
 // ---------------------------------------------------------------------------
+export const SUPPORT_ROLE = 'support';
+export const SUPPORT_LABEL = 'Support Client TNB';
 export const CHAT_MAX_TEXT = 1000;
 export const CHAT_MAX_MESSAGES = 300;
-export const CHAT_MAX_CHATS = 1000;
+export const CHAT_MAX_CHATS = 5000;
+export const CHAT_IMPORT_MAX_CHATS = 500;
+export const CHAT_BUNDLE_FORMAT = 'TNB-CHAT';
 const chatHash = token => crypto.createHash('sha256').update(String(token || '')).digest('hex');
 function chatTokenOk(chat, token) {
   if (!chat || !token) return false;
   const a = Buffer.from(chat.tokenHash, 'hex'), b = Buffer.from(chatHash(token), 'hex');
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
+const cleanChatText = v => String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f<>]/g, '').trim();
 function chatText(v) {
   const t = String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim();
   if (t.length < 1) throw new HttpError(400, 'Écrivez votre message.');
   if (t.length > CHAT_MAX_TEXT) throw new HttpError(400, `Message trop long (${CHAT_MAX_TEXT} caractères au plus).`);
   return t;
 }
-function pushChat(chat, from, text, by) {
+const firstWord = n => String(n || '').trim().split(/\s+/)[0] || 'Support';
+/** Administrateur et Support Client TNB : les deux seuls rôles qui répondent au chat. */
+function chatStaff(u) {
+  if (!u || (u.role !== 'admin' && u.role !== SUPPORT_ROLE)) throw new HttpError(403, 'Réservé au Support Client TNB et à l\'administrateur.');
+}
+const findChat = (db, id) => {
+  const chat = (db.chats || []).find(c => c.id === id);
+  if (!chat) throw new HttpError(404, 'Conversation introuvable.');
+  return chat;
+};
+/** « from » : visitor (le client), admin (côté conseiller : Support ou administrateur), system (annonce automatique). */
+const publicNameOf = u => (u.role === SUPPORT_ROLE ? firstWord(u.name) : 'Support'); // le visiteur voit le prénom d'un conseiller, pas le nom de l'administrateur
+function pushChat(chat, from, text, by, byId, pub) {
   if (chat.messages.length >= CHAT_MAX_MESSAGES) throw new HttpError(429, 'Cette conversation est pleine : écrivez-nous par le formulaire ci-dessus ou appelez-nous.');
-  const m = { n: chat.messages.length, from, at: nowIso(), text, ...(by ? { by } : {}) };
+  const m = { n: chat.messages.length, from, at: nowIso(), text, ...(by ? { by } : {}), ...(byId ? { byId } : {}), ...(pub ? { pub } : {}) };
   chat.messages.push(m);
-  chat.lastAt = m.at; chat.lastFrom = from;
+  if (from !== 'system') { chat.lastAt = m.at; chat.lastFrom = from; }
   if (from === 'visitor') chat.unreadAdmin = (chat.unreadAdmin || 0) + 1;
   return m;
 }
-/** Ce que le visiteur voit : les messages à partir du numéro `since`. */
-function chatPublicView(chat, since = 0) {
+/** Ce que le visiteur voit : les messages à partir du numéro `since`, le prénom de son conseiller, le nombre de conseillers en ligne. */
+function chatPublicView(chat, since = 0, online = 0) {
   const s = Math.max(0, Math.floor(Number(since) || 0));
-  return { id: chat.id, status: chat.status, total: chat.messages.length, messages: chat.messages.slice(s).map(m => ({ n: m.n, from: m.from, at: m.at, text: m.text, by: m.from === 'admin' ? 'Support' : undefined })) };
+  return {
+    id: chat.id, status: chat.status, total: chat.messages.length, online,
+    waiting: chat.status === 'open' && !chat.handlerId,
+    handler: chat.handlerId ? (chat.handlerPub || 'Support') : undefined,
+    messages: chat.messages.slice(s).map(m => ({ n: m.n, from: m.from, at: m.at, text: m.text, by: m.from === 'admin' ? (m.pub || 'Support') : undefined })),
+  };
 }
 /** Le visiteur ouvre une conversation (nom + premier message). */
-export function chatStart(db, body) {
+export function chatStart(db, body, online = 0) {
   const name = str(body.name, 80);
   if (name.length < 2) throw new HttpError(400, 'Indiquez votre nom.');
   const email = str(body.email, 120);
@@ -3238,49 +3278,179 @@ export function chatStart(db, body) {
   pushChat(chat, 'visitor', text);
   db.chats.unshift(chat);
   if (db.chats.length > CHAT_MAX_CHATS) db.chats.length = CHAT_MAX_CHATS;
-  return { id: chat.id, token, name, chat: chatPublicView(chat) };
+  return { id: chat.id, token, name, chat: chatPublicView(chat, 0, online) };
 }
-/** Le visiteur écrit dans sa conversation. Une conversation close par le support se rouvre. */
+/** Le visiteur écrit dans sa conversation. Une conversation close se rouvre (chez le même conseiller, ou dans la file s'il n'y en a plus). */
 export function chatVisitorPost(db, id, token, textRaw) {
   const chat = (db.chats || []).find(c => c.id === id);
   if (!chatTokenOk(chat, token)) throw new HttpError(404, 'Conversation introuvable : démarrez-en une nouvelle.');
   const text = chatText(textRaw);
   if (chat.status === 'closed') chat.status = 'open';
+  // Le conseiller n'existe plus (compte désactivé ou changé de rôle) : la discussion retourne dans la file.
+  if (chat.handlerId) {
+    const h = db.users.find(u => u.id === chat.handlerId);
+    if (!h || h.active === false || (h.role !== 'admin' && h.role !== SUPPORT_ROLE)) { chat.handlerId = undefined; chat.handlerName = undefined; chat.handlerPub = undefined; chat.takenAt = undefined; }
+  }
   const m = pushChat(chat, 'visitor', text);
   return { n: m.n, status: chat.status };
 }
 /** Le visiteur relève les réponses (lecture seule : aucune écriture). */
-export function chatVisitorPoll(db, id, token, since) {
+export function chatVisitorPoll(db, id, token, since, online = 0) {
   const chat = (db.chats || []).find(c => c.id === id);
   if (!chatTokenOk(chat, token)) throw new HttpError(404, 'Conversation introuvable : démarrez-en une nouvelle.');
-  return chatPublicView(chat, since);
+  return chatPublicView(chat, since, online);
 }
-/** Administrateur : liste des conversations (la plus récente d'abord) ; `id` renvoie le détail d'une seule. */
-export function chatAdminList(db, admin) {
-  requireRole(admin, 'admin');
-  const chats = (db.chats || []).slice().sort((a, b) => (b.lastAt || '').localeCompare(a.lastAt || ''));
-  return chats.slice(0, 200).map(c => ({ id: c.id, at: c.at, name: c.name, email: c.email, phone: c.phone, status: c.status, unreadAdmin: c.unreadAdmin || 0, lastAt: c.lastAt, lastFrom: c.lastFrom, total: c.messages.length, messages: c.messages.slice(-100).map(({ tokenHash, ...m }) => m) }));
+
+const chatBrief = c => ({ id: c.id, at: c.at, name: c.name, status: c.status, lastAt: c.lastAt, lastFrom: c.lastFrom, total: c.messages.length, handlerName: c.handlerName || undefined });
+const chatFull = (c, me) => ({
+  ...chatBrief(c), email: c.email, phone: c.phone, unreadAdmin: c.unreadAdmin || 0, takenAt: c.takenAt,
+  mine: !!c.handlerId && c.handlerId === me.id, queue: !c.handlerId, imported: c.importedAt ? true : undefined,
+  messages: c.messages.slice(-100).map(({ tokenHash, byId, pub, ...m }) => m),
+});
+/**
+ * Écran « Discussions » : la file (non prises, ouvertes ou non), mes discussions (celles dont je suis le conseiller), et, pour
+ * l'administrateur seulement, la liste SANS CONTENU des discussions prises par d'autres conseillers.
+ */
+export function chatAdminList(db, user) {
+  chatStaff(user);
+  const all = (db.chats || []).slice().sort((a, b) => (b.lastAt || '').localeCompare(a.lastAt || ''));
+  const visible = all.filter(c => !c.handlerId ? c.status === 'open' : c.handlerId === user.id);
+  const out = { chats: visible.slice(0, 300).map(c => chatFull(c, user)) };
+  if (user.role === 'admin') out.others = all.filter(c => c.handlerId && c.handlerId !== user.id).slice(0, 300).map(chatBrief);
+  return out;
 }
-export function chatAdminReply(db, admin, id, textRaw) {
-  requireRole(admin, 'admin');
-  const chat = (db.chats || []).find(c => c.id === id);
-  if (!chat) throw new HttpError(404, 'Conversation introuvable.');
-  const text = chatText(textRaw);
-  pushChat(chat, 'admin', text, admin.name);
+/** « Je prends la main » : prise atomique (l'écriture dans la base est sérialisée : un seul conseiller l'emporte). */
+export function chatTake(db, user, id) {
+  chatStaff(user);
+  const chat = findChat(db, id);
+  if (chat.handlerId === user.id) return { id: chat.id, handlerName: chat.handlerName, already: true };
+  if (chat.handlerId) throw new HttpError(409, `Cette discussion vient d'être prise en main par ${firstWord(chat.handlerName)}.`);
+  if (chat.status === 'closed') throw new HttpError(409, 'Cette discussion est close.');
+  chat.handlerId = user.id; chat.handlerName = user.name; chat.handlerPub = publicNameOf(user); chat.takenAt = nowIso();
+  pushChat(chat, 'system', user.role === SUPPORT_ROLE ? `${chat.handlerPub} (${SUPPORT_LABEL}) a pris en main votre discussion.` : `Un responsable (${SUPPORT_LABEL}) a pris en main votre discussion.`);
+  audit(db, user, 'Chat : discussion prise en main', chat.id);
+  return { id: chat.id, handlerName: chat.handlerName };
+}
+/** Remet la discussion dans la file : par son conseiller, ou par l'administrateur (sans la lire) si le conseiller est absent. */
+export function chatRelease(db, user, id) {
+  chatStaff(user);
+  const chat = findChat(db, id);
+  if (!chat.handlerId) throw new HttpError(409, 'Cette discussion est déjà dans la file.');
+  if (chat.handlerId !== user.id && user.role !== 'admin') throw new HttpError(403, 'Seul son conseiller (ou l\'administrateur) peut la remettre dans la file.');
+  const was = chat.handlerName;
+  chat.handlerId = undefined; chat.handlerName = undefined; chat.handlerPub = undefined; chat.takenAt = undefined;
+  if (chat.status === 'open') pushChat(chat, 'system', 'Votre discussion est remise dans la file : un autre conseiller va vous répondre.');
+  audit(db, user, 'Chat : discussion remise dans la file', `${chat.id} (conseiller : ${was || '—'})`);
+  return { id: chat.id };
+}
+/** Libère les discussions ouvertes d'un compte Support désactivé, supprimé ou changé de rôle (appelé par la gestion des comptes). */
+export function chatReleaseAllOf(db, userId) {
+  let n = 0;
+  for (const chat of db.chats || []) {
+    if (chat.handlerId !== userId || chat.status !== 'open') continue;
+    chat.handlerId = undefined; chat.handlerName = undefined; chat.handlerPub = undefined; chat.takenAt = undefined;
+    pushChat(chat, 'system', 'Votre discussion est remise dans la file : un autre conseiller va vous répondre.');
+    n++;
+  }
+  return n;
+}
+export function chatAdminReply(db, user, id, textRaw) {
+  chatStaff(user);
+  const chat = findChat(db, id);
+  if (chat.handlerId && chat.handlerId !== user.id) throw new HttpError(403, `Cette discussion est prise en main par ${firstWord(chat.handlerName)}.`);
+  const text = chatText(textRaw); // validé avant toute modification
+  if (!chat.handlerId) {
+    // L'administrateur qui répond prend la main d'office (comme avant 3.10.93) ; le Support doit d'abord la prendre.
+    if (user.role !== 'admin') throw new HttpError(409, 'Cliquez d\'abord sur « Je prends la main ».');
+    if (chat.status === 'closed') chat.status = 'open';
+    chatTake(db, user, id);
+  }
+  pushChat(chat, 'admin', text, user.name, user.id, publicNameOf(user));
   chat.unreadAdmin = 0;
   if (chat.status === 'closed') chat.status = 'open';
   return { id: chat.id };
 }
-export function chatAdminSet(db, admin, id, body) {
-  requireRole(admin, 'admin');
-  const chat = (db.chats || []).find(c => c.id === id);
-  if (!chat) throw new HttpError(404, 'Conversation introuvable.');
+export function chatAdminSet(db, user, id, body) {
+  chatStaff(user);
+  const chat = findChat(db, id);
+  const mine = chat.handlerId === user.id;
+  if (chat.handlerId && !mine) {
+    // L'administrateur peut seulement clore une discussion d'un autre conseiller (sans la lire) ; rien d'autre.
+    if (user.role !== 'admin' || body.read !== undefined || body.closed !== true) throw new HttpError(403, `Cette discussion est prise en main par ${firstWord(chat.handlerName)}.`);
+    chat.status = 'closed';
+    return { id: chat.id, status: chat.status };
+  }
   if (body.read) chat.unreadAdmin = 0;
   if (body.closed !== undefined) { chat.status = body.closed ? 'closed' : 'open'; if (body.closed) chat.unreadAdmin = 0; }
   return { id: chat.id, status: chat.status };
 }
-/** Nombre de conversations avec un message du visiteur pas encore lu (pour le badge de l'administrateur). */
-export const chatUnreadCount = db => (db.chats || []).filter(c => (c.unreadAdmin || 0) > 0).length;
+/** Nombre de discussions avec un message du visiteur pas encore lu : la file et mes discussions (pastille de l'onglet). */
+export const chatUnreadCount = (db, user) => (db.chats || []).filter(c => (c.unreadAdmin || 0) > 0 && c.status === 'open' && (!c.handlerId || (user && c.handlerId === user.id))).length;
+/** Discussions en attente dans la file (pour l'indicateur « n en attente »). */
+export const chatQueueCount = db => (db.chats || []).filter(c => !c.handlerId && c.status === 'open').length;
+
+// --- Historique : export et import -------------------------------------------------------------------------------
+/** Mes discussions (celles dont je suis le conseiller), de la plus ancienne à la plus récente. Jamais le jeton secret du visiteur. */
+export function chatHistory(db, user) {
+  chatStaff(user);
+  return (db.chats || []).filter(c => c.handlerId === user.id).slice().sort((a, b) => (a.at || '').localeCompare(b.at || ''));
+}
+export function chatExportBundle(db, user) {
+  const chats = chatHistory(db, user).map(c => ({
+    id: c.id, at: c.at, name: c.name, email: c.email, phone: c.phone, status: c.status, takenAt: c.takenAt, lastAt: c.lastAt, handlerName: c.handlerName,
+    messages: c.messages.map(m => ({ n: m.n, from: m.from, at: m.at, text: m.text, ...(m.by ? { by: m.by } : {}) })),
+  }));
+  return { format: CHAT_BUNDLE_FORMAT, version: 1, exportedAt: nowIso(), exportedBy: user.name, count: chats.length, chats };
+}
+export const CHAT_CSV_HEADERS = ['Discussion', 'Client', 'E-mail', 'Téléphone', 'Statut', 'Conseiller', 'Date du message', 'Auteur', 'Message'];
+export function chatExportRows(db, user) {
+  const rows = [];
+  for (const c of chatHistory(db, user)) {
+    for (const m of c.messages) rows.push([c.id, c.name, c.email || '', c.phone || '', c.status === 'closed' ? 'Close' : 'Ouverte', c.handlerName || '', m.at, m.from === 'visitor' ? c.name : m.from === 'admin' ? (m.by || 'Support') : 'Système', m.text]);
+  }
+  return rows;
+}
+const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+/**
+ * Importe un fichier d'historique (format TNB-CHAT) : les discussions deviennent les discussions du conseiller qui importe (visibles de
+ * lui seul). Tout est revalidé (rien n'est copié tel quel) ; une discussion déjà présente (même identifiant) est ignorée ; aucune
+ * discussion importée n'est accessible par un visiteur (jeton aléatoire jamais communiqué).
+ */
+export function chatImport(db, user, bundle) {
+  chatStaff(user);
+  if (!bundle || typeof bundle !== 'object' || bundle.format !== CHAT_BUNDLE_FORMAT || bundle.version !== 1 || !Array.isArray(bundle.chats)) throw new HttpError(400, 'Fichier invalide : ce n\'est pas un export d\'historique du Support Client TNB.');
+  if (bundle.chats.length > CHAT_IMPORT_MAX_CHATS) throw new HttpError(400, `Trop de discussions dans ce fichier (${CHAT_IMPORT_MAX_CHATS} au plus par import).`);
+  db.chats ||= [];
+  const known = new Set(db.chats.map(c => c.id));
+  let added = 0, skipped = 0, messages = 0, invalid = 0;
+  for (const raw of bundle.chats) {
+    const id = String(raw?.id ?? '');
+    if (!/^[\w-]{3,60}$/.test(id) || !Array.isArray(raw?.messages) || !raw.messages.length) { invalid++; continue; }
+    if (known.has(id)) { skipped++; continue; }
+    const name = cleanChatText(raw.name).slice(0, 80);
+    if (name.length < 2) { invalid++; continue; }
+    const msgs = [];
+    for (const m of raw.messages.slice(0, CHAT_MAX_MESSAGES)) {
+      const from = m?.from === 'visitor' || m?.from === 'admin' || m?.from === 'system' ? m.from : null;
+      const text = cleanChatText(m?.text).slice(0, CHAT_MAX_TEXT);
+      if (!from || !text) continue;
+      msgs.push({ n: msgs.length, from, at: ISO_RE.test(String(m.at)) ? m.at : nowIso(), text, ...(from === 'admin' && m.by ? { by: cleanChatText(m.by).slice(0, 80) } : {}) });
+    }
+    if (!msgs.length) { invalid++; continue; }
+    const email = cleanChatText(raw.email).slice(0, 120);
+    const at = ISO_RE.test(String(raw.at)) ? raw.at : msgs[0].at;
+    db.chats.push({
+      id, at, name, email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? email : undefined, phone: cleanChatText(raw.phone).slice(0, 40) || undefined,
+      tokenHash: chatHash(crypto.randomBytes(24).toString('hex')), status: 'closed', messages: msgs, unreadAdmin: 0,
+      lastAt: ISO_RE.test(String(raw.lastAt)) ? raw.lastAt : msgs[msgs.length - 1].at, lastFrom: msgs[msgs.length - 1].from === 'system' ? 'admin' : msgs[msgs.length - 1].from,
+      handlerId: user.id, handlerName: user.name, handlerPub: publicNameOf(user), takenAt: nowIso(), importedAt: nowIso(),
+    });
+    known.add(id); added++; messages += msgs.length;
+  }
+  if (db.chats.length > CHAT_MAX_CHATS) db.chats.length = CHAT_MAX_CHATS;
+  audit(db, user, 'Chat : historique importé', `${added} discussion(s), ${messages} message(s) ; ${skipped} déjà présente(s), ${invalid} ignorée(s)`);
+  return { added, skipped, invalid, messages };
+}
 
 /** Administrateur : nouvelle version du contrat et/ou de l'accord de partenariat (à accepter de nouveau). */
 export function updateDocuments(db, admin, body) {

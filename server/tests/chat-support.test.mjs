@@ -63,7 +63,7 @@ check(st.json.chatUnread === undefined && !JSON.stringify(st.json).includes('Mar
 r = await admin('POST', `/api/chats/${id}/reply`, { text: 'Bonjour Marie, donnez-nous votre référence de commande.' });
 check(r.status === 200 || r.status === 201, 'administrateur : réponse envoyée');
 r = await V('POST', `/api/public/chat/${id}/poll`, { token, since: 2 });
-check(r.json.messages.length === 1 && r.json.messages[0].from === 'admin' && r.json.messages[0].by === 'Support', 'visiteur : reçoit la réponse signée « Support » (pas le nom de l\'administrateur)');
+check(r.json.messages.length === 2 && r.json.messages[0].from === 'system' && r.json.messages[1].from === 'admin' && r.json.messages[1].by === 'Support' && !JSON.stringify(r.json).includes('Admin'), 'visiteur : annonce de prise en main + réponse signée « Support » (pas le nom de l\'administrateur)');
 r = await admin('GET', '/api/chats');
 check(r.json.chats[0].unreadAdmin === 0, 'la réponse remet le compteur de non lus à zéro');
 r = await admin('PATCH', `/api/chats/${id}`, { closed: true });
@@ -93,5 +93,5 @@ const chatUi = fs.readFileSync(new URL('../../src/components/SupportChat.tsx', i
 const ctl = fs.readFileSync(new URL('../../src/components/AdminControl.tsx', import.meta.url), 'utf8');
 check(/<SupportChat/.test(pub) && /ContactSection/.test(pub), 'le chat est affiché dans « Nous contacter »');
 check(/\/api\/public\/chat/.test(chatUi) && /localStorage/.test(chatUi) && /dangerouslySetInnerHTML/.test(chatUi) === false, 'composant du chat : jeton gardé dans le navigateur, aucun HTML injecté');
-check(/AdminChat/.test(ctl) && /\/api\/chats/.test(ctl), 'espace administrateur : rubrique « Chat »');
+check(/SupportDesk/.test(ctl) && /\/api\/chats/.test(fs.readFileSync(new URL('../../src/components/SupportDesk.tsx', import.meta.url), 'utf8')), 'espace administrateur : rubrique « Chat »');
 finish();

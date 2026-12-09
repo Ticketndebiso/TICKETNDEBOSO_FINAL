@@ -337,7 +337,7 @@ export interface EventArchiveSummary {
 }
 
 /** admin : plateforme ; ceo, commercial, finance : équipe de validation des reversements (2.6.0). */
-export type UserRole = 'admin' | 'organizer' | 'agent' | 'ceo' | 'commercial' | 'finance';
+export type UserRole = 'admin' | 'organizer' | 'agent' | 'ceo' | 'commercial' | 'finance' | 'support';
 export type TeamRole = 'ceo' | 'commercial' | 'finance';
 
 export interface UserSession {

@@ -55,6 +55,8 @@ export function tabBadges(state: ServerState, user: ServerUser, adminTodo: numbe
     b.dashboard = adminTodo + t.payoutsMine + t.toClose;
     b['inv-revenue'] = t.publishFee;
     b.dossiers = t.pieces;
+  } else if (user.role === 'support') {
+    b['support-chat'] = state.chatUnread || 0;
   } else if (user.role === 'ceo') {
     b.finance = t.payoutsMine + t.members;
     b['inv-revenue'] = t.invitationsRequest + t.publishFee;

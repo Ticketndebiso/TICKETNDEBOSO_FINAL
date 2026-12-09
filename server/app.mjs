@@ -19,7 +19,7 @@ import {
   generateBatch, scanSummary, issueOrder, newId, orderView, publicCatalog, publicUser, requestPayout,
   cancelEvent, cancelInvitation, createInvitations, setInvitationsTab, INVITATION_TEMPLATES, invitationCardOf, entryGateOf, markRefunded, markSaleRefunded, refundOrder, scan, sellPasses, setPassBlacklist, setPublishFee, stateFor, syncOfflineScans, updateEvent, updateSettings,
   CONTACT_TOPICS, plansOf, acceptDocuments, createContactMessage, decideEvent, decideOrganizer, documentTextsOf, onboardingOf, organizerStatusOf,
-  setBrandLogo, eventDossier, setMomoAccounts, decideMomoChange, reconciliationCsv, reconcileStatement, setEventImage, setMessageHandled, chatStart, chatVisitorPost, chatVisitorPoll, chatAdminList, chatAdminReply, chatAdminSet, setPayoutInfo, updateDocuments, verifyPayoutInfo,
+  setBrandLogo, eventDossier, setMomoAccounts, decideMomoChange, reconciliationCsv, reconcileStatement, setEventImage, setMessageHandled, chatStart, chatVisitorPost, chatVisitorPoll, chatAdminList, chatAdminReply, chatAdminSet, chatTake, chatRelease, chatReleaseAllOf, chatExportBundle, chatExportRows, chatImport, CHAT_CSV_HEADERS, SUPPORT_ROLE, SUPPORT_LABEL, setPayoutInfo, updateDocuments, verifyPayoutInfo,
   TEAM_ROLES, TEAM_LABEL, amendPayout, closeEvent, setObjectives, signalEventEnd, isTeam, isTeamMemberActive, maskAccount, recordCashDeposit, recordCommissionTransfer, requireTeam, teamMemberInput,
 } from './kolapass.mjs';
 import { PaymentError, callbackTokenValid, createPaymentProvider, normalizePhone } from './payments.mjs';
@@ -85,7 +85,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   const mustVerify = u => (verificationOn ? pendingChannels(u) : []);
   // Double authentification obligatoire (réglage d'administration, ou REQUIRE_2FA=true au démarrage)
   // pour les comptes qui voient des données personnelles et de l'argent : administrateurs et organisateurs.
-  const needs2fa = u => !!u && ['admin', 'organizer', ...TEAM_ROLES].includes(u.role) && !u.totpEnabled
+  const needs2fa = u => !!u && ['admin', 'organizer', SUPPORT_ROLE, ...TEAM_ROLES].includes(u.role) && !u.totpEnabled
     && (require2fa || store.read().settings.require2fa === true);
   // Organisateur : contrat + partenariat acceptés et coordonnées de transfert renseignées avant toute opération.
   const needsOnboarding = u => !!onboardingOf(store.read(), u) && !onboardingOf(store.read(), u).done;
@@ -105,6 +105,9 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
   const ipSignups = new Map();
   const chatRate = new Map();
   const exportRate = new Map(); // exports par utilisateur (10 par minute au plus)
+  // Conseillers « en ligne » : dernier relevé de leur écran Discussions (en mémoire, jamais écrit dans la base). Affiché au visiteur.
+  const supportSeen = new Map();
+  const supportOnline = () => { const now = Date.now(); let n = 0; for (const [id, t] of supportSeen) { if (now - t > 30_000) supportSeen.delete(id); else n++; } return n; };
   // Limitation de débit par adresse IP (anti-saturation) : fenêtres d'une minute.
   const ipRate = new Map();
   const RATE = { api: 1200, sensitive: 40, callback: 6000 }; // 2.12.0 : les retours de l'agrégateur ont leur propre plafond (un pic de ventes ne les bloque plus, ni ne bloque les autres requêtes) // un portique entier derrière une même box reste sous 1 200/min
@@ -1187,10 +1190,13 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const body = await readBody(req, 8 * 1024);
       if (body.website) return send(res, 201, { ok: true });
       if (captcha) { const bad = captcha.check(body.captcha); if (bad) throw new HttpError(400, bad); }
-      const r = await store.write(d => chatStart(d, body));
+      const r = await store.write(d => chatStart(d, body, supportOnline()));
       c.n++; ipSignups.set(k, c);
-      for (const a of store.read().users.filter(u => u.role === 'admin' && u.active !== false && u.email)) {
-        mailTo(a.email, `[${brandOf(store.read().settings).brandName}] Nouveau chat en direct : ${r.name}`, `${r.name} vient d'ouvrir une conversation avec le support. Répondez-lui depuis Administration → Chat.`).catch(() => {});
+      // Prévenus par e-mail : le Support Client TNB (adresse renseignée) ; à défaut, les administrateurs.
+      const staff = store.read().users.filter(u => u.active !== false && u.email);
+      const notify = staff.filter(u => u.role === SUPPORT_ROLE);
+      for (const a of (notify.length ? notify : staff.filter(u => u.role === 'admin'))) {
+        mailTo(a.email, `[${brandOf(store.read().settings).brandName}] Nouveau chat en direct`, `Un visiteur vient d'ouvrir une conversation. Cliquez sur « Je prends la main » dans l'onglet Discussions pour lui répondre.`).catch(() => {});
       }
       return send(res, 201, { id: r.id, token: r.token, chat: r.chat });
     }
@@ -1204,7 +1210,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         if (Date.now() - c.t > 60_000) { c.n = 0; c.t = Date.now(); }
         if (++c.n > 40) throw new HttpError(429, 'Trop de relevés : patientez quelques secondes.');
         chatRate.set(k, c);
-        return send(res, 200, chatVisitorPoll(store.read(), chatPub[1], String(body.token || ''), body.since));
+        return send(res, 200, chatVisitorPoll(store.read(), chatPub[1], String(body.token || ''), body.since, supportOnline()));
       }
       const k = `chatmsg|${chatPub[1]}`;
       const c = chatRate.get(k) || { n: 0, t: Date.now() };
@@ -1217,7 +1223,43 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
     // Administrateur : conversations du chat (relevées toutes les quelques secondes par l'écran « Chat »).
     if (p === '/api/chats' && m === 'GET') {
       const { user } = await requireUser(req);
-      return send(res, 200, { chats: chatAdminList(store.read(), user) });
+      const list = chatAdminList(store.read(), user);
+      if (user.role === SUPPORT_ROLE) supportSeen.set(user.id, Date.now()); // présent : le visiteur voit « un conseiller est en ligne »
+      return send(res, 200, { ...list, online: supportOnline() });
+    }
+    // Historique : chaque conseiller exporte SES discussions (JSON pour réimporter, CSV ou Excel pour lire) ; tracé dans le journal d'audit.
+    if (p === '/api/chats/export' && m === 'GET') {
+      const s = await requireUser(req);
+      const { user } = s;
+      if (user.role !== 'admin' && user.role !== SUPPORT_ROLE) throw new HttpError(403, 'Réservé au Support Client TNB et à l\'administrateur.');
+      requireConfirmed(s); // des données personnelles quittent la plateforme
+      const c = exportRate.get(user.id) || { n: 0, t: Date.now() };
+      if (Date.now() - c.t > 60_000) { c.n = 0; c.t = Date.now(); }
+      if (++c.n > 10) throw new HttpError(429, 'Trop d\'exports en une minute : patientez un instant.');
+      exportRate.set(user.id, c);
+      const f = url.searchParams.get('format');
+      const format = f === 'csv' || f === 'xlsx' ? f : 'json';
+      const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Kinshasa' });
+      let body, type;
+      const out = await store.write(d => {
+        const bundle = chatExportBundle(d, user);
+        audit(d, user, 'Chat : historique exporté', `${bundle.count} discussion(s) — ${format.toUpperCase()}`);
+        return { bundle, rows: format === 'json' ? null : chatExportRows(d, user) };
+      });
+      if (format === 'json') { body = Buffer.from(JSON.stringify(out.bundle, null, 1), 'utf8'); type = 'application/json; charset=utf-8'; }
+      else if (format === 'csv') { body = toCsv(CHAT_CSV_HEADERS, out.rows); type = 'text/csv; charset=utf-8'; }
+      else { body = toXlsx('Discussions', CHAT_CSV_HEADERS, out.rows); type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'; }
+      res.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length, 'Content-Disposition': `attachment; filename="discussions-support-${day}.${format}"`, 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
+      return res.end(body);
+    }
+    if (p === '/api/chats/import' && m === 'POST') {
+      const s = await requireUser(req);
+      const { user } = s;
+      if (user.role !== 'admin' && user.role !== SUPPORT_ROLE) throw new HttpError(403, 'Réservé au Support Client TNB et à l\'administrateur.');
+      requireConfirmed(s);
+      const body = await readBody(req, 6 * 1024 * 1024);
+      const r = await store.write(d => chatImport(d, user, body));
+      return send(res, 200, r);
     }
 
     // Compteur de visiteurs (page d'accueil) : le navigateur renvoie les périodes où il a déjà été compté.
@@ -1560,7 +1602,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       // Identité confirmée récemment (mot de passe) : une session volée ne peut pas lier SON téléphone au compte.
       requireConfirmed(s2);
       // Équipe de validation comprise (2.9.0) : la double authentification lui est exigée en exploitation.
-      if (!['admin', 'organizer', ...TEAM_ROLES].includes(user.role)) throw new HttpError(403, 'Double authentification réservée aux administrateurs, aux organisateurs et à l\'équipe de validation.');
+      if (!['admin', 'organizer', SUPPORT_ROLE, ...TEAM_ROLES].includes(user.role)) throw new HttpError(403, 'Double authentification réservée aux administrateurs, aux organisateurs, au Support Client TNB et à l\'équipe de validation.');
       if (user.totpEnabled) throw new HttpError(409, 'Double authentification déjà activée : désactivez-la d\'abord (mot de passe + code) pour changer de téléphone.');
       const secret = newTotpSecret();
       await store.write(d => { d.users.find(x => x.id === user.id).totpPending = sealSecret(secret); });
@@ -1672,6 +1714,13 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       if (!name) throw new HttpError(400, 'Nom obligatoire.');
       if (!ROLES.includes(body.role)) throw new HttpError(400, 'Rôle invalide.');
       const teamSpec = TEAM_ROLES.includes(body.role) ? teamMemberInput(body.role, body) : null;
+      // Support Client TNB : e-mail facultatif (alerte à l'arrivée d'un nouveau message dans la file).
+      let supportSpec = null;
+      if (body.role === SUPPORT_ROLE) {
+        const em = String(body.email ?? '').trim().toLowerCase().slice(0, 120);
+        if (em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) throw new HttpError(400, 'Adresse e-mail invalide.');
+        supportSpec = { email: em || undefined };
+      }
       // Organisateur ou partenaire : compte ouvert seulement après vérification des documents, l'équipe de
       // validation des reversements en place.
       let organizerSpec = null;
@@ -1695,7 +1744,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       const created = await store.write(d => {
         if (organizerSpec) requireTeam(d);
         if (d.users.some(x => x.login === login)) throw new HttpError(409, 'Cet identifiant existe déjà.');
-        const u = { id: newId('usr'), name, login, phone: String(body.phone ?? '').slice(0, 40), role: body.role, passwordHash, mustChangePassword: true, active: true, failedAttempts: 0, createdAt: new Date().toISOString(), createdBy: user.name, ...(teamSpec || {}), ...(organizerSpec || {}) };
+        const u = { id: newId('usr'), name, login, phone: String(body.phone ?? '').slice(0, 40), role: body.role, passwordHash, mustChangePassword: true, active: true, failedAttempts: 0, createdAt: new Date().toISOString(), createdBy: user.name, ...(teamSpec || {}), ...(organizerSpec || {}), ...(supportSpec || {}) };
         // Organisateur : pièces vérifiées en personne ; l'adresse e-mail (échanges avec le service financier) est
         // confirmée par un code à la première connexion.
         if (organizerSpec?.email && verificationOn) u.verifyRequired = ['email'];
@@ -1703,7 +1752,7 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
         // Nouveau membre de l'équipe : à confirmer par un autre membre avant de pouvoir valider (2.7.0).
         if (teamSpec) u.teamPending = { by: user.name, byId: user.id, at: new Date().toISOString() };
         d.users.push(u);
-        audit(d, user, 'Compte créé', `${login} (${TEAM_LABEL[body.role] || body.role})${organizerSpec ? ` — documents vérifiés : ${organizerSpec.documentsVerified.list.join(', ')}` : ''}`);
+        audit(d, user, 'Compte créé', `${login} (${TEAM_LABEL[body.role] || (body.role === SUPPORT_ROLE ? SUPPORT_LABEL : body.role)})${organizerSpec ? ` — documents vérifiés : ${organizerSpec.documentsVerified.list.join(', ')}` : ''}`);
         return u;
       });
       return send(res, 201, { user: publicUser(created), temporaryPassword: temp });
@@ -1746,6 +1795,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
           x.active = !!body.active;
           if (!x.active) d.sessions = d.sessions.filter(s => s.userId !== x.id);
         }
+        // Support Client TNB désactivé ou changé de rôle : ses discussions ouvertes retournent dans la file.
+        if (x.active === false || (x.role !== SUPPORT_ROLE && x.role !== 'admin')) chatReleaseAllOf(d, x.id);
         if (body.unlock) {
           x.lockedUntil = undefined; x.failedAttempts = 0;
           for (const k of loginFails.keys()) if (k.startsWith(`${x.login}|`)) loginFails.delete(k);
@@ -1965,6 +2016,8 @@ export function createApp({ store, setupCode, distDir, secureCookies = false, tr
       ['POST', /^\/api\/events\/([\w-]+)\/close$/, (d, u, b, id) => closeEvent(d, u, id), ev => notifyClosure(ev, 'closed')],
       ['PATCH', /^\/api\/messages\/([\w-]+)$/, (d, u, b, id) => setMessageHandled(d, u, id, b.handled)],
       ['POST', /^\/api\/chats\/([\w-]+)\/reply$/, (d, u, b, id) => chatAdminReply(d, u, id, b.text)],
+      ['POST', /^\/api\/chats\/([\w-]+)\/take$/, (d, u, b, id) => chatTake(d, u, id)],
+      ['POST', /^\/api\/chats\/([\w-]+)\/release$/, (d, u, b, id) => chatRelease(d, u, id)],
       ['PATCH', /^\/api\/chats\/([\w-]+)$/, (d, u, b, id) => chatAdminSet(d, u, id, b)],
       ['POST', /^\/api\/events$/, (d, u, b) => createEvent(d, u, b)],
       ['PATCH', /^\/api\/events\/([\w-]+)$/, (d, u, b, id) => updateEvent(d, u, id, b)],

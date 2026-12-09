@@ -14,7 +14,7 @@ interface Props {
   onNotify: (type: 'success' | 'error', message: string) => void;
 }
 
-const ROLE_LABEL: Record<UserRole, string> = { admin: 'Administrateur', organizer: 'Organisateur / partenaire', agent: 'Agent de contrôle', ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', finance: 'Admin financier' };
+const ROLE_LABEL: Record<UserRole, string> = { admin: 'Administrateur', organizer: 'Organisateur / partenaire', agent: 'Agent de contrôle', ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', finance: 'Admin financier', support: 'Support Client TNB' };
 /** Pièces à vérifier avant d'ouvrir un compte organisateur ou partenaire. */
 const DOCS = ['Pièce d\'identité du responsable', 'RCCM', 'Identification nationale', 'NIF', 'Statuts ou attestation de la structure', 'Justificatif d\'adresse'];
 const box = 'rounded-2xl border-2 border-sky-200 bg-white p-5 shadow-xs space-y-4';
@@ -182,13 +182,14 @@ export const AdminPanel: React.FC<Props> = ({ state, currentUser, onChanged, onN
           <input aria-label="Téléphone" placeholder="Téléphone" value={nu.phone} onChange={e => setNu({ ...nu, phone: e.target.value })} className={`${input} w-36`} />
           <select aria-label="Rôle" value={nu.role} onChange={e => setNu({ ...nu, role: e.target.value as UserRole })} className={input}>
             <option value="agent">Agent de contrôle</option>
+            <option value="support">Support Client TNB (chat avec les clients)</option>
             <option value="organizer">Organisateur / partenaire</option>
             <option value="ceo">Chef d'entreprise (validation 1)</option>
             <option value="commercial">Responsable commercial (validation 2)</option>
             <option value="finance">Admin financier (validation 3)</option>
             <option value="admin">Administrateur</option>
           </select>
-          {(nu.role === 'finance' || nu.role === 'ceo' || nu.role === 'organizer') && <input aria-label="E-mail" type="email" required={nu.role === 'finance'} placeholder={nu.role === 'organizer' ? 'E-mail (recommandé)' : 'E-mail'} value={nu.email} onChange={e => setNu({ ...nu, email: e.target.value })} className={`${input} w-52`} />}
+          {(nu.role === 'finance' || nu.role === 'ceo' || nu.role === 'organizer' || nu.role === 'support') && <input aria-label="E-mail" type="email" required={nu.role === 'finance'} placeholder={nu.role === 'organizer' ? 'E-mail (recommandé)' : nu.role === 'support' ? 'E-mail (alerte nouveau message)' : 'E-mail'} value={nu.email} onChange={e => setNu({ ...nu, email: e.target.value })} className={`${input} w-52`} />}
           {nu.role === 'commercial' && <input aria-label="Région" required placeholder="Région (ex. Kinshasa)" value={nu.region} onChange={e => setNu({ ...nu, region: e.target.value })} className={`${input} w-40`} />}
           <button disabled={busy} className={`${btn} border-slate-800 bg-slate-800 text-white`}><Plus className="h-3.5 w-3.5" /> Créer le compte</button>
           {nu.role === 'organizer' && (

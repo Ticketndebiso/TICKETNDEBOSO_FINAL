@@ -13,7 +13,7 @@ const groupsSrc = read('src/utils/navGroups.ts');
 const tabs = [...app.matchAll(/\{ id: '([a-z-]+)', label: .*?roles: \[([^\]]*)\] \}/g)].map(m => ({ id: m[1], roles: [...m[2].matchAll(/'(\w+)'/g)].map(r => r[1]) }));
 check(tabs.length >= 18, `${tabs.length} onglets déclarés dans tabsFor`);
 const defs = [...groupsSrc.matchAll(/\{ id: '(\w+)', label: '([^']+)', hint: '(?:[^'\\]|\\.)*', ids: \[([^\]]*)\] \}/g)].map(m => ({ id: m[1], label: m[2], ids: [...m[3].matchAll(/'([a-z-]+)'/g)].map(r => r[1]) }));
-check(defs.length === 7, `7 groupes définis (${defs.map(d => d.label).join(' · ')})`);
+check(defs.length === 8, `8 groupes définis (${defs.map(d => d.label).join(' · ')})`);
 const all = defs.flatMap(d => d.ids);
 check(new Set(all).size === all.length, 'aucun onglet n\'est dans deux groupes');
 const missing = tabs.map(t => t.id).filter(id => !all.includes(id));
@@ -22,9 +22,10 @@ const ghosts = all.filter(id => !tabs.some(t => t.id === id));
 check(ghosts.length === 0, `aucun groupe ne cite un onglet qui n'existe pas${ghosts.length ? ` (${ghosts.join(', ')})` : ''}`);
 
 // ----- Rôles : groupes obtenus -----
-const roles = ['admin', 'organizer', 'agent', 'ceo', 'commercial', 'finance'];
+const roles = ['admin', 'organizer', 'agent', 'ceo', 'commercial', 'finance', 'support'];
 const groupsOf = role => defs.filter(d => d.ids.some(id => tabs.find(t => t.id === id)?.roles.includes(role))).map(d => d.id);
-check(groupsOf('admin').length === 7, 'administrateur : les 7 groupes');
+check(groupsOf('admin').length === 7, 'administrateur : les 7 groupes (le groupe « Discussions » est celui du Support)');
+check(groupsOf('support').join() === 'support', 'Support Client TNB : seulement « Discussions » (pas de rangée de groupes)');
 check(groupsOf('agent').join() === 'access', 'agent de contrôle : seulement « Accès & billets » (pas de rangée de groupes)');
 check(['pilotage', 'events', 'money', 'invitations'].every(g => groupsOf('ceo').includes(g)) && !groupsOf('ceo').includes('admin'), 'Chef d\'entreprise : pilotage, événements, invitations, argent, sécurité — pas d\'administration');
 check(groupsOf('organizer').includes('events') && !groupsOf('organizer').includes('security') && !groupsOf('organizer').includes('admin'), 'organisateur : pas de sécurité ni d\'administration');

@@ -20,6 +20,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
   { id: 'invitations', label: 'Invitations', hint: 'Invitations offertes et revenus des invitations', ids: ['invitations', 'inv-revenue'] },
   { id: 'money', label: 'Argent', hint: 'Reversements, trésorerie, rentabilité', ids: ['finance', 'organizers', 'monetization'] },
   { id: 'security', label: 'Contrôle & sécurité', hint: 'Dossiers des établissements, vérification des hôtes (KYC) et journal d\'audit', ids: ['dossiers', 'kyc', 'audit'] },
+  { id: 'support', label: 'Discussions', hint: 'Chat en direct avec les clients : file, discussions prises en main, historique', ids: ['support-chat'] },
   { id: 'admin', label: 'Administration', hint: 'Comptes, messages, tarifs, contrat, archives', ids: ['admin'] },
 ];
 

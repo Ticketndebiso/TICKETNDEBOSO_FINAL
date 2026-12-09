@@ -30,14 +30,15 @@ import { formatMoney } from './utils/format';
 import { GroupedNav } from './components/GroupedNav';
 import { BackToTop } from './components/BackToTop';
 import { DisplayBox } from './components/DisplayBox';
+import { SupportDesk } from './components/SupportDesk';
 import { CeoDashboard } from './components/CeoDashboard';
 import { AtRiskPanel, ObjectivesPanel, TreasuryPanel } from './components/DirectionPanels';
 import { tabBadges } from './utils/todo';
 
-type Tab = SubTab | 'admin' | 'audit' | 'kyc' | 'invitations' | 'inv-revenue' | 'orders' | 'dashboard' | 'finance' | 'team-events' | 'analytics' | 'reports' | 'ceo-home' | 'dossiers';
+type Tab = SubTab | 'admin' | 'audit' | 'kyc' | 'invitations' | 'inv-revenue' | 'orders' | 'dashboard' | 'finance' | 'team-events' | 'analytics' | 'reports' | 'ceo-home' | 'dossiers' | 'support-chat';
 type StaffRole = Exclude<ServerUser['role'], 'client'>;
 
-const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de contrôle', ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', finance: 'Admin financier' } as const;
+const ROLE_LABEL = { admin: 'Administrateur', organizer: 'Organisateur', agent: 'Agent de contrôle', ceo: 'Chef d\'entreprise', commercial: 'Responsable commercial', finance: 'Admin financier', support: 'Support Client TNB' } as const;
 
 /** Onglets visibles selon le rôle. */
 function tabsFor(role: StaffRole, counts: { batches: number; passes: number; logs: number; orders?: number }) {
@@ -61,6 +62,7 @@ function tabsFor(role: StaffRole, counts: { batches: number; passes: number; log
     { id: 'dossiers', label: 'Dossiers établissements', roles: ['admin', 'ceo', 'commercial', 'finance'] },
     { id: 'kyc', label: 'KYC des hôtes', roles: ['admin'] },
     { id: 'audit', label: 'Journal d\'audit', roles: ['admin', 'ceo'] },
+    { id: 'support-chat', label: 'Discussions', roles: ['support'] },
     { id: 'admin', label: 'Administration', roles: ['admin'] },
   ];
   return all.filter(t => t.roles.includes(role));
@@ -247,7 +249,7 @@ export const KolaPassApp: React.FC = () => {
   return (
     <div className="app-bg min-h-screen flex flex-col text-slate-900">
       {confirming && <ConfirmIdentityModal needOtp={!!user.totpEnabled} onDone={endConfirm} />}
-      {dossierId && user.role !== 'client' && user.role !== 'agent' && <EventDossierModal eventId={dossierId} money={n => formatMoney(n, currency, state.settings.rates)} onClose={() => setDossierId(null)} />}
+      {dossierId && user.role !== 'client' && user.role !== 'agent' && user.role !== 'support' && <EventDossierModal eventId={dossierId} money={n => formatMoney(n, currency, state.settings.rates)} onClose={() => setDossierId(null)} />}
       <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b-2 border-sky-300 bg-white/95 backdrop-blur-xs px-4 sm:px-6 py-3 shadow-2xs">
         <div className="flex items-center gap-2.5">
           <BrandMark logoUrl={state.settings.logoUrl} logoText={state.settings.logoText} brandName={state.settings.brandName} size={32} />
@@ -295,7 +297,9 @@ export const KolaPassApp: React.FC = () => {
             <button type="button" onClick={() => setTab('inv-revenue')} className="rounded bg-amber-700 px-2 py-1 text-white">Traiter la demande</button>
           </div>
         )}
-        {tab === 'ceo-home' && user.role === 'ceo' ? (
+        {tab === 'support-chat' && user.role === 'support' ? (
+          <SupportDesk isAdmin={false} />
+        ) : tab === 'ceo-home' && user.role === 'ceo' ? (
           <CeoDashboard state={state} user={user} money={moneyFmt} onOpen={t => setTab(t)} />
         ) : tab === 'dashboard' ? (
           <DashboardView
@@ -430,7 +434,7 @@ const AccountMenu: React.FC<{ user: ServerUser; onUserChange: (u: ServerUser) =>
         <button disabled={busy} className="w-full rounded-lg border-2 border-slate-800 bg-slate-800 py-1.5 font-bold text-white disabled:opacity-50">Enregistrer</button>
       </form>
       <DisplayBox className="border-t border-slate-200 pt-3" />
-      {['admin', 'organizer', 'ceo', 'commercial', 'finance'].includes(user.role) && <TwoFactorBox user={user} onUserChange={onUserChange} notify={notify} />}
+      {['admin', 'organizer', 'ceo', 'commercial', 'finance', 'support'].includes(user.role) && <TwoFactorBox user={user} onUserChange={onUserChange} notify={notify} />}
       <a href="/api/me/donnees" download className="block w-full rounded-lg border-2 border-slate-300 py-1.5 text-center font-bold text-slate-700 hover:border-slate-800">Télécharger mes données</a>
       <button type="button" onClick={onLogout} className="w-full rounded-lg border-2 border-rose-400 py-1.5 font-bold text-rose-800 hover:bg-rose-50">Se déconnecter</button>
     </div>

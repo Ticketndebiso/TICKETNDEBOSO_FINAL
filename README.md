@@ -31,6 +31,10 @@ Le guide **[docs/PRODUCTION.md](docs/PRODUCTION.md)** couvre toute la mise en li
 
 **Sécurité des données et vie privée** (audit, corrections, clé `TNB_DATA_KEY`) : [docs/SECURITE-ET-VIE-PRIVEE.md](docs/SECURITE-ET-VIE-PRIVEE.md).
 
+## Support Client TNB (3.10.93)
+
+Nouveau rôle (en nombre illimité) pour répondre au chat en direct : file d'attente commune, bouton « Je prends la main » (un seul conseiller l'emporte), discussion lisible **seulement** du conseiller et du client, historique conservé, export (JSON, CSV, Excel) et import. Détails : [docs/SUPPORT-CLIENT-TNB-3.10.93.md](docs/SUPPORT-CLIENT-TNB-3.10.93.md). Test : `npm run test:support-client`.
+
 ## Design commun et réglages d'affichage (3.10.93)
 
 Cartes plus fines, chiffres en deux colonnes sur téléphone, ombres de défilement sur les tableaux, squelette de chargement, très grands écrans mieux exploités. Chaque utilisateur peut régler la **taille du texte** et la **densité** (menu du compte, ou pied du site public) ; le choix reste dans son navigateur. Détails : [docs/DESIGN-ET-AFFICHAGE-3.10.93.md](docs/DESIGN-ET-AFFICHAGE-3.10.93.md). Test : `npm run test:affichage`.

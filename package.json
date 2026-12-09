@@ -38,6 +38,7 @@
     "test:chat-support": "node server/tests/chat-support.test.mjs",
     "test:assistant-installation": "node server/tests/assistant-installation.test.mjs",
     "test:affichage": "node server/tests/affichage.test.mjs",
+    "test:support-client": "node server/tests/support-client.test.mjs",
     "test:risques-securite": "node server/tests/risques-securite.test.mjs",
     "cle:generer": "node server/outils/cle.mjs",
     "test:navigation-groupee": "node server/tests/navigation-groupee.test.mjs",
